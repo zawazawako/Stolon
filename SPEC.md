@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
 Last updated: 2026-09-05
-Project version: 0.5.6
-Status: 0.5.6 beta, Standalone MIDI Mapping
+Project version: 0.5.7
+Status: 0.5.7 beta, Standalone MIDI Mapping
 
-This document describes the current VoxChord 0.5.6 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
+This document describes the current VoxChord 0.5.7 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
 
 Documentation split:
 
@@ -23,7 +23,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.5.6`
+- CMake project version: `0.5.7`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -281,7 +281,7 @@ Options -> MIDI Mapping has an edit/Learn port selection, Refresh, five fixed ro
 (target/channel/CC/mode/status/Learn/Clear) and a connection/save status line.
 Initial assignments are empty. Mode defaults to Absolute (with Pickup) and can explicitly be changed to Relative.
 The names omit protocol numbers; mode tooltips explain positional vs incremental
-controllers. Mode tooltips also warn that a mismatch with the controller's configured mode
+controllers without naming a particular device. Mode tooltips also warn that a mismatch with the controller's configured mode
 may cause incorrect operation. No received-CC diagnosis, per-row state text,
 normal connection banner or specification footer is displayed. One input
 activation/Learn instruction remains below the selector; unavailable-input and

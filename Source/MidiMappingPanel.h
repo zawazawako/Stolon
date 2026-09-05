@@ -24,7 +24,7 @@ public:
             r.name.setText (mapping::names[i], juce::dontSendNotification);
             r.mode.addItem ("Absolute", 1); r.mode.addItem ("Relative", 2);
             r.mode.setTooltip ("Absolute: position values from knobs/faders.\n"
-                               "Relative: increments from encoders (e.g. APC).\n"
+                               "Relative: increments from encoders.\n"
                                "Match your controller's mode. A mismatch may cause incorrect operation.");
             r.mode.onChange = [this, i] { midi.setMode (i, rows[i].mode.getSelectedId() == 2 ? mapping::Mode::relative : mapping::Mode::pickup); update(); };
             r.learn.setButtonText ("Learn"); r.clear.setButtonText ("Clear");

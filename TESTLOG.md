@@ -1,5 +1,27 @@
 # VoxChord Test Log
 
+## 0.5.7 Neutral mode tooltip and Spora handoff
+
+Date: 2026-09-06
+
+Implementation status:
+
+- Removed the device example from the Relative tooltip: it now reads "Relative: increments from encoders." Absolute guidance and the mode-mismatch notice are unchanged. This is a wording-only change; no custom class, mapping, parameter, DSP, input or persistence changes.
+- Created directions/2026-09-06-spora-midi-mapping-prompt.md as the user-requested handoff prompt (ignored internal direction). It fixes input activation vs Learn selection, all enabled profiles, per-port source identity/conflicts, shared relative accumulation, per-binding Pickup, bounded callback lifetime, persistence and failure handling. It specifies the exact final GUI strings, tooltip, dimensions, colours and forbidden obsolete text, with the VoxChord source files as references. Spora targets/switch/Note behaviour are explicitly product-specific rather than inferred from VoxChord's five targets.
+- Changed Source/MidiMappingPanel.h, CMakeLists.txt, SPEC.md and TESTLOG.md. Version 0.5.7. Spora files have not been modified; the output is a prompt for its separate implementation task.
+
+Build and verification status (agent):
+
+- Debug/Release EXE, VST3 and Mapping tests built successfully. Both standard-path EXE PE versions verified as 0.5.7. Existing Mapping suite passed: Debug 119 checks, Release 118, zero failures. No DSP or protocol change; no additional DSP/SDK validator tests were added for this wording-only change.
+- Device-free Debug preview layout checked in build/shared-midi-hover.png. Disabled mode controls in this empty-device preview did not expose the tooltip, so its text was verified in source and the actual Release binary: new text present, old device-example text absent. Owned preview terminated. Existing dependency C4819 warnings remain; no build errors.
+- No VoxChord process was running when the Release build began, so this iteration updates the standard Release/Standalone/VoxChord.exe instead of a separate versioned folder.
+- Logs: build/shared-midi-{debug,release}-build.log and shared-midi-{debug,release}-{tests,details}.log. No new tests were added for the wording-only change.
+
+User verification pending:
+
+- Use build/VoxChord_artefacts/Release/Standalone/VoxChord.exe (0.5.7) and hover a MODE selector; the example device name should be absent. Provide the handoff prompt to the Spora implementation session. Its product-specific target list and any switch/Note requirements must be resolved there.
+
+
 ## 0.5.6 Remove nonessential Mapping status text
 
 Date: 2026-09-06
