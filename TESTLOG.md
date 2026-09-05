@@ -1,5 +1,45 @@
 # VoxChord Test Log
 
+## 0.5.2 Standalone MIDI CC Mapping with Pickup
+
+Date: 2026-09-05
+
+Implementation status:
+
+- User authorised design, implementation, builds and tests. The final target scope is exactly Input Gain (`inputGainDb`), Output (`outputLevel`), Character Amount (`character`), Spread (`spread`) and Dry/Wet (`dryWet`). Glide, switches, choices, Input Source and Panic have no custom assignment. Direction: `directions/0905_1.md` (ignored local working document).
+- Added Standalone Options -> MIDI Mapping: device selection, Refresh/Retry, channel/CC, Pickup status, Learn, duplicate-source replacement confirmation and Clear. Closing cancels Learn. VST3 uses DAW mapping. Source inclusion was checked in generated VST3/shared projects: the custom application and mapping implementation are absent.
+- Kept AudioDeviceManager as the sole device owner. Existing enabled performance inputs are reused and other inputs preserved. The selected controller's notes still play voices. Only supported Note On/Off and CC120/121/123 enter JUCE's existing performance collector; control CC floods do not fill it.
+- Code evidence: JUCE APVTS `ParameterAdapter::LockedListeners::call()` takes a CriticalSection. Accordingly the control callback only performs fixed lookup, Pickup and atomic publication; a 5ms message-thread timer calls the usual parameter setter/gesture notifications. No new audio callback buffer, allocation, lock, file access or per-sample mapping work. JUCE's pre-existing MIDI dispatch/collector locks remain.
+- Five latest-value mailboxes bound pending work to five parameter writes per timer tick. Pickup observes each CC before coalescing, retaining rapid crossing-and-return. External APVTS edits invalidate pending values. The generic processor state revision ensures same-value preset loads also re-arm before pending controls apply.
+- Review correction: Learn/cancel/clear/reconnect must re-arm against the current APVTS value, including values last written by MIDI. Centralised this snapshot in `configure()` and added a regression that previously would have acquired against an obsolete value.
+- Review correction: a shared MIDI input can retain a stale handle after unplug. Detach synchronously before closing/resetting; physical loss closes the stale selected handle, while explicit Retry reopens the selected handle even if a short hotplug gap was missed by polling. No automatic reconnect loop. Port closure/disconnection requests global Panic; this may also release notes held on another keyboard. Audio remains running on MIDI failure.
+- Per-user versioned XML lives at `%APPDATA%/VoxChord/midi-mapping.xml`, separate from presets and executable location. Stable device/parameter IDs; maximum 64KiB, 16 profiles, five bindings each; validated channel/CC/mode/duplicates; DTD rejected. Atomic temporary-file replacement reports save failure while retaining live assignments. Concurrent instances do not merge file edits (last successful save wins).
+- Standalone reset preserves processor identity so mapping/dialog references stay valid; playback stops during reset. Mapping windows/callbacks are destroyed before processor/device manager. No blanket exception handler, driver-isolation process or additional DSP route was added. Existing parameter IDs/ranges, plugin codes, DSP, and reported latency (0 samples) remain unchanged.
+- Added production classes: `mapping::Core`, `StandaloneMidi`, `MidiDevices`/`ManagedMidiDevices`, `MidiMappingPanel`, `MappingWindow`, `StandaloneWindow`, `StandaloneApp`; the Debug preview uses a device-free `PreviewDevices`. The application/window classes adapt JUCE's existing Standalone lifecycle rather than copying JUCE audio/device code.
+- Changed files: `CMakeLists.txt`; `Source/PluginProcessor.h/.cpp`; new `Source/MidiMapping.h`, `Source/StandaloneMidi.h/.cpp`, `Source/MidiMappingPanel.h`, `Source/StandaloneApp.cpp`; new `tests/MidiMappingTests.cpp`; `README.md`, `SPEC.md`, `TESTLOG.md`. Version is 0.5.2. Public branding remains VoxChord; existing 0.5.0 ZIPs are not repackaged in this iteration.
+
+Build and verification status (agent):
+
+- Final Debug and Release builds succeeded for VST3, Standalone, processor regression and MIDI mapping tests, using the existing Visual Studio 18 2026 x64 build tree. Both Standalone PE file versions are 0.5.2. Initial module recompilation emitted existing JUCE/Harfbuzz C4819 warnings; final incremental mapping builds emitted no compiler warnings.
+- Final CTest: Debug 2/2 suites passed, 100 checks total (25 processor + 75 mapping); Release 2/2 passed, 98 checks (24 processor + 74 mapping). No failures. The two extra Debug checks are current-thread CRT heap hooks.
+- Mapping coverage: all 128 CC values for all five real APVTS parameters; endpoints/snapping/direction; Pickup, rapid crossing-and-return and immediate waiting status; wrong channel/invalid events; first Learn event without tone change; duplicate cancel/replace; Learn/cancel after MIDI-written values; same-value preset load; mouse-equivalent APVTS edits; million-CC flood/latest-only delivery; acquisition failure/no reconnect loop; preserving other input and preventing double-open; unplug/shared stale handle/explicit Retry; concurrent flood with rearm/destruction; panel destruction/recreation; restart persistence; invalid/oversized/DTD settings; save failure; supported performance-message filtering; zero reported latency.
+- MSVC Debug CRT hook: zero heap operations in 10,000 control callback dispatches. Existing processor regression also retained its zero-allocation audio callback check with long SysEx/chunked MIDI. This does not claim visibility into every OS/driver allocator.
+- Final Release core microbenchmark: 1,000,000 events in 17.500ms (17.50ns/event). Earlier runs were approximately 12ns/event; timings are environment-dependent and measure the core, not total device/audio CPU load. Debug final sample: 48.715ms/million.
+- Actual JUCE message-loop timer measurement, no hardware, 100 updates: Release receive -> APVTS median 5.486ms, p95 6.569ms, max 7.076ms; Debug median 5.465ms, p95 6.617ms, max 7.057ms. This excludes device/driver transport, audio-block scheduling and existing smoothing; it is not a hard timing guarantee.
+- Steinberg VST 3.8.0 validator on final bundles: Debug 47 passed / 0 failed; Release extensive (`-e`) 537 passed / 0 failed. Both report 0.5.2. Debug remains VoxChord_dbg.
+- Started the Debug `--midi-mapping-preview` without audio/MIDI acquisition. Captured and visually inspected only the mapping window: all five rows, device/status area, Learn/Clear and explanatory text fit. Artifact: `build/mapping-ui-01.png`. The owned preview process was terminated after inspection. Panel recreation is also tested; interactive hardware Learn/dialog operation still needs the following manual pass.
+- Logs: `build/midi-final-{debug,release}-{build,tests,details}.log`, `build/midi-fixture-{debug,release}-build.log`, `build/midi-{debug,release}-validator.log`.
+- Final Release SHA-256: exe `DFE2BEDD40D307BD691EE558255AE93C1B56BC8C5A51471CB3CA4852829B1069`; plugin binary inside bundle `4BF166EA4BAE966C3FA36C62E32750A3C7C4B078EF39B419683E82817E5A0A93`.
+
+User verification pending:
+
+- Launch Release Standalone with the APC Key25 and UR22C/Yamaha Steinberg USB Driver. Options -> MIDI Mapping: select the APC, Learn each of the five controls and verify that registration itself leaves the sound unchanged, then cross the current value to acquire Pickup. Confirm the displayed channel/CC and Clear.
+- Assign a used channel/CC to another row: Cancel must retain both existing assignments; Replace must leave just the new target. Close/reopen the window while Learn or the confirmation is active; no delayed confirmation should change a later assignment.
+- Move a mouse control and load/reset a preset; Pickup should wait again, including loading the same preset. Quit/restart and verify mappings restore independently from tone presets. Confirm notes, Note Off, Panic and CC reset behaviour while mapping is active.
+- Unplug/reconnect the APC while sustaining notes. Audio should continue, notes should clear, assignments should remain, and Retry should reconnect without applying pre-disconnect controls. Repeat a quick unplug/replug then explicit Retry. Repeat while Learn is pending and while closing the application.
+- Run Spora and DAW alongside Standalone in both launch orders, then close one application. Where the driver is exclusive, unavailable MIDI is an acceptable visible state; audio/settings must stay usable. Driver sharing and driver-internal hangs/crashes cannot be guaranteed by this application.
+- Confirm live sound, parameter smoothing/clicks, total CPU load and controller feel during simultaneous microphone audio and dense MIDI at 64/128 samples. Automated tests and device-free preview do not establish these real-device results.
+- Public Stolon rename, sister-project UI unification and final beta release packaging/publication remain subsequent work.
 ## 0.5.1 Pre-publication stability fixes and small refactor
 
 Date: 2026-09-05

@@ -80,6 +80,7 @@ public:
     APVTS& getValueTreeState() noexcept { return apvts; }
     const APVTS& getValueTreeState() const noexcept { return apvts; }
 
+    uint64_t getStateRevision() const noexcept { return stateRevision.load(); }
     void panic() noexcept;
     void clearClipFlags() noexcept;
 
@@ -120,6 +121,7 @@ private:
     void copyInputToDryBuffer (const juce::AudioBuffer<float>& buffer) noexcept;
     void mixDryWetToOutput (juce::AudioBuffer<float>& buffer) noexcept;
 
+    std::atomic<uint64_t> stateRevision { 0 };
     APVTS apvts;
     voxchord::MidiVoiceState midiVoices;
     voxchord::SimpleChoirEngine choirEngine;

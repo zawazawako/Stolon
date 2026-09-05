@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.5.1)
+project(VoxChord VERSION 0.5.2)
 
 add_subdirectory(../JUCE JUCE)
 
@@ -148,3 +148,11 @@ target_sources(VoxChordProcessorTests PRIVATE tests/ProcessorRegressionMain.cpp)
 target_link_libraries(VoxChordProcessorTests PRIVATE VoxChord juce::juce_audio_utils)
 enable_testing()
 add_test(NAME processor-regression COMMAND VoxChordProcessorTests)
+
+# Mapping/device/UI implementation is linked only into Standalone (and tests).
+target_sources(VoxChord_Standalone PRIVATE Source/StandaloneApp.cpp Source/StandaloneMidi.cpp)
+target_compile_definitions(VoxChord_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+juce_add_console_app(VoxChordMidiMappingTests PRODUCT_NAME "VoxChordMidiMappingTests")
+target_sources(VoxChordMidiMappingTests PRIVATE tests/MidiMappingTests.cpp Source/StandaloneMidi.cpp)
+target_link_libraries(VoxChordMidiMappingTests PRIVATE VoxChord juce::juce_audio_utils)
+add_test(NAME midi-mapping COMMAND VoxChordMidiMappingTests)

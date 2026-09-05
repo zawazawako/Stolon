@@ -4,7 +4,7 @@ VoxChord is a Windows VST3 / Standalone digital choir plugin for live vocal perf
 
 It takes a monophonic vocal input, listens to incoming MIDI notes, and generates playable harmony voices in real time. The goal is not to be a full vocal production suite, but a lightweight instrument-like effect that can be performed from a MIDI keyboard.
 
-Current version: `0.5.1` beta.
+Current version: `0.5.2` beta.
 
 ## What It Does
 
@@ -19,7 +19,7 @@ Current version: `0.5.1` beta.
 
 ## Current Status
 
-`0.5.1` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
+`0.5.2` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
 
 Known practical notes:
 
@@ -55,6 +55,26 @@ Known practical notes:
 
 Knobs and the header sliders return to their default on double-click. Clicking a level meter clears its clip indicator.
 
+## Standalone MIDI Mapping
+
+1. Open **Options -> MIDI Mapping** and select your controller input.
+2. Press **Learn** beside Input Gain, Output, Character Amount, Spread, or Dry/Wet.
+3. Turn the controller knob. If the same channel/CC is already assigned, confirm replacement.
+4. Move the knob through the parameter's current value to pick it up. **Clear** removes an assignment.
+
+Only these five controls support mapping. They use absolute 7-bit CC and Pickup;
+Glide, switches, choices and Panic have no custom assignment. Learning a CC does
+not change the sound. Mouse edits and preset loads re-arm Pickup.
+
+Notes from enabled MIDI keyboards still play harmony voices, including notes
+from the mapping controller. Existing Audio/MIDI Settings remain available.
+CC120/121/123 retain their performance reset behaviour; mapping uses CC0-119.
+VST3 uses the DAW's MIDI mapping and has no custom mapping screen.
+
+Assignments are saved per controller in `%APPDATA%\VoxChord\midi-mapping.xml`,
+separately from sound presets. A missing/busy device leaves audio running and
+retains assignments. Reconnect it, then press **Retry**. Saving errors appear in
+the mapping window; current-session controls remain usable.
 ## Meters And MIDI Display
 
 - The Level area shows input and stereo output meters, with peak-hold markers and latching clip indicators.
@@ -107,7 +127,7 @@ Debug VST3 builds identify as `VoxChord_dbg`, while Release builds identify as `
 - The pitch shifter is designed for low latency, not offline/studio-grade transparency.
 - Retune-to-a-new-note is floored at roughly 27 ms by the pitch detector's own analysis latency.
 - No internal reverb, delay, preset browser, chord detection, scale engine, or AI voice conversion is implemented.
-- Standalone device settings persistence is not implemented as a VoxChord-specific feature yet.
+- Standalone uses JUCE audio/device settings persistence and a separate MIDI mapping file. Hardware sharing and hotplug behaviour still require real-device verification.
 
 ## Licence
 

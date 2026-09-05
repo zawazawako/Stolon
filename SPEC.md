@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
 Last updated: 2026-09-05
-Project version: 0.5.1
-Status: 0.5.1 beta, pre-publication stability fixes
+Project version: 0.5.2
+Status: 0.5.2 beta, Standalone MIDI Mapping
 
-This document describes the current VoxChord 0.5.1 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
+This document describes the current VoxChord 0.5.2 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
 
 Documentation split:
 
@@ -23,7 +23,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.5.1`
+- CMake project version: `0.5.2`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -257,6 +257,89 @@ The wet pitch shifter stage exists in two selectable implementations; pitch dete
 - **Wet level differs between the two engines** (Classic sits roughly 7 dB below High Quality at unison, because Classic uses a fixed per-voice gain while PSOLA normalizes to input-RMS parity). This is accepted as specified behaviour, not a defect: switching engines is expected to change the wet balance, and Dry/Wet plus Output compensate.
 - Both engines are retained. High Quality is the default; unchecking it selects Classic.
 
+## Standalone MIDI Mapping
+
+The custom application and mapping adapter are compiled only into the Standalone
+target; VST3 keeps host MIDI/automation and contains no mapping/device UI code.
+
+| Display name | Stable APVTS ID | Range | Step |
+| --- | --- | --- | --- |
+| Input Gain | inputGainDb | -24 to +24 dB | 0.1 dB |
+| Output | outputLevel | -24 to +6 dB | 0.1 dB |
+| Character Amount | character | 0 to 1 | 0.01 |
+| Spread | spread | 0 to 1 | 0.01 |
+| Dry/Wet | dryWet | 0 to 1 | 0.01 |
+
+These five targets support channel 1-16 and CC0-119, absolute values 0-127.
+Conversion uses the existing parameter's normalised range and snapping. All
+other parameters, Glide, toggles, choices, Input Source and Panic are excluded.
+There is no Note mapping, relative mode, 14-bit, NRPN, SysEx or feedback support.
+Existing Note On/Off (including zero velocity) and CC120/121/123 remain on the
+performance path. Mapping does not add support for other performance messages.
+
+Options -> MIDI Mapping has device selection, Refresh/Retry, five fixed rows
+(target/channel/CC/Pickup status/Learn/Clear) and a connection/save status line.
+Initial assignments are empty. Learn retains the first eligible CC without
+changing parameters, suppresses other control changes while pending, and asks
+before replacing an existing source. Closing cancels Learn. Cancel/clear/learn
+completion re-arm controls against their actual current APVTS values.
+
+`mapping::Core` owns a fixed channel/CC lookup, five Pickup states and five atomic
+latest-value mailboxes. Pickup observes every incoming event before coalescing,
+so a rapid crossing and return is retained. It acquires within half a 7-bit step
+or when the physical value crosses the current value. External APVTS changes
+invalidate pending commands and crossing history immediately; successful state
+restore increments a generic processor state revision so even same-value presets
+re-arm on the message thread before any queued control is applied.
+
+`StandaloneMidi` owns the control callback, APVTS listener, manual connection
+lifecycle, Learn and bounded XML persistence. `MidiDevices` is a small boundary
+for the real AudioDeviceManager and fake-device tests. The AudioDeviceManager is
+the only physical opener: an already-enabled input is reused, other performance
+inputs are preserved, and only mapping-owned inputs are released on selection
+change/teardown. The chosen controller can still play notes. Physical loss of a
+shared input closes its stale handle; Retry opens the saved identifier again.
+Explicit Retry also reopens an apparently enabled selected handle, covering short hotplug gaps missed by polling. No matching by device name or automatic reconnection is performed. Closing a
+mapping-owned port or detecting disconnection requests global Panic, which can
+also release notes held on other keyboards. MIDI failure never stops audio.
+
+The selected control callback runs under JUCE's existing MIDI dispatcher lock.
+It performs bounded O(1) lookup/Pickup/atomic publication with no GUI, APVTS setter,
+heap allocation, file I/O or additional lock. The performance filter forwards
+only currently supported notes/reset CC to the existing JUCE player/collector;
+control CC floods do not enter that collector. The pre-existing collector and
+device dispatcher use JUCE locks; the entire MIDI system is not claimed lock-free.
+The control callback is detached synchronously before non-atomic route/state
+changes and before destruction; JUCE waits for in-flight dispatch to finish.
+
+A 5ms message-thread timer consumes at most five latest values per tick and calls
+the usual APVTS parameter notification/gesture path. APVTS listeners take locks,
+so setters are never called from the control/audio callbacks. Own mapping writes
+are distinguished with a thread-local writer scope. GUI labels update at 10Hz;
+there is no CC-driven repaint loop. Device availability is checked at most once
+per second, outside audio processing. No audio buffering/lookahead is added;
+reported latency stays zero and existing smoothing remains. Control timer delay
+is additional to device/driver delay, audio-block scheduling and smoothing.
+
+Persistence uses `%APPDATA%/VoxChord/midi-mapping.xml` (internal storage identity),
+not the executable/cwd or APVTS preset tree. Version 1 XML stores selected stable
+device identifier and up to 16 device profiles of five stable parameter bindings.
+Input is capped at 64KiB, DTDs are rejected, IDs are capped at 1024 characters,
+and channel/CC/mode/target/duplicate entries are validated at load. Invalid
+entries are ignored, corrupt files reported, and devices unavailable at startup
+retain their bindings. Writes use a temporary file replacement. Save failure is
+visible and does not roll back working in-memory assignments. Concurrent app
+instances do not merge mapping file edits; the last successful save wins.
+
+`StandaloneApp` preserves JUCE audio settings and state Save/Load. Reset stops
+playback while resetting the existing processor instead of replacing its
+identity, keeping mapping/dialog references valid. The mapping dialog and
+callbacks are destroyed before the processor/device manager. Debug-only
+`--midi-mapping-preview` displays the panel without acquiring audio/MIDI hardware.
+`VoxChordMidiMappingTests` covers conversion, Pickup/Learn, bounded flood,
+external changes, file persistence, fake failure/hotplug and teardown; existing
+processor regression covers DSP, performance MIDI and state compatibility.
+Actual USB/driver/Spora/DAW coexistence remains a hardware verification item.
 ## MIDI Voice Behavior
 
 - Maximum voices: `8`.
