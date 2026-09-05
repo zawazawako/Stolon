@@ -126,7 +126,6 @@ private:
     {
         juce::Array<juce::MidiDeviceInfo> list() override { return {}; }
         bool enabled (const juce::String&) override { return false; }
-        void enable (const juce::String&, bool) override {}
         void attach (const juce::String&, juce::MidiInputCallback*) override {}
         void detach (const juce::String&, juce::MidiInputCallback*) override {}
     };

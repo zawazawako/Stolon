@@ -14,25 +14,26 @@ bool near (float a, float b) { return std::abs (a - b) < 0.00001f; }
 struct FakeDevices final : voxchord::MidiDevices
 {
     juce::Array<juce::MidiDeviceInfo> available { juce::MidiDeviceInfo { "Keyboard", "A" }, juce::MidiDeviceInfo { "Other", "B" } };
-    juce::StringArray active;
+    juce::StringArray active { "A", "B" };
     bool fail = false;
     int opens = 0, closes = 0;
-    juce::MidiInputCallback* callback = nullptr;
+    std::array<juce::MidiInputCallback*, 2> callbacks {};
+    bool hasCallbacks() const { return callbacks[0] != nullptr || callbacks[1] != nullptr; }
     std::mutex dispatch;
     juce::Array<juce::MidiDeviceInfo> list() override { return available; }
     bool enabled (const juce::String& id) override { return active.contains (id); }
-    void enable (const juce::String& id, bool on) override
+    void enable (const juce::String& id, bool on)
     {
         if (on) { ++opens; if (! fail) active.addIfNotAlreadyThere (id); }
         else { ++closes; active.removeString (id); }
     }
-    void attach (const juce::String&, juce::MidiInputCallback* cb) override { std::lock_guard<std::mutex> lock (dispatch); callback = cb; }
-    void detach (const juce::String&, juce::MidiInputCallback*) override { std::lock_guard<std::mutex> lock (dispatch); callback = nullptr; }
-    void send (int cc, int value, int channel = 1)
+    void attach (const juce::String& id, juce::MidiInputCallback* cb) override { std::lock_guard<std::mutex> lock (dispatch); callbacks[id == "A" ? 0 : 1] = cb; }
+    void detach (const juce::String& id, juce::MidiInputCallback*) override { std::lock_guard<std::mutex> lock (dispatch); callbacks[id == "A" ? 0 : 1] = nullptr; }
+    void send (int cc, int value, int channel = 1, const char* port = "A")
     {
         const auto message = juce::MidiMessage::controllerEvent (channel, cc, value);
         std::lock_guard<std::mutex> lock (dispatch);
-        if (callback) callback->handleIncomingMidiMessage (nullptr, message);
+        if (auto* callback = callbacks[port[0] == 'A' ? 0 : 1]) callback->handleIncomingMidiMessage (nullptr, message);
     }
 };
 void coreTests()
@@ -85,21 +86,21 @@ void relativeTests()
     check (core.take (0, value) && value == 0, "relative clamps at minimum");
 }
 void bind (voxchord::StandaloneMidi& midi, FakeDevices& devices, int target, int cc)
-{ midi.learn (target); devices.send (cc, 1); check (midi.acceptLearn (false), "Learn assignment accepted"); }
+{ midi.learn (target); devices.send (cc, 1, 1, midi.selectedDevice().toRawUTF8()); check (midi.acceptLearn (false), "Learn assignment accepted"); }
 void integrationTests (const juce::File& dir)
 {
     auto processor = std::make_unique<VoxChordAudioProcessor>();
     FakeDevices devices;
-    devices.active.add ("B");
+    devices.active.clear(); devices.active.add ("B");
     const auto file = dir.getChildFile ("valid.xml");
     {
         voxchord::StandaloneMidi midi (*processor, devices, file, false);
         check (devices.opens == 0 && midi.selectedDevice().isEmpty(), "initial state does not acquire a MIDI device");
-        devices.fail = true; midi.selectDevice ("A");
-        check (! midi.isConnected() && devices.enabled ("B"), "acquisition failure preserves other performance input");
+        devices.fail = true; devices.enable ("A", true); midi.selectDevice ("A");
+        check (! midi.isConnected() && devices.enabled ("B"), "disabled input stays unavailable without affecting other performance input");
         for (int i = 0; i < 100; ++i) midi.pollDevices();
         check (devices.opens == 1, "no reconnect loop");
-        devices.fail = false; midi.retry(); check (midi.isConnected(), "manual Retry connects selected device");
+        devices.fail = false; devices.enable ("A", true); midi.pollDevices(); check (midi.isConnected(), "enabling input in settings activates mapping");
         for (int i = 0; i < voxchord::mapping::targetCount; ++i)
         {
             auto* p = processor->getValueTreeState().getParameter (voxchord::mapping::ids[i]);
@@ -137,9 +138,9 @@ void integrationTests (const juce::File& dir)
         devices.send (25, 0); devices.send (25, 127);
         devices.available.remove (0); midi.pollDevices(); midi.pump();
         check (! midi.isConnected() && near (p->getValue(), .25f) && midi.binding (0).cc == 25, "disconnect clears stale controls and retains mapping");
-        devices.available.add ({ "Keyboard", "A" }); midi.pollDevices();
-        check (! midi.isConnected(), "reappearance does not silently reconnect");
-        midi.retry(); midi.pump(); check (midi.isConnected() && near (p->getValue(), .25f), "reconnect has no stale events");
+        devices.enable ("A", false); devices.available.add ({ "Keyboard", "A" }); midi.pollDevices();
+        check (! midi.isConnected(), "disabled reappearing input stays disabled");
+        devices.enable ("A", true); midi.pollDevices(); midi.pump(); check (midi.isConnected() && near (p->getValue(), .25f), "settings reconnect has no stale events");
         std::atomic<bool> run { true };
         std::thread input ([&] { int n = 0; while (run.load()) devices.send (25, n++ & 127); });
         for (int i = 0; i < 200; ++i) { midi.rearm(); midi.pump(); }
@@ -153,7 +154,7 @@ void integrationTests (const juce::File& dir)
         check (processor->getLatencySamples() == 0, "mapping adds no reported audio latency");
         midi.save();
     }
-    check (devices.callback == nullptr && ! devices.enabled ("A") && devices.enabled ("B"), "shutdown removes callbacks and releases only mapping-owned port");
+    check (! devices.hasCallbacks() && devices.enabled ("A") && devices.enabled ("B"), "shutdown removes callbacks without changing active inputs");
     devices.active.add ("A"); const int opens = devices.opens, closes = devices.closes;
     {
         voxchord::StandaloneMidi restored (*processor, devices, file, false);
@@ -166,21 +167,21 @@ void integrationTests (const juce::File& dir)
         std::atomic<bool> run { true };
         std::thread input ([&] { int value = 0; while (run.load()) devices.send (25, value++ & 127); });
         midi.reset(); run.store (false); input.join();
-        check (devices.callback == nullptr, "destruction waits for in-flight MIDI callback");
+        check (! devices.hasCallbacks(), "destruction waits for in-flight MIDI callback");
     }
     {
         voxchord::StandaloneMidi midi (*processor, devices, file, false);
         devices.available.remove (1); midi.pollDevices();
-        check (! devices.enabled ("A"), "unplug closes stale handle of an existing performance input");
-        devices.available.add ({ "Keyboard", "A" }); midi.retry();
-        check (midi.isConnected(), "Retry reopens formerly shared input after physical disconnect");
+        check (! midi.isConnected() && devices.enabled ("A"), "unplug detaches mapping without editing input settings");
+        devices.enable ("A", false); devices.available.add ({ "Keyboard", "A" }); devices.enable ("A", true); midi.pollDevices();
+        check (midi.isConnected(), "settings reconnect restores shared input mapping");
     }
     devices.active.addIfNotAlreadyThere ("A");
     {
         voxchord::StandaloneMidi midi (*processor, devices, file, false);
         const auto before = devices.opens;
-        midi.retry();
-        check (devices.opens == before + 1 && devices.enabled ("B"), "explicit Retry reopens shared handle even when hotplug was not observed");
+        midi.pollDevices();
+        check (devices.opens == before && devices.enabled ("B"), "refresh never reopens handles or edits active inputs");
     }
     devices.active.addIfNotAlreadyThere ("A");
     const auto relativeFile = dir.getChildFile ("relative.xml");
@@ -225,6 +226,88 @@ void integrationTests (const juce::File& dir)
         && voxchord::isPerformanceMidi (juce::MidiMessage::controllerEvent (1, 123, 0))
         && ! voxchord::isPerformanceMidi (juce::MidiMessage::controllerEvent (1, 25, 0)), "performance notes/reset CC retained and control CC excluded from collector");
 }
+
+void multipleInputTests (const juce::File& dir)
+{
+    using namespace voxchord::mapping;
+    auto processor = std::make_unique<VoxChordAudioProcessor>();
+    FakeDevices devices;
+    auto* p = processor->getValueTreeState().getParameter ("inputGainDb");
+    const auto file = dir.getChildFile ("multiple.xml");
+    {
+        voxchord::StandaloneMidi midi (*processor, devices, file, false);
+        midi.selectDevice ("A"); midi.setMode (0, Mode::relative); bind (midi, devices, 0, 48);
+        processor->prepareToPlay (48000, 64);
+        juce::AudioBuffer<float> audio (2, 64); audio.clear(); juce::MidiBuffer notes;
+        notes.addEvent (juce::MidiMessage::noteOn (1, 60, juce::uint8 (100)), 0);
+        processor->processBlock (audio, notes); notes.clear();
+        midi.selectDevice ("B"); midi.setMode (0, Mode::relative); bind (midi, devices, 0, 48);
+        processor->processBlock (audio, notes);
+        check (processor->getActiveMidiNotes()[0] == 60, "mapping port selection and Learn preserve held performance note");
+        check (devices.enabled ("A") && devices.enabled ("B") && devices.opens == 0 && devices.closes == 0,
+            "selecting and learning two ports never changes Active MIDI Inputs");
+        p->setValueNotifyingHost (.5f);
+        devices.send (48, 1); devices.send (48, 1, 1, "B"); midi.pump();
+        const auto normalise = [p] (float v) { return p->convertTo0to1 (p->convertFrom0to1 (v)); };
+        check (near (p->getValue(), normalise (.5f + 2.0f/127)), "same CC on two devices adds both relative increments to one target");
+        devices.send (48, 1); midi.selectDevice ("A"); devices.send (48, 127, 1, "B"); midi.pump();
+        check (near (p->getValue(), normalise (.5f + 2.0f/127)), "editor selection preserves pending motion and both device mappings");
+        midi.selectDevice ({}); devices.send (48, 1, 1, "B"); midi.pump();
+        check (near (p->getValue(), normalise (.5f + 3.0f/127)), "no editor selection still leaves all stored mappings active");
+        midi.selectDevice ("B"); midi.learn (1);
+        const float before = p->getValue();
+        devices.send (48, 1); midi.pump();
+        check (midi.candidate() == 0 && p->getValue() > before, "Learn only listens to selected port while other port keeps controlling");
+        const float after = p->getValue(); devices.send (49, 127, 1, "B"); midi.pump();
+        check (midi.candidate() != 0 && p->getValue() == after, "Learn event on selected port does not alter tone");
+        midi.cancelLearn();
+        devices.enable ("B", false); midi.pollDevices();
+        check (! midi.isConnected() && devices.enabled ("A"), "disabling one port leaves other port active");
+        processor->processBlock (audio, notes);
+        check (processor->getActiveMidiNotes()[0] == -1, "actual input disable retains Panic recovery for held notes");
+        const float remaining = p->getValue(); devices.send (48, 1); midi.pump();
+        check (p->getValue() > remaining, "other controller still operates after selected input is disabled");
+        devices.enable ("B", true); midi.pollDevices();
+        p->setValueNotifyingHost (.5f);
+        std::thread a ([&] { for (int i = 0; i < 10000; ++i) { devices.send (48, 1); devices.send (48, 127); } });
+        std::thread b ([&] { for (int i = 0; i < 10000; ++i) { devices.send (48, 1, 1, "B"); devices.send (48, 127, 1, "B"); } });
+        a.join(); b.join(); midi.pump();
+        check (near (p->getValue(), .5f), "two concurrent relative streams lose no increments under manager dispatch serialisation");
+        for (const char* id : { "A", "B" }) { midi.selectDevice (id); midi.setMode (0, Mode::pickup); }
+        p->setValueNotifyingHost (.5f);
+        devices.send (48, 0); devices.send (48, 80); midi.pump();
+        midi.learn (1); midi.cancelLearn();
+        midi.selectDevice ("A");
+        check (midi.acquired (0), "editing Learn on another port preserves acquired absolute controller");
+        midi.selectDevice ("B");
+        devices.send (48, 0, 1, "B"); midi.pump();
+        check (near (p->getValue(), normalise (80.0f/127)), "second absolute controller waits for current value");
+        devices.send (48, 100, 1, "B"); midi.pump();
+        midi.selectDevice ("A");
+        check (! midi.acquired (0) && near (p->getValue(), normalise (100.0f/127)), "other controller takeover rearms first controller Pickup");
+        devices.send (48, 81); midi.pump();
+        check (near (p->getValue(), normalise (100.0f/127)), "old knob position cannot jump after another controller changed value");
+        devices.send (48, 110); midi.pump();
+        check (near (p->getValue(), normalise (110.0f/127)), "first controller can pick up new value and take over again");
+        midi.selectDevice ("B"); midi.setMode (0, Mode::relative);
+        p->setValueNotifyingHost (.5f); midi.save();
+    }
+    {
+        voxchord::StandaloneMidi restored (*processor, devices, file, false);
+        devices.send (48, 0); devices.send (48, 127); restored.pump();
+        check (p->getValue() == 1, "restart activates non-selected saved device mapping");
+        devices.send (48, 127, 1, "B"); restored.pump();
+        check (p->getValue() < 1, "restart activates selected relative mapping on same target");
+    }
+    check (! devices.hasCallbacks() && devices.enabled ("A") && devices.enabled ("B"), "multi-device destruction leaves active inputs unchanged and removes all receivers");
+    devices.available.clear();
+    {
+        voxchord::StandaloneMidi offline (*processor, devices, file, false);
+        offline.selectDevice ("A");
+        check (offline.selectedDevice() == "A" && offline.binding (0).cc == 48 && ! offline.isConnected(), "disconnected saved profiles remain selectable without device acquisition");
+    }
+}
+
 #if defined (_MSC_VER) && defined (_DEBUG)
 thread_local bool observeAllocations = false;
 thread_local int allocations = 0;
@@ -300,7 +383,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI juce;
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("VoxChord-midi-tests", "");
     dir.createDirectory();
-    coreTests(); relativeTests(); integrationTests (dir); timingTest (dir);
+    coreTests(); relativeTests(); integrationTests (dir); multipleInputTests (dir); timingTest (dir);
     dir.deleteRecursively();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;

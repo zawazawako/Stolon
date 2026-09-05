@@ -1,5 +1,40 @@
 # VoxChord Test Log
 
+## 0.5.4 Preserve active MIDI inputs and map multiple controllers
+
+Date: 2026-09-05
+
+Evidence and cause:
+
+- User observed that choosing MIDIIN2 in Mapping unchecked the APC product-name port in Active MIDI Inputs, stopping keybed input. The previous adapter conflated selected edit/Learn profile with device activation: disconnect(true) disabled the old port when openedForMapping was set. Relative decoding was unrelated to that checkbox change.
+- User approved separating input activation from edit/Learn selection, and allowing independent controllers to operate the same target. Implementation and Debug/Release builds/tests were explicitly authorised, overriding the default user-build setting.
+
+Implementation status:
+
+- Removed enable/disable from MidiDevices and removed Mapping connect/disconnect/Retry ownership. Active MIDI Inputs in the existing AudioDeviceManager is the sole activation authority. Mapping selection, Learn and shutdown never acquire/release a port or alter its checkboxes. Refresh observes availability only.
+- Added fixed Receiver slots (maximum 16, matching the existing saved-profile limit) with stable callback addresses and per-port Last CC snapshots. All enabled saved profiles receive concurrently; the selected ID only controls editing/Learn. No profile selected and a hidden/closed Mapping window both leave existing mappings active. Disconnected saved profiles remain selectable; devices are never substituted by name.
+- Core retains five shared target accumulators/mailboxes and per-device bindings/Pickup state. Source identity is stable port ID + channel + CC. Same source on one port retains replacement confirmation; the same parameter/source numbers on separate ports are independent assignments. Relative increments accumulate in serialised dispatch order before coalescing; they cannot overwrite each other using private device values. A controller changing a target rearms other controllers' Pickup for that target.
+- Editing/Learn re-arms the edited port; other ports preserve their Pickup and fractional motion unless a shared pending target must be invalidated. Review found and corrected an intermediate implementation that globally rearmed controls on another port's Learn. Preset/actual input-set changes invalidate all pending controls. Existing global Panic is retained on observed input loss/disable, never on editor selection. As before, this safety recovery can release notes held on another keyboard.
+- Reused JUCE AudioDeviceManager's existing midiCallbackLock: dispatch across all ports is serialised and removeMidiInputDeviceCallback waits for in-flight callbacks. All receivers are detached before callback-owned state mutation/destruction. No new callback lock, GUI call, APVTS setter, heap allocation or I/O was introduced. Five latest values are applied on the existing 5ms message-thread timer through APVTS; GUI remains 10Hz. No DSP, parameter IDs/ranges, supported targets, VST3 mapping policy, audio buffers or reported latency changed.
+- Expanded fake input boundary to model two independent active ports with the same serialised dispatch contract. Added duplicate-across-device, additive relative motion, independent Pickup, selected-only Learn, no-selection, saved-profile restart, unavailable profile editing, concurrent floods, held-note survival and lifecycle tests. Existing conversion, corruption/save failure, DSP/processor and allocation tests retained.
+- Changed Source/MidiMapping.h, StandaloneMidi.h/.cpp, MidiMappingPanel.h, StandaloneApp.cpp (preview seam only), tests/MidiMappingTests.cpp, CMakeLists.txt, README.md, SPEC.md and TESTLOG.md. Added nested Receiver and fixed Core device/state records; no new framework or dependency. Version 0.5.4. Approved direction: directions/2026-09-05-multi-input-mapping.md (ignored).
+
+Build and verification status (agent):
+
+- Debug final build succeeded; CTest 2/2 suites passed, 144 checks (25 processor + 119 mapping), zero failures. MIDI control CRT heap operations: zero. Debug control latency: n=100, median 5.048ms, p95 6.673ms, max 11.809ms; no physical device/audio scheduling included.
+- Release final EXE/VST3 and test builds succeeded; CTest 2/2 suites passed, 142 checks (24 processor + 118 mapping), zero failures. Release receive-to-APVTS: n=100, median 3.301ms, p95 6.257ms, max 7.593ms. Core benchmark: 111.46ns/event, 111.457ms/million absolute events. This is a control-path microbenchmark, not whole-application live-audio CPU or device latency measurement.
+- Steinberg SDK validator: Debug 47 passed/0 failed; Release extensive 537 passed/0 failed. Version 0.5.4 verified in both Standalone PE files.
+- Initial Debug command named a nonexistent final regression target after successfully building EXE/VST3/mapping tests; corrected to VoxChordProcessorTests and completed its build and tests. Dependency C4819 code-page warnings remain in full builds; final incremental source builds have no compiler warnings/errors observed.
+- Used the device-free Debug Mapping preview for visual verification. New activation guidance, edit-port dropdown, five rows and Refresh fit without clipping; Retry is absent. Only the owned application window was captured (build/multi-ui.png), and that preview process was terminated. Visible-panel Learn/Relative interaction remains exercised by the automated tests.
+- Logs: build/multi-{debug,release}-build.log; multi-debug-processor-build.log; multi-{debug,release}-final-build.log; multi-{debug,release}-{tests,details,validator}.log. No hardware settings or user's mapping file were modified during tests.
+
+User verification pending:
+
+- Run build/VoxChord_artefacts/Release/Standalone/VoxChord.exe (0.5.4). In Options -> Audio/MIDI Settings -> Active MIDI Inputs, enable both APC Key 25 and MIDIIN2(APC Key 25). Select MIDIIN2 in Mapping and retain Relative (1/127) on APC rows. Existing assignments need no re-learning.
+- Confirm both input checkboxes remain checked while switching Mapping selection and closing/reopening its window; hold/play keys while turning knobs. Test saved settings after application restart. Actual APC simultaneous keybed/knob live-audio performance has not been observed by the agent in this iteration.
+- Hardware USB unplug/replug, driver busy states, Spora/DAW coexistence and listening/subjective control response remain real-device checks. Reconnect/re-enable through Audio/MIDI Settings (toggle the affected input off/on if its driver handle is stale); Mapping no longer opens or retries devices. Physical availability is polled on the GUI timer (up to 1s); short hardware outages not exposed by OS/driver enumeration cannot be inferred. Global Panic remains available.
+
+
 ## 0.5.3 APC relative encoder interpretation fix
 
 Date: 2026-09-05

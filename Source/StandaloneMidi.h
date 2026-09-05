@@ -12,8 +12,8 @@ struct MidiDevices
     virtual ~MidiDevices() = default;
     virtual juce::Array<juce::MidiDeviceInfo> list() = 0;
     virtual bool enabled (const juce::String&) = 0;
-    virtual void enable (const juce::String&, bool) = 0;
     virtual void attach (const juce::String&, juce::MidiInputCallback*) = 0;
+    // All callbacks must be serialised, as in AudioDeviceManager.
     // Must wait for any in-flight callback before returning.
     virtual void detach (const juce::String&, juce::MidiInputCallback*) = 0;
 };
@@ -22,21 +22,18 @@ struct ManagedMidiDevices final : MidiDevices
     explicit ManagedMidiDevices (juce::AudioDeviceManager& m) : manager (m) {}
     juce::Array<juce::MidiDeviceInfo> list() override { return juce::MidiInput::getAvailableDevices(); }
     bool enabled (const juce::String& id) override { return manager.isMidiInputDeviceEnabled (id); }
-    void enable (const juce::String& id, bool on) override { manager.setMidiInputDeviceEnabled (id, on); }
     void attach (const juce::String& id, juce::MidiInputCallback* cb) override { manager.addMidiInputDeviceCallback (id, cb); }
     void detach (const juce::String& id, juce::MidiInputCallback* cb) override { manager.removeMidiInputDeviceCallback (id, cb); }
     juce::AudioDeviceManager& manager;
 };
 
-class StandaloneMidi final : private juce::MidiInputCallback,
-                             private juce::AudioProcessorValueTreeState::Listener,
+class StandaloneMidi final : private juce::AudioProcessorValueTreeState::Listener,
                              private juce::Timer
 {
 public:
     StandaloneMidi (VoxChordAudioProcessor&, MidiDevices&, juce::File settingsFile, bool runTimer = true);
     ~StandaloneMidi() override;
     void selectDevice (const juce::String& id);
-    void retry();
     void pollDevices();
     void pump();
     void rearm();
@@ -50,10 +47,10 @@ public:
     void setMode (int target, mapping::Mode);
     juce::String inputStatus() const;
     mapping::Binding binding (int target) const;
-    bool acquired (int target) const { return core.acquired (target); }
+    bool acquired (int target) const { return selectedIndex >= 0 && core.acquired (target, selectedIndex); }
     bool isConnected() const { return connected; }
     const juce::String& selectedDevice() const { return selected; }
-    juce::Array<juce::MidiDeviceInfo> devices() { return deviceAccess.list(); }
+    juce::Array<juce::MidiDeviceInfo> devices();
     juce::String status() const { return connectionStatus + (saveError.isEmpty() ? "" : " | " + saveError); }
     bool save();
     uint64_t learnRevision() const { return revision; }
@@ -62,23 +59,30 @@ private:
     Profile* profile();
     const Profile* profile() const;
     void load();
-    void connect();
-    void disconnect (bool releaseOwned);
     void detach();
     void attach();
-    void configure();
+    void configure (bool allDevices = false);
     void parameterChanged (const juce::String&, float) override;
-    void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
+    struct Receiver final : juce::MidiInputCallback
+    {
+        StandaloneMidi* owner = nullptr;
+        int index = 0;
+        bool attached = false;
+        std::atomic<uint32_t> lastCC { 0 };
+        void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
+    };
+    void receive (int device, const juce::MidiMessage&);
     void timerCallback() override;
     VoxChordAudioProcessor& processor;
     MidiDevices& deviceAccess;
     juce::File file;
     mapping::Core core;
-    std::atomic<uint32_t> lastCC { 0 };
+    std::array<Receiver, mapping::deviceCount> receivers;
     std::array<juce::RangedAudioParameter*, mapping::targetCount> parameters {};
     std::vector<Profile> profiles;
     juce::String selected, connectionStatus { "No mapping device selected" }, saveError;
-    bool connected = false, attached = false, openedForMapping = false;
+    bool connected = false;
+    int selectedIndex = -1;
     int learnTarget = -1;
     uint64_t revision = 0, stateRevision = 0;
     double nextPoll = 0;

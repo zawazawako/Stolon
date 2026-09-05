@@ -13,15 +13,21 @@ StandaloneMidi::StandaloneMidi (VoxChordAudioProcessor& p, MidiDevices& d, juce:
         processor.getValueTreeState().addParameterListener (mapping::ids[i], this);
     }
     stateRevision = processor.getStateRevision();
+    for (int i = 0; i < mapping::deviceCount; ++i) { receivers[i].owner = this; receivers[i].index = i; }
     load();
-    configure();
-    connect();
+    for (int i = 0; i < int (profiles.size()); ++i)
+    {
+        core.configure (profiles[i].bindings, i);
+        if (profiles[i].id == selected) selectedIndex = i;
+    }
+    rearm();
+    pollDevices();
     if (runTimer) startTimer (5);
 }
 StandaloneMidi::~StandaloneMidi()
 {
     stopTimer();
-    disconnect (true);
+    detach();
     for (const auto* id : mapping::ids) processor.getValueTreeState().removeParameterListener (id, this);
 }
 StandaloneMidi::Profile* StandaloneMidi::profile()
@@ -36,47 +42,30 @@ const StandaloneMidi::Profile* StandaloneMidi::profile() const
 }
 void StandaloneMidi::detach()
 {
-    if (attached) deviceAccess.detach (selected, this);
-    attached = false;
+    for (int i = 0; i < int (profiles.size()); ++i)
+        if (receivers[i].attached) deviceAccess.detach (profiles[i].id, &receivers[i]);
 }
 void StandaloneMidi::attach()
 {
-    if (connected) { deviceAccess.attach (selected, this); attached = true; }
+    for (int i = 0; i < int (profiles.size()); ++i)
+        if (receivers[i].attached) deviceAccess.attach (profiles[i].id, &receivers[i]);
 }
-void StandaloneMidi::configure()
+void StandaloneMidi::configure (bool allDevices)
 {
-    core.configure (profile() != nullptr ? profile()->bindings : std::array<mapping::Binding, mapping::targetCount> {});
-    for (int i = 0; i < mapping::targetCount; ++i) core.external (i, parameters[i]->getValue());
+    if (selectedIndex >= 0) core.configure (profile()->bindings, selectedIndex);
+    if (allDevices)
+    {
+        core.clear();
+        for (int i = 0; i < mapping::targetCount; ++i) core.external (i, parameters[i]->getValue());
+    }
+    else if (selectedIndex >= 0)
+    {
+        std::array<float, mapping::targetCount> actual {};
+        for (int i = 0; i < mapping::targetCount; ++i) actual[i] = parameters[i]->getValue();
+        core.discardPending (selectedIndex, actual);
+    }
     learnTarget = -1;
     ++revision;
-}
-void StandaloneMidi::disconnect (bool releaseOwned)
-{
-    detach();
-    connected = false;
-    lastCC.store (0);
-    configure(); // invalidate all queued controls and Learn candidates
-    if (releaseOwned && openedForMapping)
-    {
-        deviceAccess.enable (selected, false);
-        processor.panic();
-    }
-    openedForMapping = false;
-}
-void StandaloneMidi::connect()
-{
-    if (selected.isEmpty()) { connectionStatus = "No mapping device selected"; return; }
-    bool present = false;
-    for (const auto& d : deviceAccess.list()) if (d.identifier == selected) present = true;
-    if (! present) { connectionStatus = "Device disconnected - reconnect, then Retry"; return; }
-    if (! deviceAccess.enabled (selected))
-    {
-        deviceAccess.enable (selected, true);
-        openedForMapping = deviceAccess.enabled (selected);
-    }
-    connected = deviceAccess.enabled (selected);
-    connectionStatus = connected ? "Connected" : "MIDI input unavailable - Retry";
-    attach();
 }
 void StandaloneMidi::selectDevice (const juce::String& id)
 {
@@ -85,54 +74,71 @@ void StandaloneMidi::selectDevice (const juce::String& id)
     if (id.isNotEmpty())
     {
         bool present = false;
-        for (const auto& d : deviceAccess.list()) if (d.identifier == id) present = true;
+        for (const auto& d : devices()) if (d.identifier == id) present = true;
         if (! present) return;
         bool known = false;
         for (const auto& p : profiles) if (p.id == id) known = true;
         if (! known && profiles.size() >= 16) { saveError = "Maximum 16 controller profiles reached"; return; }
     }
-    disconnect (true);
+    detach();
+    core.cancelLearn(); learnTarget = -1; ++revision;
     selected = id;
     if (selected.isNotEmpty() && profile() == nullptr) profiles.push_back ({ selected, {} });
-    configure();
-    connect();
+    selectedIndex = -1;
+    for (int i = 0; i < int (profiles.size()); ++i) if (profiles[i].id == selected) selectedIndex = i;
+    attach();
+    pollDevices();
     save();
 }
-void StandaloneMidi::retry()
+juce::Array<juce::MidiDeviceInfo> StandaloneMidi::devices()
 {
-    disconnect (true);
-    // A short unplug/replug can occur between availability polls. Explicit
-    // Retry must reopen even a previously shared, apparently enabled handle.
-    if (selected.isNotEmpty() && deviceAccess.enabled (selected))
+    auto result = deviceAccess.list();
+    for (int i = 0; i < int (profiles.size()); ++i)
     {
-        deviceAccess.enable (selected, false);
-        processor.panic();
+        bool present = false;
+        for (const auto& d : result) if (d.identifier == profiles[i].id) present = true;
+        if (! present) result.add ({ "Saved input " + juce::String (i + 1) + " (disconnected)", profiles[i].id });
     }
-    connect();
+    return result;
 }
 void StandaloneMidi::pollDevices()
 {
-    if (! connected) return; // explicit Retry; no automatic reconnection loop
-    bool present = false;
-    for (const auto& d : deviceAccess.list()) if (d.identifier == selected) present = true;
-    if (! present || ! deviceAccess.enabled (selected))
+    const auto available = deviceAccess.list();
+    std::array<bool, mapping::deviceCount> enabled {};
+    bool changed = false;
+    for (int i = 0; i < int (profiles.size()); ++i)
     {
-        disconnect (true);
-        if (! present && deviceAccess.enabled (selected)) deviceAccess.enable (selected, false);
-        processor.panic(); // the disconnected input may have held performance notes
-        connectionStatus = "Device disconnected or disabled - Retry";
+        for (const auto& d : available)
+            if (d.identifier == profiles[i].id) enabled[i] = deviceAccess.enabled (d.identifier);
+        changed |= enabled[i] != receivers[i].attached;
     }
+    if (changed)
+    {
+        detach();
+        configure (true); // discard controls from the previous device set, never reopen a port
+        for (int i = 0; i < int (profiles.size()); ++i)
+        {
+            if (receivers[i].attached && ! enabled[i]) processor.panic(); // retain stuck-note recovery on actual input loss
+            receivers[i].attached = enabled[i];
+            if (! enabled[i]) receivers[i].lastCC.store (0);
+        }
+        attach();
+    }
+    connected = selectedIndex >= 0 && enabled[selectedIndex];
+    connectionStatus = selected.isEmpty() ? "Select a port to edit its assignments"
+        : connected ? "Enabled - all active inputs keep their assignments"
+        : "Input unavailable - enable it in Audio/MIDI Settings";
 }
 void StandaloneMidi::rearm()
 {
     detach();
-    configure();
+    configure (true);
     attach();
 }
 void StandaloneMidi::learn (int target)
 {
     if (! connected || target < 0 || target >= mapping::targetCount) return;
-    detach(); configure(); learnTarget = target; core.beginLearn(); attach();
+    detach(); configure(); learnTarget = target; core.beginLearn (selectedIndex); attach();
 }
 void StandaloneMidi::cancelLearn() { if (learnTarget >= 0) { detach(); configure(); attach(); } }
 int StandaloneMidi::conflict() const
@@ -169,7 +175,7 @@ void StandaloneMidi::setMode (int target, mapping::Mode mode)
 }
 juce::String StandaloneMidi::inputStatus() const
 {
-    const auto value = lastCC.load();
+    const auto value = selectedIndex >= 0 ? receivers[selectedIndex].lastCC.load() : 0;
     if (value == 0) return "No CC received. Knobs may use a different MIDI input from keys.";
     return "Last CC: channel " + juce::String ((value >> 16) & 255)
         + " / CC " + juce::String ((value >> 8) & 255) + " / value " + juce::String (value & 255);
@@ -184,14 +190,16 @@ void StandaloneMidi::parameterChanged (const juce::String& id, float)
     for (int i = 0; i < mapping::targetCount; ++i)
         if (id == mapping::ids[i]) { core.external (i, parameters[i]->getValue()); break; }
 }
-void StandaloneMidi::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& message)
+void StandaloneMidi::Receiver::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& message)
+{ owner->receive (index, message); }
+void StandaloneMidi::receive (int device, const juce::MidiMessage& message)
 {
     if (message.getRawDataSize() != 3) return;
     const auto* data = message.getRawData();
     if ((data[0] & 0xf0) == 0xb0)
     {
-        lastCC.store (uint32_t ((data[0] & 15) + 1) << 16 | uint32_t (data[1]) << 8 | data[2]);
-        core.receive ((data[0] & 15) + 1, data[1], data[2]);
+        receivers[device].lastCC.store (uint32_t ((data[0] & 15) + 1) << 16 | uint32_t (data[1]) << 8 | data[2]);
+        core.receive ((data[0] & 15) + 1, data[1], data[2], device);
     }
 }
 void StandaloneMidi::pump()

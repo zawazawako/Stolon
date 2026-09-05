@@ -57,10 +57,11 @@ Knobs and the header sliders return to their default on double-click. Clicking a
 
 ## Standalone MIDI Mapping
 
-1. Open **Options -> MIDI Mapping** and select your controller input.
-2. Choose **Absolute / Pickup** for a positional knob or **Relative (1/127)** for an incremental encoder, then press **Learn** beside the target.
-3. Turn the controller knob. If the same channel/CC is already assigned, confirm replacement.
-4. Absolute knobs must cross the current value to pick it up. Relative encoders change the current value immediately. **Clear** removes an assignment.
+1. In **Options -> Audio/MIDI Settings**, check every input you want to use under **Active MIDI Inputs**.
+2. Open **Options -> MIDI Mapping** and select the port whose assignments you want to edit or Learn. This selection never changes the input checkboxes.
+3. Choose **Absolute / Pickup** for a positional knob or **Relative (1/127)** for an incremental encoder, then press **Learn** beside the target.
+4. Turn the controller knob. If the same channel/CC on this port is already assigned, confirm replacement.
+5. Absolute knobs must cross the current value to pick it up. Relative encoders change the current value immediately. **Clear** removes an assignment.
 
 Only Input Gain, Output, Character Amount, Spread and Dry/Wet support mapping. Both modes use 7-bit CC;
 Glide, switches, choices and Panic have no custom assignment. Learning a CC does
@@ -74,6 +75,12 @@ messages. Relative mode interprets 1/2/3 as +1/+2/+3 and 127/126/125 as -1/-2/-3
 at 1/127 of the parameter range per step. Mode is explicit, not guessed from
 extreme CC values or a device name. Other relative formats are unsupported.
 
+All enabled inputs keep their saved mappings active, regardless of the displayed
+port or whether the mapping window is open. Different ports may map the same
+channel/CC to the same parameter. Relative motion is accumulated into one shared
+value. When another controller changes a value, absolute knobs wait for Pickup
+again; their old positions cannot overwrite the new value immediately.
+
 Notes from enabled MIDI keyboards still play harmony voices, including notes
 from the mapping controller. Existing Audio/MIDI Settings remain available.
 CC120/121/123 retain their performance reset behaviour; mapping uses CC0-119.
@@ -81,7 +88,8 @@ VST3 uses the DAW's MIDI mapping and has no custom mapping screen.
 
 Assignments are saved per controller in `%APPDATA%\VoxChord\midi-mapping.xml`,
 separately from sound presets. A missing/busy device leaves audio running and
-retains assignments. Reconnect it, then press **Retry**. Saving errors appear in
+retains assignments. Reconnect and re-enable it in **Audio/MIDI Settings**; Mapping
+Refresh only updates the displayed availability and never opens a device. Saving errors appear in
 the mapping window; current-session controls remain usable.
 
 ## Meters And MIDI Display

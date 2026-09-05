@@ -15,26 +15,39 @@ enum class Mode { pickup, relative };
 struct Binding { int channel = 0, cc = 0; Mode mode = Mode::pickup; };
 inline bool valid (Binding b) { return b.channel >= 1 && b.channel <= 16 && b.cc >= 0 && b.cc < 120; }
 
-// One producer: the selected input's JUCE callback. GUI changes routes only
-// after removing that callback, which waits for in-flight dispatch to finish.
+// AudioDeviceManager serialises callbacks from all inputs. Route edits and
+// callback-owned state changes require synchronous removal of all receivers.
+inline constexpr int deviceCount = 16;
 class Core
 {
 public:
-    Core() { routes.fill (-1); }
-    void configure (const std::array<Binding, targetCount>& bindings)
+    void configure (const std::array<Binding, targetCount>& bindings, int device = 0)
     {
-        routes.fill (-1);
+        auto& d = devices[device];
+        d.bindings = bindings;
+        for (auto& s : d.states) { s.previous = -1; s.caught = false; s.activeEpoch.store (0); }
+        cancelLearn();
+    }
+    // Called with all receivers detached: discard only this editor's queued
+    // motion. Other devices keep their fractional motion and Pickup history.
+    void discardPending (int device, const std::array<float, targetCount>& actual)
+    {
         for (int i = 0; i < targetCount; ++i)
         {
-            modes[i] = bindings[i].mode;
-            if (valid (bindings[i])) routes[(bindings[i].channel - 1) * 120 + bindings[i].cc] = i;
+            auto& t = targets[i];
+            if (t.owner == device && t.pending.exchange (0) != 0)
+            {
+                t.current = actual[i];
+                resetOthers (i, -1);
+            }
         }
-        clear();
     }
     void clear()
     {
-        candidate.store (0); learning.store (false);
-        for (auto& t : targets) { t.pending.store (0); t.previous = -1.0f; t.caught = false; t.activeEpoch.store (0); t.seen = 0; }
+        cancelLearn();
+        for (auto& t : targets) { t.pending.store (0); t.seen = 0; }
+        for (auto& d : devices)
+            for (auto& s : d.states) { s.previous = -1; s.caught = false; s.activeEpoch.store (0); }
     }
     void external (int i, float value)
     {
@@ -44,42 +57,54 @@ public:
         // Parameter listeners are serialised by APVTS for each parameter.
         t.reference.store (((old >> 32) + 1) << 32 | bits);
     }
-    void receive (int channel, int cc, int value) noexcept
+    void receive (int channel, int cc, int value, int device = 0) noexcept
     {
         if (! valid ({ channel, cc }) || value < 0 || value > 127) return;
-        if (learning.load())
+        if (learning.load() == device)
         {
             int empty = 0;
             candidate.compare_exchange_strong (empty, (channel << 8) | (cc + 1));
             return;
         }
-        const int i = routes[(channel - 1) * 120 + cc];
-        if (i < 0) return;
+        // Five routes per device: bounded and smaller than 16 full CC tables.
+        auto& d = devices[device];
+        int i = 0;
+        for (; i < targetCount; ++i)
+            if (d.bindings[i].channel == channel && d.bindings[i].cc == cc) break;
+        if (i == targetCount) return;
         auto& t = targets[i];
         const auto ref = t.reference.load();
         const auto epoch = static_cast<uint32_t> (ref >> 32);
-        const auto bits = static_cast<uint32_t> (ref);
-        float current = 0; std::memcpy (&current, &bits, sizeof (current));
         if (epoch != t.seen)
         {
-            t.seen = epoch; t.previous = -1.0f; t.caught = false;
-            t.activeEpoch.store (0); t.relativeValue = current;
+            t.seen = epoch;
+            const auto bits = static_cast<uint32_t> (ref);
+            std::memcpy (&t.current, &bits, sizeof (t.current));
+            resetOthers (i, -1);
         }
-        if (modes[i] == Mode::relative)
+        auto& state = d.states[i];
+        float next = t.current;
+        if (d.bindings[i].mode == Mode::relative)
         {
-            // Two's complement: 1..63 increase, 65..127 decrease; 0/64 neutral.
             if (value == 0 || value == 64) return;
             const int delta = value < 64 ? value : value - 128;
-            t.relativeValue = std::clamp (t.relativeValue + float (delta) / 127.0f, 0.0f, 1.0f);
-            publish (t, epoch, t.relativeValue);
-            return;
+            next = std::clamp (t.current + float (delta) / 127.0f, 0.0f, 1.0f);
         }
-        const float physical = static_cast<float> (value) / 127.0f;
-        if (! t.caught)
-            t.caught = std::abs (physical - current) <= 0.5f / 127.0f
-                || (t.previous >= 0 && (t.previous - current) * (physical - current) <= 0);
-        t.previous = physical;
-        if (t.caught) publish (t, epoch, physical);
+        else
+        {
+            const float physical = float (value) / 127.0f;
+            if (! state.caught)
+                state.caught = std::abs (physical - t.current) <= 0.5f / 127.0f
+                    || (state.previous >= 0 && (state.previous - t.current) * (physical - t.current) <= 0);
+            state.previous = physical;
+            if (! state.caught) return;
+            next = physical;
+        }
+        if (next != t.current) resetOthers (i, device);
+        t.current = next; t.owner = device;
+        uint32_t bits = 0; std::memcpy (&bits, &next, sizeof (bits));
+        state.activeEpoch.store (epoch);
+        t.pending.store ((uint64_t (epoch) << 32) | bits);
     }
     bool take (int i, float& value)
     {
@@ -89,29 +114,33 @@ public:
         std::memcpy (&value, &bits, sizeof (value));
         return true;
     }
-    bool acquired (int i) const { return targets[i].activeEpoch.load() == static_cast<uint32_t> (targets[i].reference.load() >> 32); }
-    void beginLearn() { candidate.store (0); learning.store (true); }
+    bool acquired (int i, int device = 0) const
+    { return devices[device].states[i].activeEpoch.load() == static_cast<uint32_t> (targets[i].reference.load() >> 32); }
+    void beginLearn (int device = 0) { candidate.store (0); learning.store (device); }
+    void cancelLearn() { learning.store (-1); candidate.store (0); }
     int getCandidate() const { return candidate.load(); }
 private:
+    struct State { std::atomic<uint32_t> activeEpoch { 0 }; bool caught = false; float previous = -1; };
+    struct Device { std::array<Binding, targetCount> bindings {}; std::array<State, targetCount> states; };
     struct Target
     {
         std::atomic<uint64_t> reference { uint64_t (1) << 32 }, pending { 0 };
-        std::atomic<uint32_t> activeEpoch { 0 };
-        bool caught = false;
         uint32_t seen = 0;
-        float previous = -1, relativeValue = 0;
+        float current = 0;
+        int owner = -1;
     };
-    static void publish (Target& t, uint32_t epoch, float value) noexcept
+    void resetOthers (int target, int source) noexcept
     {
-        uint32_t bits = 0; std::memcpy (&bits, &value, sizeof (bits));
-        t.activeEpoch.store (epoch);
-        t.pending.store ((uint64_t (epoch) << 32) | bits);
+        for (int d = 0; d < deviceCount; ++d)
+            if (d != source)
+            {
+                auto& s = devices[d].states[target];
+                s.caught = false; s.previous = -1; s.activeEpoch.store (0);
+            }
     }
     static_assert (std::atomic<uint64_t>::is_always_lock_free);
     std::array<Target, targetCount> targets;
-    std::array<Mode, targetCount> modes {};
-    std::array<int, 16 * 120> routes;
-    std::atomic<bool> learning { false };
-    std::atomic<int> candidate { 0 };
+    std::array<Device, deviceCount> devices;
+    std::atomic<int> learning { -1 }, candidate { 0 };
 };
 }

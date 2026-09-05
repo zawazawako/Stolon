@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
 Last updated: 2026-09-05
-Project version: 0.5.3
-Status: 0.5.3 beta, Standalone MIDI Mapping
+Project version: 0.5.4
+Status: 0.5.4 beta, Standalone MIDI Mapping
 
-This document describes the current VoxChord 0.5.3 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
+This document describes the current VoxChord 0.5.4 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
 
 Documentation split:
 
@@ -23,7 +23,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.5.3`
+- CMake project version: `0.5.4`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -277,15 +277,21 @@ There is no Note mapping, 14-bit, NRPN, SysEx or feedback support. Relative mode
 Existing Note On/Off (including zero velocity) and CC120/121/123 remain on the
 performance path. Mapping does not add support for other performance messages.
 
-Options -> MIDI Mapping has device selection, Refresh/Retry, five fixed rows
+Options -> MIDI Mapping has an edit/Learn port selection, Refresh, five fixed rows
 (target/channel/CC/mode/status/Learn/Clear) and a connection/save status line.
 Initial assignments are empty. Mode defaults to Absolute / Pickup and can explicitly be changed to Relative (1/127). Last CC displays the selected input's most recent channel/CC/value, or explains that knobs may use a different input than keys. Learn retains the first eligible CC without
-changing parameters, suppresses other control changes while pending, and asks
-before replacing an existing source. Closing cancels Learn. Cancel/clear/learn
-completion re-arm controls against their actual current APVTS values.
+changing parameters, suppresses controls from that port while pending (other ports remain active), and asks
+before replacing an existing source on the same port. Closing cancels Learn. Cancel/clear/learn
+completion re-arm that port's controls; other ports retain Pickup and fractional
+motion. Pending motion from the edited port is discarded against actual APVTS
+values. Preset changes and input-set changes rearm all ports.
 
-`mapping::Core` owns a fixed channel/CC lookup, five Pickup states and five atomic
-latest-value mailboxes. Pickup observes every incoming event before coalescing,
+`mapping::Core` owns up to 16 fixed device slots with five bindings and per-binding
+Pickup states, five shared normalised target accumulators and five atomic
+latest-value mailboxes. Device/channel/CC identifies a source; the same target
+can be assigned on different devices without conflict. Relative steps from all
+inputs accumulate in accepted dispatch order, before coalescing. A value change
+from another controller rearms all other bindings for that target. Pickup observes every incoming event before coalescing,
 so a rapid crossing and return is retained. It acquires within half a 7-bit step
 or when the physical value crosses the current value. External APVTS changes
 invalidate pending commands and crossing history immediately; successful state
@@ -305,25 +311,32 @@ Learn preserves the selected mode; no device-name/value-based autodetection or
 migration of existing assignments is performed. A single observed encoder
 format is supported, not a general relative-format framework.
 
-`StandaloneMidi` owns the control callback, APVTS listener, manual connection
-lifecycle, Learn and bounded XML persistence. `MidiDevices` is a small boundary
-for the real AudioDeviceManager and fake-device tests. The AudioDeviceManager is
-the only physical opener: an already-enabled input is reused, other performance
-inputs are preserved, and only mapping-owned inputs are released on selection
-change/teardown. The chosen controller can still play notes. Physical loss of a
-shared input closes its stale handle; Retry opens the saved identifier again.
-Explicit Retry also reopens an apparently enabled selected handle, covering short hotplug gaps missed by polling. No matching by device name or automatic reconnection is performed. Closing a
-mapping-owned port or detecting disconnection requests global Panic, which can
-also release notes held on other keyboards. MIDI failure never stops audio.
+`StandaloneMidi` owns stable receiver slots, the APVTS listener, Learn and bounded
+XML persistence. `MidiDevices` is a read/subscribe boundary for the existing
+AudioDeviceManager and fake-device tests; it has no device enable/disable API.
+Active MIDI Inputs in Audio/MIDI Settings exclusively controls activation.
+Mapping selection only chooses the profile to edit/Learn. All enabled saved
+profiles operate simultaneously, including when no profile is displayed or the
+window is closed. Selecting an input or destroying Mapping never disables a
+port, opens a port, resets audio or invokes Panic. Unavailable profiles remain
+saved; re-enable/reconnect through Audio/MIDI Settings. Refresh only observes
+availability. There is no Mapping Retry or automatic physical reconnection.
+Changes to the enabled/available set detach receivers and clear pending control
+values before reattachment, preventing application of stale queued controls.
+Actual loss/disable of a subscribed input retains the existing global Panic
+recovery for potentially held notes. It may release notes on another keyboard;
+selection changes do not request Panic. Physical reconnect handle recovery is
+owned by Audio/MIDI Settings, not by Mapping.
 
-The selected control callback runs under JUCE's existing MIDI dispatcher lock.
-It performs bounded O(1) lookup/Pickup/atomic publication with no GUI, APVTS setter,
-heap allocation, file I/O or additional lock. The performance filter forwards
-only currently supported notes/reset CC to the existing JUCE player/collector;
-control CC floods do not enter that collector. The pre-existing collector and
-device dispatcher use JUCE locks; the entire MIDI system is not claimed lock-free.
-The control callback is detached synchronously before non-atomic route/state
-changes and before destruction; JUCE waits for in-flight dispatch to finish.
+All control receivers run under the same existing JUCE MIDI dispatcher lock,
+which serialises callbacks across devices. Dispatch is bounded by five bindings
+for the known device and at most 16 Pickup state resets when a value changes.
+It has no GUI, APVTS setter, heap allocation, file I/O or additional lock. The
+performance filter forwards only supported notes/reset CC to the existing JUCE
+player/collector; ordinary control CC do not enter that collector. Existing
+collector/dispatcher locks remain; the MIDI system is not claimed lock-free.
+All registered receivers are removed synchronously before route/state changes
+or destruction. Stable receiver addresses survive profile vector growth.
 
 A 5ms message-thread timer consumes at most five latest values per tick and calls
 the usual APVTS parameter notification/gesture path. APVTS listeners take locks,

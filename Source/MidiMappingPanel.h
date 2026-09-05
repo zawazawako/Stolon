@@ -8,9 +8,9 @@ class MidiMappingPanel final : public juce::Component, private juce::Timer
 public:
     explicit MidiMappingPanel (StandaloneMidi& m) : midi (m)
     {
-        addAndMakeVisible (device); addAndMakeVisible (refresh); addAndMakeVisible (retry);
+        addAndMakeVisible (device); addAndMakeVisible (refresh);
         addAndMakeVisible (status); addAndMakeVisible (hint); addAndMakeVisible (input);
-        hint.setText ("Choose the knob input and mode, press Learn, then turn a knob.", juce::dontSendNotification);
+        hint.setText ("Enable inputs in Audio/MIDI Settings. Select a port here to edit or Learn.", juce::dontSendNotification);
         hint.setColour (juce::Label::textColourId, juce::Colour (0xffb8c7bd));
         status.setFont (juce::FontOptions (13.0f));
         device.onChange = [this]
@@ -20,7 +20,6 @@ public:
             refreshDevices(); update();
         };
         refresh.onClick = [this] { refreshDevices(); midi.pollDevices(); update(); };
-        retry.onClick = [this] { midi.retry(); refreshDevices(); update(); };
         for (int i = 0; i < mapping::targetCount; ++i)
         {
             auto& r = rows[i];
@@ -54,8 +53,8 @@ public:
     }
     void resized() override
     {
-        device.setBounds (20, 49, getWidth() - 210, 28);
-        refresh.setBounds (getWidth() - 181, 49, 78, 28); retry.setBounds (getWidth() - 95, 49, 75, 28);
+        device.setBounds (20, 49, getWidth() - 125, 28);
+        refresh.setBounds (getWidth() - 105, 49, 85, 28);
         status.setBounds (20, 80, getWidth() - 40, 22); hint.setBounds (20, 105, getWidth() - 40, 23); input.setBounds (20, 128, getWidth() - 40, 22);
         for (int i = 0; i < mapping::targetCount; ++i)
         {
@@ -68,7 +67,7 @@ public:
 private:
     void refreshDevices()
     {
-        deviceList = midi.devices(); device.clear (juce::dontSendNotification); device.addItem ("No mapping device", 1);
+        deviceList = midi.devices(); device.clear (juce::dontSendNotification); device.addItem ("Select port to edit", 1);
         int selected = 1;
         for (int i = 0; i < deviceList.size(); ++i)
         {
@@ -119,7 +118,7 @@ private:
     struct Row { juce::Label name, channel, cc, pickup; juce::ComboBox mode; juce::TextButton learn, clear; };
     StandaloneMidi& midi;
     juce::ComboBox device;
-    juce::TextButton refresh { "Refresh" }, retry { "Retry" };
+    juce::TextButton refresh { "Refresh" };
     juce::Label status, hint, input;
     std::array<Row, mapping::targetCount> rows;
     juce::Array<juce::MidiDeviceInfo> deviceList;
