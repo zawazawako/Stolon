@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.5.0)
+project(VoxChord VERSION 0.5.1)
 
 add_subdirectory(../JUCE JUCE)
 
@@ -24,6 +24,15 @@ juce_add_plugin(VoxChord
     FORMATS VST3 Standalone
     PRODUCT_NAME "VoxChord")
 
+# This JUCE revision omits Info.txt from the Windows resource dependencies.
+# Regenerate version/name resources when CMake updates the plugin metadata.
+if(TARGET VoxChord_rc_lib)
+    get_target_property(voxchord_generated_sources VoxChord JUCE_GENERATED_SOURCES_DIRECTORY)
+    get_target_property(voxchord_info_file VoxChord JUCE_INFO_FILE)
+    add_custom_command(OUTPUT "${voxchord_generated_sources}/VoxChord_resources.rc"
+        APPEND DEPENDS "${voxchord_info_file}")
+endif()
+
 target_sources(VoxChord
     PRIVATE
         Source/LevelMeterState.h
@@ -36,6 +45,7 @@ target_sources(VoxChord
         Source/PsolaShifter.cpp
         Source/PsolaShifter.h
         Source/SimpleChoirEngine.cpp
+        Source/SimpleChoirDiagnostics.cpp
         Source/SimpleChoirEngine.h
         Source/VoxChordDebugPluginName.h
         Source/VoxChordLookAndFeel.cpp
@@ -88,6 +98,7 @@ target_sources(VoxChordOfflineTest
         tests/OfflineDiagnosticsMain.cpp
         Source/PsolaShifter.cpp
         Source/SimpleChoirEngine.cpp
+        Source/SimpleChoirDiagnostics.cpp
         Source/MidiVoiceState.cpp)
 
 target_compile_definitions(VoxChordOfflineTest
@@ -115,6 +126,7 @@ target_sources(VoxChordShifterCompare
         tests/ShifterComparisonMain.cpp
         Source/PsolaShifter.cpp
         Source/SimpleChoirEngine.cpp
+        Source/SimpleChoirDiagnostics.cpp
         Source/MidiVoiceState.cpp)
 
 target_compile_definitions(VoxChordShifterCompare
@@ -129,3 +141,10 @@ target_link_libraries(VoxChordShifterCompare
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
+
+# Exercise the actual processor, including MIDI scheduling and buffer routing.
+juce_add_console_app(VoxChordProcessorTests PRODUCT_NAME "VoxChordProcessorTests")
+target_sources(VoxChordProcessorTests PRIVATE tests/ProcessorRegressionMain.cpp)
+target_link_libraries(VoxChordProcessorTests PRIVATE VoxChord juce::juce_audio_utils)
+enable_testing()
+add_test(NAME processor-regression COMMAND VoxChordProcessorTests)

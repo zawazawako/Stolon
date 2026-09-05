@@ -98,7 +98,7 @@ void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexc
     if (selectedIndex < 0)
     {
         auto bestDistance = std::numeric_limits<int>::max();
-        auto oldestAge = std::numeric_limits<int>::max();
+        auto oldestAge = std::numeric_limits<std::uint64_t>::max();
 
         for (auto index = 0; index < limit; ++index)
         {

@@ -1,5 +1,46 @@
 # VoxChord Test Log
 
+## 0.5.1 Pre-publication stability fixes and small refactor
+
+Date: 2026-09-05
+
+Scope: User-authorized autonomous critical-issue investigation, fixes, regression verification, then a small refactor. No UI redesign or Stolon rename in this iteration. Existing parameter IDs, plugin/manufacturer codes, APVTS state tag, engine selection and reported latency (0 samples) are preserved.
+
+Evidence and fixes:
+
+- Added `VoxChordProcessorTests`, which links the real shared plugin processor. Before changing production code, all five initial checks failed: short host blocks in Classic and PSOLA, oversized dry blocks, in-block short-note audibility, and MIDI timestamps vs explicitly split reference callbacks. The two short-block waveform errors were 0.127418980 and 0.139464423; both became exactly 0 after the fix.
+- `PluginProcessor::processAudioRange` renders non-owning views of the actual interval length, splitting oversized callbacks by existing scratch capacity. Previously the engine consumed the full prepared size on short/zero callbacks, while oversized callbacks lost audio and passed an invalid length into the peak meter. Buffer allocation remains in prepare; a zero preparation hint provisions one sample. Zero-sample callbacks do not advance DSP.
+- Supported MIDI is applied at its sample offset after rendering preceding audio. This preserves short notes whose Note On and Note Off occur inside one host callback. SysEx/unrelated MIDI is filtered using the non-owning metadata before `getMessage()`, eliminating the long-message malloc/free path. Existing channel-agnostic allocation, controller resets and envelope-based note release/Panic remain intact.
+- Added host `reset()` for note state, DSP/filter/delay history, meters and published snapshots; release additionally frees processor scratch buffers. Reset and reprepare no longer leave stale GUI pitch snapshots.
+- Non-finite input samples are replaced with zero once at the processor input boundary, preventing NaN/Inf from contaminating dry output and persistent DSP history. Normal finite audio is not limited or clipped by this change; this is an input validity check, not an output limiter.
+- Saturated detector timeout/confirmation counters at their decision thresholds. The previous signed sample counter could overflow after about 12.4 hours of unaccepted input at 48 kHz; MIDI allocation ages now use unsigned 64-bit storage. This is a code-level overflow fix, not a 12-hour soak-test claim.
+- Final artifact inspection found stale Windows file-version resources (0.5.0 despite generated metadata 0.5.1). The local JUCE CMake rule omitted its Info.txt dependency. Added that dependency in this project, without editing JUCE, so incremental builds regenerate product/version resources.
+- Steinberg validator initially found 46 passes / 1 failure: the processor advertised one program but returned an empty name. That existing program now returns `Default`; no preset system was added.
+
+Refactor (after the initial fix passed regression tests):
+
+- Moved offline self-tests and spectral diagnostic helpers to `Source/SimpleChoirDiagnostics.cpp`, retaining the existing class methods. `SimpleChoirEngine.cpp` shrank from 2191 to 1566 lines. No new production class or DSP algorithm was introduced.
+- Extracted `publishPitchSnapshot()` from the callback and reused it for lifecycle updates. Audio rendering uses the audio-owned MIDI snapshot directly; GUI communication still uses atomics.
+- Updated the stale SPEC version/branch header and documented interval processing/lifecycle/tests. Public version is 0.5.1; the existing 0.5.0 release ZIPs were not replaced.
+
+Verification (agent):
+
+- Final Debug and Release builds succeeded for VST3, Standalone and `VoxChordProcessorTests`, using the existing Visual Studio 18 2026 x64 build tree. Existing shifter/offline diagnostic targets also built in Release.
+- CTest: Debug and Release each passed 1/1 suite. The suite reports 25 checks in MSVC Debug and 24 in Release (the extra Debug check monitors CRT heap activity).
+- Regression coverage: short/oversized/zero blocks; zero preparation hint; MIDI timestamp equivalence; CC 120/121/123; velocity-zero Note On; voice stealing/limit reduction; Panic; host reset and release/reprepare; removal of old audio history; NaN/Inf audio; state round-trip and malformed state; mono/stereo, 44.1/48/96/192 kHz, both engines, 8 voices, extreme notes and all Character modes.
+- MSVC Debug CRT hook: zero application heap operations during 32 callbacks containing 4096-byte SysEx, clock and timed Note On/Off, with host blocks exceeding scratch capacity. This checks the current thread's CRT allocation/free path, not every possible host allocation API.
+- Steinberg VST 3.8.0 validator: final Debug standard suite 47 passed / 0 failed; final Release extensive (`-e`) suite 537 passed / 0 failed. Both report version 0.5.1; Debug remains VoxChord_dbg.
+- Windows PE file versions of Debug/Release Standalone and the generated plugin resource are 0.5.1; validators were rerun successfully after the resource relink.
+- Existing build warnings remain: JUCE/Harfbuzz C4819 (code-page warnings) and diagnostic-only C4100/C4189 (unused parameters/locals; moved with their existing code).
+- DSP diagnostic comparison: rebuilt pre-change HEAD in `build/baseline-verify` using the same compiler; baseline engine and harness source hashes match Git. All diagnostic output matches the final build exactly and in order, excluding the five CPU benchmark measurements. The pre-existing diagnostic exe differed at Retune 50% (68.5 ms vs 63.9 ms); rebuilding the old source also gives 63.9 ms, so the old exe was not a reliable regression baseline.
+
+User verification pending:
+
+- Real microphone + MIDI keyboard listening at 64/128 samples: note attacks/releases, Panic, both harmony engines, Character and Auto Tune.
+- DAW playback/stop/reset, old-session restore, automation and offline export; sustained live CPU/load/long-run testing.
+- Standalone device opening/reconnection and real audio I/O. The generated exe was built; no interactive Standalone session was launched in this task.
+- UI alignment with Spora, public Stolon rename and final website package preparation remain separate work.
+
 ## 0.5.0 GUI quality pass: LookAndFeel, shadow-based depth, melatonin modules
 
 Date: 2026-07-10

@@ -1,0 +1,377 @@
+#include "../Source/PluginProcessor.h"
+
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <limits>
+#if defined (_MSC_VER) && defined (_DEBUG)
+#include <crtdbg.h>
+#endif
+#include <vector>
+
+namespace
+{
+int failures = 0;
+
+void check (bool passed, const char* name)
+{
+    std::printf ("%s %s\n", passed ? "PASS" : "FAIL", name);
+    failures += passed ? 0 : 1;
+}
+
+void setParameter (VoxChordAudioProcessor& processor, const char* id, float value)
+{
+    auto* parameter = processor.getValueTreeState().getParameter (id);
+    parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+}
+
+std::unique_ptr<VoxChordAudioProcessor> makeProcessor (int blockSize, bool highQuality = true,
+                                                      double sampleRate = 44100.0)
+{
+    auto processor = std::make_unique<VoxChordAudioProcessor>();
+    setParameter (*processor, "dryWet", 1.0f);
+    setParameter (*processor, "psolaEnabled", highQuality ? 1.0f : 0.0f);
+    processor->prepareToPlay (sampleRate, blockSize);
+    return processor;
+}
+
+void fillSine (juce::AudioBuffer<float>& buffer, int offset, double sampleRate = 44100.0)
+{
+    for (int i = 0; i < buffer.getNumSamples(); ++i)
+        for (int c = 0; c < buffer.getNumChannels(); ++c)
+            buffer.setSample (c, i, 0.2f * std::sin (static_cast<float> (
+                2.0 * juce::MathConstants<double>::pi * 220.0 * (offset + i) / sampleRate)));
+}
+
+float difference (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
+{
+    float result = 0.0f;
+    for (int c = 0; c < a.getNumChannels(); ++c)
+        for (int i = 0; i < a.getNumSamples(); ++i)
+        {
+            const auto delta = std::abs (a.getSample (c, i) - b.getSample (c, i));
+            if (! std::isfinite (delta))
+                return 1.0e30f;
+            result = std::max (result, delta);
+        }
+    return result;
+}
+
+void variableBlocks (bool highQuality)
+{
+    auto actual = makeProcessor (512, highQuality);
+    auto reference = makeProcessor (128, highQuality);
+    juce::AudioBuffer<float> a (2, 128), b (2, 128);
+    juce::MidiBuffer midi;
+    float error = 0.0f;
+    for (int block = 0; block < 80; ++block)
+    {
+        fillSine (a, block * 128);
+        b.makeCopyOf (a);
+        midi.clear();
+        if (block == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        actual->processBlock (a, midi);
+        reference->processBlock (b, midi);
+        error = std::max (error, difference (a, b));
+    }
+    std::printf ("  variable-block max error: %.9g\n", error);
+    check (error < 1.0e-6f, highQuality ? "short blocks: PSOLA" : "short blocks: Classic");
+}
+
+void oversizedDryBlock()
+{
+    auto processor = makeProcessor (64);
+    setParameter (*processor, "dryWet", 0.0f);
+    setParameter (*processor, "outputLevel", 0.0f);
+    processor->prepareToPlay (44100.0, 64);
+    juce::AudioBuffer<float> audio (2, 257);
+    fillSine (audio, 0);
+    juce::AudioBuffer<float> expected;
+    expected.makeCopyOf (audio);
+    juce::MidiBuffer midi;
+    processor->processBlock (audio, midi);
+    check (difference (audio, expected) < 1.0e-6f, "oversized block preserves dry audio");
+}
+
+void zeroBlockSizeHint()
+{
+    auto processor = makeProcessor (0);
+    setParameter (*processor, "dryWet", 0.0f);
+    setParameter (*processor, "outputLevel", 0.0f);
+    processor->prepareToPlay (44100.0, 0);
+    juce::AudioBuffer<float> audio (2, 16), expected;
+    fillSine (audio, 0);
+    expected.makeCopyOf (audio);
+    juce::MidiBuffer midi;
+    processor->processBlock (audio, midi);
+    check (difference (audio, expected) < 1.0e-6f, "zero preparation block hint still permits dry processing");
+}
+
+void midiTiming()
+{
+    auto actual = makeProcessor (512);
+    auto reference = makeProcessor (512);
+    juce::AudioBuffer<float> a (2, 512), b (2, 512);
+    juce::MidiBuffer empty;
+    for (int block = 0; block < 20; ++block)
+    {
+        fillSine (a, block * 512);
+        b.makeCopyOf (a);
+        actual->processBlock (a, empty);
+        reference->processBlock (b, empty);
+    }
+    fillSine (a, 20 * 512);
+    b.makeCopyOf (a);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 128);
+    midi.addEvent (juce::MidiMessage::noteOff (1, 60), 384);
+    actual->processBlock (a, midi);
+    const int starts[] { 0, 128, 384 };
+    const int lengths[] { 128, 256, 128 };
+    for (int part = 0; part < 3; ++part)
+    {
+        juce::AudioBuffer<float> section (b.getArrayOfWritePointers(), 2, starts[part], lengths[part]);
+        midi.clear();
+        if (part == 1) midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        if (part == 2) midi.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+        reference->processBlock (section, midi);
+    }
+    check (a.getMagnitude (0, 128, 256) > 1.0e-5f, "in-block short note produces audio");
+    check (difference (a, b) < 1.0e-6f, "MIDI timestamps match explicitly split blocks");
+}
+void zeroLengthDoesNotAdvance()
+{
+    auto actual = makeProcessor (128);
+    auto reference = makeProcessor (128);
+    juce::MidiBuffer midi;
+    juce::AudioBuffer<float> a (2, 128), b (2, 128), zero (2, 0);
+    float error = 0.0f;
+    for (int block = 0; block < 80; ++block)
+    {
+        actual->processBlock (zero, midi);
+        fillSine (a, block * 128);
+        b.makeCopyOf (a);
+        if (block == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        actual->processBlock (a, midi);
+        reference->processBlock (b, midi);
+        midi.clear();
+        error = std::max (error, difference (a, b));
+    }
+    check (error < 1.0e-6f, "zero-length callbacks do not advance DSP");
+}
+
+bool noNotes (const VoxChordAudioProcessor& processor)
+{
+    for (auto note : processor.getActiveMidiNotes())
+        if (note >= 0) return false;
+    return true;
+}
+
+void midiLifecycle()
+{
+    auto processor = makeProcessor (128);
+    juce::AudioBuffer<float> audio (2, 128);
+    juce::MidiBuffer midi;
+    auto send = [&] (const juce::MidiMessage& message)
+    {
+        midi.clear();
+        midi.addEvent (message, 0);
+        audio.clear();
+        processor->processBlock (audio, midi);
+    };
+    for (const int cc : { 120, 121, 123 })
+    {
+        send (juce::MidiMessage::noteOn (1, 60, 0.8f));
+        send (juce::MidiMessage::controllerEvent (1, cc, 0));
+        check (noNotes (*processor), "CC 120/121/123 clears held notes");
+    }
+    send (juce::MidiMessage::noteOn (1, 60, 0.8f));
+    send (juce::MidiMessage::noteOn (1, 60, static_cast<juce::uint8> (0)));
+    check (noNotes (*processor), "velocity-zero Note On releases note");
+    for (int note = 48; note < 64; ++note)
+        send (juce::MidiMessage::noteOn (1, note, 0.8f));
+    int active = 0;
+    for (auto note : processor->getActiveMidiNotes()) active += note >= 0 ? 1 : 0;
+    check (active == 4, "voice stealing respects voice limit");
+    setParameter (*processor, "voiceCount", 1.0f);
+    midi.clear();
+    processor->processBlock (audio, midi);
+    active = 0;
+    for (auto note : processor->getActiveMidiNotes()) active += note >= 0 ? 1 : 0;
+    check (active == 1, "voice limit decrease releases extra slots");
+    processor->panic();
+    processor->processBlock (audio, midi);
+    check (noNotes (*processor), "Panic clears held notes");
+    send (juce::MidiMessage::noteOn (1, 60, 0.8f));
+    processor->reset();
+    check (noNotes (*processor), "host reset clears held notes");
+    send (juce::MidiMessage::noteOn (1, 60, 0.8f));
+    processor->releaseResources();
+    check (noNotes (*processor), "releaseResources clears held notes");
+    midi.clear();
+    processor->processBlock (audio, midi);
+    check (audio.getMagnitude (0, audio.getNumSamples()) == 0.0f, "released processor outputs silence");
+    processor->prepareToPlay (48000.0, 64);
+    send (juce::MidiMessage::noteOn (1, 62, 0.8f));
+    check (! noNotes (*processor), "prepare after release accepts notes");
+}
+
+void resetClearsAudioHistory()
+{
+    auto actual = makeProcessor (128);
+    auto reference = makeProcessor (128);
+    juce::AudioBuffer<float> a (2, 128), b (2, 128);
+    juce::MidiBuffer midi;
+    for (int block = 0; block < 80; ++block)
+    {
+        fillSine (a, block * 128);
+        midi.clear();
+        if (block == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        actual->processBlock (a, midi);
+    }
+    actual->reset();
+    float error = 0.0f;
+    for (int block = 0; block < 40; ++block)
+    {
+        a.clear(); b.clear();
+        midi.clear();
+        if (block == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        actual->processBlock (a, midi);
+        reference->processBlock (b, midi);
+        error = std::max (error, difference (a, b));
+    }
+    check (error < 1.0e-6f, "host reset removes old audio and filter history");
+}
+
+void invalidAudioAndState()
+{
+    auto processor = makeProcessor (64);
+    setParameter (*processor, "dryWet", 0.5f);
+    juce::AudioBuffer<float> audio (2, 64);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+    bool finite = true;
+    for (int block = 0; block < 100; ++block)
+    {
+        fillSine (audio, block * 64);
+        if (block == 0)
+        {
+            audio.setSample (0, 0, std::numeric_limits<float>::quiet_NaN());
+            audio.setSample (0, 1, std::numeric_limits<float>::infinity());
+            audio.setSample (0, 2, -std::numeric_limits<float>::infinity());
+        }
+        processor->processBlock (audio, midi);
+        midi.clear();
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 64; ++i) finite &= std::isfinite (audio.getSample (c, i));
+    }
+    check (finite, "NaN/Inf input does not poison output or DSP history");
+    setParameter (*processor, "character", 0.73f);
+    juce::MemoryBlock state;
+    processor->getStateInformation (state);
+    auto restored = makeProcessor (64);
+    restored->setStateInformation (state.getData(), static_cast<int> (state.getSize()));
+    check (std::abs (restored->getValueTreeState().getRawParameterValue ("character")->load() - 0.73f) < 1.0e-6f,
+           "APVTS state round trip preserves parameters");
+    const char garbage[] = "not a plugin state";
+    restored->setStateInformation (garbage, sizeof (garbage));
+    check (std::abs (restored->getValueTreeState().getRawParameterValue ("character")->load() - 0.73f) < 1.0e-6f,
+           "invalid state leaves parameters unchanged");
+}
+
+void formatMatrix()
+{
+    bool finite = true;
+    for (const auto rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+        for (const auto highQuality : { false, true })
+            for (const int channels : { 1, 2 })
+            {
+                auto processor = makeProcessor (128, highQuality, rate);
+                auto layout = processor->getBusesLayout();
+                layout.inputBuses.set (0, channels == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo());
+                layout.outputBuses.set (0, channels == 1 ? juce::AudioChannelSet::mono() : juce::AudioChannelSet::stereo());
+                finite &= processor->setBusesLayout (layout);
+                setParameter (*processor, "voiceCount", 8.0f);
+                processor->prepareToPlay (rate, 128);
+                int offset = 0;
+                for (int iteration = 0; iteration < 36; ++iteration)
+                {
+                    const int sizes[] { 0, 1, 63, 128, 257, 1024 };
+                    const int count = sizes[iteration % 6];
+                    juce::AudioBuffer<float> audio (channels, count);
+                    fillSine (audio, offset, rate);
+                    juce::MidiBuffer midi;
+                    for (int voice = 0; voice < 8; ++voice)
+                        midi.addEvent (juce::MidiMessage::noteOn (1, 24 + voice * 11, 0.8f), 0);
+                    midi.addEvent (juce::MidiMessage::noteOn (1, iteration % 2 == 0 ? 0 : 127, 1.0f), 0);
+                    if (iteration % 3 == 0) midi.addEvent (juce::MidiMessage::allNotesOff (1), count / 2);
+                    setParameter (*processor, "character", 1.0f);
+                    setParameter (*processor, "characterMode", static_cast<float> (iteration % 4));
+                    setParameter (*processor, "leadTuneEnabled", iteration % 2 == 0 ? 1.0f : 0.0f);
+                    processor->processBlock (audio, midi);
+                    for (int c = 0; c < channels; ++c)
+                        for (int i = 0; i < count; ++i) finite &= std::isfinite (audio.getSample (c, i));
+                    offset += count;
+                }
+            }
+    check (finite, "format matrix: 4 rates, mono/stereo, both engines, variable sizes, extreme notes/Character");
+}
+
+#if defined (_MSC_VER) && defined (_DEBUG)
+thread_local bool watchHeap = false;
+thread_local int heapOperations = 0;
+int __cdecl allocationHook (int, void*, size_t, int blockType, long, const unsigned char*, int)
+{
+    if (watchHeap && blockType != _CRT_BLOCK) ++heapOperations;
+    return 1;
+}
+#endif
+
+void midiAllocation()
+{
+    auto processor = makeProcessor (64);
+    juce::AudioBuffer<float> audio (2, 257);
+    fillSine (audio, 0);
+    std::vector<juce::uint8> payload (4096, 1);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::createSysExMessage (payload.data(), static_cast<int> (payload.size())), 10);
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 20);
+    midi.addEvent (juce::MidiMessage::noteOff (1, 60), 200);
+    midi.addEvent (juce::MidiMessage::midiClock(), 30);
+#if defined (_MSC_VER) && defined (_DEBUG)
+    const auto previousHook = _CrtSetAllocHook (allocationHook);
+    heapOperations = 0;
+    watchHeap = true;
+#endif
+    for (int callback = 0; callback < 32; ++callback)
+    {
+        fillSine (audio, callback * 257);
+        processor->processBlock (audio, midi);
+    }
+#if defined (_MSC_VER) && defined (_DEBUG)
+    watchHeap = false;
+    _CrtSetAllocHook (previousHook);
+    check (heapOperations == 0, "audio callback: zero CRT heap operations with SysEx and chunked MIDI");
+#endif
+    check (noNotes (*processor), "SysEx/clock ignored; following Note On/Off still handled");
+}
+}
+
+int main()
+{
+    juce::ScopedJuceInitialiser_GUI initialiseJuce;
+    variableBlocks (false);
+    variableBlocks (true);
+    oversizedDryBlock();
+    zeroBlockSizeHint();
+    midiTiming();
+    zeroLengthDoesNotAdvance();
+    midiLifecycle();
+    resetClearsAudioHistory();
+    invalidAudioAndState();
+    formatMatrix();
+    midiAllocation();
+    std::printf ("Failures: %d\n", failures);
+    return failures == 0 ? 0 : 1;
+}

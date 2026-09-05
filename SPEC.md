@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
-Last updated: 2026-07-08
-Project version: 0.3.1
-Status: 0.3 experimental (dev-0.3 branch, low-pitch instability diagnostics)
+Last updated: 2026-09-05
+Project version: 0.5.1
+Status: 0.5.1 beta, pre-publication stability fixes
 
-This document describes the current VoxChord 0.3.1 implementation on `dev-0.3`. The `main` branch remains frozen at 0.2.0.
+This document describes the current VoxChord 0.5.1 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
 
 Documentation split:
 
@@ -23,7 +23,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.3.1`
+- CMake project version: `0.5.1`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -31,8 +31,10 @@ Documentation split:
 - Linked JUCE module: `juce::juce_audio_utils`
 - MIDI input: enabled via `NEEDS_MIDI_INPUT TRUE`
 - MIDI output: disabled
+- One compatibility program is advertised with the non-empty name `Default`; no preset browser is implemented.
 - VST3 replacement: `JUCE_VST3_CAN_REPLACE_VST2=0`
 - ASIO support: `JUCE_ASIO=1`
+- Windows resource generation explicitly depends on JUCE Info.txt so incremental builds refresh the product name and file version.
 - Web browser and curl: disabled
 - Reported processing latency: `0 samples`
 
@@ -81,9 +83,9 @@ Documentation split:
 
 - Implements wet choir rendering, pitch detection, pitch tracking, pitch shifting, per-voice envelopes, Character processing, and stereo Spread.
 - Uses mono delay-line input and stereo wet output.
-- Current pitch shifter is a lightweight delay-window design with input-synced window length when a valid smoothed pitch is available.
+- Harmony selects the TD-PSOLA bank (default) or the Classic input-synced window shifter; tuned lead always uses the window shifter.
 - Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune/gain/delay offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, zero detune).
-- Debug self-test functions remain in the codebase but are not run during normal realtime processing.
+- Offline self-test implementations and their spectral-analysis helpers live in `Source/SimpleChoirDiagnostics.cpp`; their public methods remain on `SimpleChoirEngine`. They are not run during normal realtime processing.
 
 `Source/VoxChordParameters.h`, `Source/VoxChordParameters.cpp`
 
@@ -111,16 +113,26 @@ Input/output:
 Per-block flow:
 
 1. Apply pending Panic request.
-2. Parse MIDI messages and update `MidiVoiceState`.
-3. Select mono vocal input.
-4. Apply smoothed Input Gain.
+2. Split processing at supported MIDI event sample positions and at scratch-buffer capacity. Apply each MIDI event after rendering the preceding samples; events at the block end affect subsequent audio.
+3. Select mono vocal input for the current processing interval.
+4. Apply smoothed Input Gain and replace non-finite input samples with zero before they reach DSP history.
 5. Copy the selected input into the stereo dry buffer.
 6. Render wet choir and optional tuned lead with `SimpleChoirEngine`.
-7. Publish pitch/debug fields to atomics.
+7. Retain the last interval pitch/debug state; publish it to atomics once at callback end.
 8. Mix dry/wet, optionally using tuned lead as the dry-side source.
 9. Apply smoothed Output gain.
 10. Apply Mono Out if enabled.
-11. Publish input and output meter peaks.
+11. Publish input peak accumulated across intervals and output peaks across the full host block.
+
+Buffer and lifecycle handling:
+
+- Scratch buffers are allocated only in `prepareToPlay`; a zero block-size hint provisions one sample.
+- `processAudioRange` uses non-owning mono/stereo `AudioBuffer` views of the actual interval length. Oversized callbacks are processed in capacity-sized chunks; short callbacks do not advance DSP through unused capacity.
+- Zero-sample callbacks can apply MIDI/Panic but do not advance audio history or smoothers.
+- MIDI handling accepts validated three-byte Note On/Off and CC 120/121/123 messages. SysEx and unrelated events are skipped before constructing an owning `MidiMessage`, avoiding heap operations in the callback.
+- Host `reset()` clears voices, DSP history, meters and GUI snapshots without freeing buffers; `releaseResources()` additionally releases processor scratch buffers.
+- Pitch-detector timeout/confirmation counters saturate at their decision thresholds. MIDI allocation ages use unsigned 64-bit counters.
+- Existing MIDI channel-agnostic note allocation and envelope-based Panic/note release remain unchanged.
 
 Smoothing:
 
@@ -239,7 +251,7 @@ Smoothing:
 The wet pitch shifter stage exists in two selectable implementations; pitch detection, MIDI voice management, envelopes, Character tone/gain/pitch offsets, and Spread are shared by both. The tuned **Lead** always uses the window shifter regardless of engine mode (it replaces the dry monitor signal, where the window shifter's lower, pitch-synced latency and snappier retune feel more natural); the PSOLA bank covers the harmony voices only.
 
 - **Classic** (`psolaEnabled = false`): windowed dual-tap delay-line shifter. Pitch ratio clamp `0.25..8`. No added wet-path latency beyond the shifter's own window delay (~9-23 ms depending on input pitch).
-- **High Quality / PSOLA** (`psolaEnabled = true`, **default**): per-voice TD-PSOLA bank (4 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: pitch-mark peak search on a ~700 Hz lowpassed guide (robust against formant ripple), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
+- **High Quality / PSOLA** (`psolaEnabled = true`, **default**): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: pitch-mark peak search on a ~700 Hz lowpassed guide (robust against formant ripple), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
 - The PSOLA bank runs every block in both modes (total CPU cost ~0.7% of one core) so A/B switching is instant and the shifters stay warm. Character per-slot delay offsets are not applied on the PSOLA path; all other Character components apply in both modes.
 - **Voiced/unvoiced split (PSOLA path only)**: unvoiced input (consonants, breath; detector hysteresis on `voiced`/`confidence`, on > 0.75, off < 0.55) is not pitch-shifted — the shifters crossfade (~15 ms) to a latency-matched dry copy, so consonants stay natural in the harmony. The loudness normalization freezes while unvoiced.
 - **Wet level differs between the two engines** (Classic sits roughly 7 dB below High Quality at unison, because Classic uses a fixed per-voice gain while PSOLA normalizes to input-RMS parity). This is accepted as specified behaviour, not a defect: switching engines is expected to change the wet balance, and Dry/Wet plus Output compensate.
@@ -466,3 +478,9 @@ When editing source code:
 3. Update `TESTLOG.md` when user-confirmed behavior or test status changes.
 4. Commit code and matching spec/log updates together unless the user explicitly says not to commit.
 5. Push only when requested or when following the established project workflow.
+
+## Processor Regression Tests
+
+`VoxChordProcessorTests` links the actual shared plugin processor. Run through CTest (`ctest --test-dir build -C Debug --output-on-failure`, and likewise Release).
+
+Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. These checks do not replace DAW integration tests or listening with a real microphone.

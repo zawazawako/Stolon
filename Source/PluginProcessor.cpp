@@ -1,6 +1,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 
+#include <cmath>
+
 namespace
 {
     constexpr auto enableDebugStartupSelfTests = false;
@@ -114,7 +116,7 @@ void VoxChordAudioProcessor::setCurrentProgram (int index)
 const juce::String VoxChordAudioProcessor::getProgramName (int index)
 {
     juce::ignoreUnused (index);
-    return {};
+    return "Default";
 }
 
 void VoxChordAudioProcessor::changeProgramName (int index, const juce::String& newName)
@@ -125,6 +127,7 @@ void VoxChordAudioProcessor::changeProgramName (int index, const juce::String& n
 void VoxChordAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     midiVoices.reset();
+    samplesPerBlock = juce::jmax (1, samplesPerBlock);
     choirEngine.prepare (sampleRate, samplesPerBlock);
     meters.reset();
     dryBuffer.setSize (2, samplesPerBlock, false, false, true);
@@ -143,15 +146,28 @@ void VoxChordAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     monoOutputSmoothed.reset (sampleRate, 0.012);
     monoOutputSmoothed.setCurrentAndTargetValue (getMonoOutputEnabled() ? 1.0f : 0.0f);
     publishMidiSnapshot();
+    publishPitchSnapshot();
     setLatencySamples (0);
+}
+
+void VoxChordAudioProcessor::reset()
+{
+    midiVoices.reset();
+    choirEngine.reset();
+    dryBuffer.clear();
+    wetBuffer.clear();
+    tunedLeadBuffer.clear();
+    meters.reset();
+    publishMidiSnapshot();
+    publishPitchSnapshot();
 }
 
 void VoxChordAudioProcessor::releaseResources()
 {
+    reset();
     dryBuffer.setSize (0, 0);
     wetBuffer.setSize (0, 0);
     tunedLeadBuffer.setSize (0, 0);
-    choirEngine.reset();
 }
 
 bool VoxChordAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -184,9 +200,7 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
 
     const auto samples = buffer.getNumSamples();
-    const auto inputChannels = getTotalNumInputChannels();
-    const auto outputChannels = getTotalNumOutputChannels();
-    juce::ignoreUnused (inputChannels);
+    const auto outputChannels = juce::jmin (getTotalNumOutputChannels(), buffer.getNumChannels());
 
     if (panicRequested.exchange (false, std::memory_order_acq_rel))
     {
@@ -196,60 +210,39 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         publishMidiSnapshot();
     }
 
-    handleMidi (midiMessages);
-    copyInputToDryBuffer (buffer);
-    const auto inputPeak = calculatePeak (dryBuffer, dryBuffer.getNumChannels(), samples);
-    const auto characterAmountRawValue = getCharacter();
-    characterAmountSmoothed.setTargetValue (characterAmountRawValue);
-    const auto characterAmount = samples > 0
-                                     ? characterAmountSmoothed.skip (samples)
-                                     : characterAmountSmoothed.getCurrentValue();
-    const auto characterModeRawValue = getCharacterModeRaw();
-    const auto characterModeInternal = getCharacterMode();
-    choirEngine.render (dryBuffer,
-                         wetBuffer,
-                         tunedLeadBuffer,
-                         getActiveMidiNotes(),
-                         getVoiceLimit(),
-                         getSpread(),
-                         getTune(),
-                         getGlide(),
-                         characterModeInternal,
-                         characterAmountRawValue,
-                         characterAmount,
-                         getLeadTuneEnabled(),
-                         getPsolaEnabled());
-    const auto pitchState = choirEngine.getPitchState();
-    detectedInputPitchHz.store (pitchState.correctionInputPitchHz, std::memory_order_relaxed);
-    inputRmsDb.store (pitchState.inputRmsDb, std::memory_order_relaxed);
-    rawPitchHz.store (pitchState.rawPitchHz, std::memory_order_relaxed);
-    correctedPitchHz.store (pitchState.correctedPitchHz, std::memory_order_relaxed);
-    displayStablePitchHz.store (pitchState.displayStablePitchHz, std::memory_order_relaxed);
-    correctionInputPitchHz.store (pitchState.correctionInputPitchHz, std::memory_order_relaxed);
-    stablePitchHz.store (pitchState.stablePitchHz, std::memory_order_relaxed);
-    harmonyPitchHz.store (pitchState.harmonyPitchHz, std::memory_order_relaxed);
-    tunePitchHz.store (pitchState.tunePitchHz, std::memory_order_relaxed);
-    ratioSmoothingCoefficient.store (pitchState.ratioSmoothingCoefficient, std::memory_order_relaxed);
-    characterAmountRaw.store (pitchState.characterAmountRaw, std::memory_order_relaxed);
-    characterAmountSmoothedValue.store (pitchState.characterAmountSmoothed, std::memory_order_relaxed);
-    characterDeltaRms.store (pitchState.characterDeltaRms, std::memory_order_relaxed);
-    characterDeltaPeak.store (pitchState.characterDeltaPeak, std::memory_order_relaxed);
-    characterDeltaRatioDb.store (pitchState.characterDeltaRatioDb, std::memory_order_relaxed);
-    pitchConfidence.store (pitchState.confidence, std::memory_order_relaxed);
-    pitchVoiced.store (pitchState.voiced, std::memory_order_relaxed);
-    harmonicCorrectionMode.store (pitchState.harmonicCorrectionMode, std::memory_order_relaxed);
-    characterModeRaw.store (pitchState.characterModeRaw, std::memory_order_relaxed);
-    characterModeSanitized.store (pitchState.characterModeSanitized, std::memory_order_relaxed);
-    windowPitchHz.store (pitchState.windowPitchHz, std::memory_order_relaxed);
-    representativeVoiceMidiNote.store (pitchState.representativeVoiceMidiNote, std::memory_order_relaxed);
-    representativeGrainWindowSamples.store (pitchState.representativeGrainWindowSamples, std::memory_order_relaxed);
-    representativePitchRatioRaw.store (pitchState.representativePitchRatioRaw, std::memory_order_relaxed);
-    representativePitchRatioClamped.store (pitchState.representativePitchRatioClamped, std::memory_order_relaxed);
-    outputPeriodToWindowRatio.store (pitchState.outputPeriodToWindowRatio, std::memory_order_relaxed);
-    ratioClampHitCount.store (pitchState.ratioClampHitCount, std::memory_order_relaxed);
-    wetZeroCrossingHz.store (pitchState.wetZeroCrossingHz, std::memory_order_relaxed);
-    wetZeroCrossingCentsDeviation.store (pitchState.wetZeroCrossingCentsDeviation, std::memory_order_relaxed);
-    mixDryWetToOutput (buffer);
+    const auto voiceLimit = getVoiceLimit();
+    midiVoices.enforceVoiceLimit (voiceLimit);
+    auto position = 0;
+    auto inputPeak = 0.0f;
+
+    for (const auto metadata : midiMessages)
+    {
+        // Only these three-byte channel messages affect the instrument. Inspect
+        // the view first: constructing a MidiMessage for SysEx may allocate.
+        if (metadata.numBytes != 3)
+            continue;
+
+        const auto type = metadata.data[0] & 0xf0;
+        if ((type != 0x80 && type != 0x90 && type != 0xb0)
+            || metadata.data[1] >= 0x80 || metadata.data[2] >= 0x80)
+            continue;
+
+        if (type == 0xb0 && metadata.data[1] != 120
+                        && metadata.data[1] != 121 && metadata.data[1] != 123)
+            continue;
+
+        const auto eventPosition = juce::jlimit (position, samples, metadata.samplePosition);
+        inputPeak = juce::jmax (inputPeak, processAudioRange (buffer, position, eventPosition - position));
+        position = eventPosition;
+        const auto message = metadata.getMessage();
+        midiVoices.handleMidiMessage (message, voiceLimit);
+        publishMidiActivity (message.isNoteOn() ? MidiActivity::noteOn
+                             : message.isNoteOff() ? MidiActivity::noteOff : MidiActivity::allNotesOff);
+    }
+
+    inputPeak = juce::jmax (inputPeak, processAudioRange (buffer, position, samples - position));
+    publishMidiSnapshot();
+    publishPitchSnapshot();
 
     const auto outputLeftPeak = calculateChannelPeak (buffer, 0, samples);
     const auto outputRightPeak = outputChannels > 1 ? calculateChannelPeak (buffer, 1, samples) : outputLeftPeak;
@@ -513,26 +506,74 @@ VoxChordAudioProcessor::InputSource VoxChordAudioProcessor::getInputSource() con
     return static_cast<InputSource> (index);
 }
 
-void VoxChordAudioProcessor::handleMidi (const juce::MidiBuffer& midiMessages) noexcept
+float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffer,
+                                                int startSample, int numSamples) noexcept
 {
-    const auto voiceLimit = getVoiceLimit();
-    midiVoices.enforceVoiceLimit (voiceLimit);
-
-    for (const auto metadata : midiMessages)
+    const auto capacity = dryBuffer.getNumSamples();
+    const auto channels = juce::jmin (2, buffer.getNumChannels());
+    if (capacity == 0 || channels == 0)
     {
-        const auto message = metadata.getMessage();
-
-        if (message.isNoteOn())
-            publishMidiActivity (MidiActivity::noteOn);
-        else if (message.isNoteOff())
-            publishMidiActivity (MidiActivity::noteOff);
-        else if (message.isAllNotesOff() || message.isAllSoundOff() || message.isResetAllControllers())
-            publishMidiActivity (MidiActivity::allNotesOff);
-
-        midiVoices.handleMidiMessage (message, voiceLimit);
+        buffer.clear (startSample, numSamples);
+        return 0.0f;
     }
 
-    publishMidiSnapshot();
+    auto inputPeak = 0.0f;
+    while (numSamples > 0)
+    {
+        const auto count = juce::jmin (numSamples, capacity);
+        // Non-owning stereo views use JUCE's inline pointer storage; no resize
+        // or allocation on the audio thread, even for oversized host blocks.
+        juce::AudioBuffer<float> chunk (buffer.getArrayOfWritePointers(), channels, startSample, count);
+        copyInputToDryBuffer (chunk);
+        juce::AudioBuffer<float> dry (dryBuffer.getArrayOfWritePointers(), 2, count);
+        juce::AudioBuffer<float> wet (wetBuffer.getArrayOfWritePointers(), 2, count);
+        juce::AudioBuffer<float> lead (tunedLeadBuffer.getArrayOfWritePointers(), 2, count);
+        inputPeak = juce::jmax (inputPeak, calculatePeak (dry, 2, count));
+        const auto characterAmountRawValue = getCharacter();
+        characterAmountSmoothed.setTargetValue (characterAmountRawValue);
+        choirEngine.render (dry, wet, lead, midiVoices.getActiveNotes(), getVoiceLimit(),
+                            getSpread(), getTune(), getGlide(), getCharacterMode(),
+                            characterAmountRawValue, characterAmountSmoothed.skip (count),
+                            getLeadTuneEnabled(), getPsolaEnabled());
+        mixDryWetToOutput (chunk);
+        startSample += count;
+        numSamples -= count;
+    }
+    return inputPeak;
+}
+
+void VoxChordAudioProcessor::publishPitchSnapshot() noexcept
+{
+    const auto pitchState = choirEngine.getPitchState();
+    detectedInputPitchHz.store (pitchState.correctionInputPitchHz, std::memory_order_relaxed);
+    inputRmsDb.store (pitchState.inputRmsDb, std::memory_order_relaxed);
+    rawPitchHz.store (pitchState.rawPitchHz, std::memory_order_relaxed);
+    correctedPitchHz.store (pitchState.correctedPitchHz, std::memory_order_relaxed);
+    displayStablePitchHz.store (pitchState.displayStablePitchHz, std::memory_order_relaxed);
+    correctionInputPitchHz.store (pitchState.correctionInputPitchHz, std::memory_order_relaxed);
+    stablePitchHz.store (pitchState.stablePitchHz, std::memory_order_relaxed);
+    harmonyPitchHz.store (pitchState.harmonyPitchHz, std::memory_order_relaxed);
+    tunePitchHz.store (pitchState.tunePitchHz, std::memory_order_relaxed);
+    ratioSmoothingCoefficient.store (pitchState.ratioSmoothingCoefficient, std::memory_order_relaxed);
+    characterAmountRaw.store (pitchState.characterAmountRaw, std::memory_order_relaxed);
+    characterAmountSmoothedValue.store (pitchState.characterAmountSmoothed, std::memory_order_relaxed);
+    characterDeltaRms.store (pitchState.characterDeltaRms, std::memory_order_relaxed);
+    characterDeltaPeak.store (pitchState.characterDeltaPeak, std::memory_order_relaxed);
+    characterDeltaRatioDb.store (pitchState.characterDeltaRatioDb, std::memory_order_relaxed);
+    pitchConfidence.store (pitchState.confidence, std::memory_order_relaxed);
+    pitchVoiced.store (pitchState.voiced, std::memory_order_relaxed);
+    harmonicCorrectionMode.store (pitchState.harmonicCorrectionMode, std::memory_order_relaxed);
+    characterModeRaw.store (pitchState.characterModeRaw, std::memory_order_relaxed);
+    characterModeSanitized.store (pitchState.characterModeSanitized, std::memory_order_relaxed);
+    windowPitchHz.store (pitchState.windowPitchHz, std::memory_order_relaxed);
+    representativeVoiceMidiNote.store (pitchState.representativeVoiceMidiNote, std::memory_order_relaxed);
+    representativeGrainWindowSamples.store (pitchState.representativeGrainWindowSamples, std::memory_order_relaxed);
+    representativePitchRatioRaw.store (pitchState.representativePitchRatioRaw, std::memory_order_relaxed);
+    representativePitchRatioClamped.store (pitchState.representativePitchRatioClamped, std::memory_order_relaxed);
+    outputPeriodToWindowRatio.store (pitchState.outputPeriodToWindowRatio, std::memory_order_relaxed);
+    ratioClampHitCount.store (pitchState.ratioClampHitCount, std::memory_order_relaxed);
+    wetZeroCrossingHz.store (pitchState.wetZeroCrossingHz, std::memory_order_relaxed);
+    wetZeroCrossingCentsDeviation.store (pitchState.wetZeroCrossingCentsDeviation, std::memory_order_relaxed);
 }
 
 void VoxChordAudioProcessor::publishMidiActivity (MidiActivity activity) noexcept
@@ -552,7 +593,7 @@ void VoxChordAudioProcessor::publishMidiSnapshot() noexcept
 void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float>& buffer) noexcept
 {
     const auto samples = buffer.getNumSamples();
-    const auto inputChannels = getTotalNumInputChannels();
+    const auto inputChannels = juce::jmin (getTotalNumInputChannels(), buffer.getNumChannels());
 
     dryBuffer.clear();
 
@@ -604,7 +645,8 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
                 break;
         }
 
-        const auto gained = selected * inputGainSmoothed.getNextValue();
+        const auto gainedInput = selected * inputGainSmoothed.getNextValue();
+        const auto gained = std::isfinite (gainedInput) ? gainedInput : 0.0f;
         left[sample] = gained;
         right[sample] = gained;
     }
@@ -613,7 +655,7 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
 void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer) noexcept
 {
     const auto samples = buffer.getNumSamples();
-    const auto outputChannels = getTotalNumOutputChannels();
+    const auto outputChannels = juce::jmin (getTotalNumOutputChannels(), buffer.getNumChannels());
 
     buffer.clear();
 

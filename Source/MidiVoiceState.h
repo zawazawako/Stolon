@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
@@ -18,7 +19,7 @@ struct MidiVoice
     float delayOffsetSamples = 0.0f;
     float detuneCents = 0.0f;
     float character = 0.0f;
-    int age = 0;
+    std::uint64_t age = 0;
 };
 
 class MidiVoiceState final
@@ -39,7 +40,7 @@ private:
     void clearVoice (MidiVoice& voice) noexcept;
 
     std::array<MidiVoice, maxVoices> voices {};
-    int ageCounter = 0;
+    std::uint64_t ageCounter = 0;
 };
 
 } // namespace voxchord

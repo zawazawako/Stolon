@@ -51,6 +51,7 @@ public:
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    void reset() override;
 
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
 
@@ -112,9 +113,10 @@ private:
     bool getMonoOutputEnabled() const noexcept;
     InputSource getInputSource() const noexcept;
 
-    void handleMidi (const juce::MidiBuffer& midiMessages) noexcept;
+    float processAudioRange (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
     void publishMidiActivity (MidiActivity activity) noexcept;
     void publishMidiSnapshot() noexcept;
+    void publishPitchSnapshot() noexcept;
     void copyInputToDryBuffer (const juce::AudioBuffer<float>& buffer) noexcept;
     void mixDryWetToOutput (juce::AudioBuffer<float>& buffer) noexcept;
 
