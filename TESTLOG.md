@@ -1,5 +1,29 @@
 # VoxChord Test Log
 
+## 0.5.5 Compact MIDI Mapping text
+
+Date: 2026-09-06
+
+Implementation status:
+
+- User confirmed 0.5.4 receives both APC keybed and knob input. User then asked what Relative (1/127) and Absolute/Pickup mean and requested fewer persistent explanations on the Mapping GUI. Absolute remains supported because position-based CC controllers require a different interpretation from APC relative increments; no speculative claim about actual customer usage rates was made.
+- Renamed displayed modes to Absolute and Relative, omitting protocol numbers. Removed always-visible input instructions, Last CC/no-CC diagnosis and the specification footer. Moved input activation and CC diagnosis into the port selector tooltip; mode tooltips describe positional knobs vs incremental encoders. Added an owned JUCE TooltipWindow so those hints actually display in this dialog.
+- Kept compact Connected/unavailable/save-error text and row state Active/Pickup/Offline. Empty/no-selection state has no redundant prompt below the selector. Save failures remain visible without an orphan separator. Header now says MODE. Panel height reduced from 442 to 380; window from 472 to 410; added a gap between selector and Refresh.
+- Modes, default Absolute, saved assignments, input activation, relative encoding, pickup rules, threading and all DSP/parameter behaviour are unchanged. For this APC use saved Relative. No new custom class; only an existing JUCE TooltipWindow member. Updated the existing GUI test's mode-label lookup; no new tests for cosmetic text.
+- Changed Source/MidiMappingPanel.h, StandaloneMidi.h/.cpp (status text only), StandaloneApp.cpp (window height), tests/MidiMappingTests.cpp (label lookup), CMakeLists.txt, README.md, SPEC.md and TESTLOG.md. Version 0.5.5.
+
+Build and verification status (agent):
+
+- Final Debug and Release EXE/VST3/mapping-test builds succeeded. Existing MIDI Mapping suite passed: Debug 119 checks, Release 118, zero failures; includes actual panel Learn/Relative callbacks and multi-input regressions. The source changes are UI/status formatting only; no new DSP tests or repeated SDK validator run were needed.
+- User Release 0.5.4 remained open. Built the new Release EXE into build/VoxChord_artefacts/Release/Standalone-0.5.5/VoxChord.exe using a command-scoped MSBuild OutDir override with BuildProjectReferences=false after its dependencies had built. No persistent build configuration change, no termination or overwrite of the running user EXE. Standard Release/Standalone/VoxChord.exe remains 0.5.4. Both the Debug and separate new Release PE versions were verified as 0.5.5.
+- Device-free Debug preview captured as build/compact-ui.png (782x442). The owned preview PID was explicitly selected so the user's running Release Mapping window could not be captured by mistake. Persistent explanatory paragraphs are absent; selector, controls and labels fit. Owned preview terminated; user's Release application left running.
+- Logs: build/compact-{debug,release}-build.log, compact-debug-final-build.log, compact-release-standalone-build.log and compact-{debug,release}-{tests,details}.log. Existing dependency code-page C4819 warnings remain.
+
+User verification pending:
+
+- After exiting the old app, use build/VoxChord_artefacts/Release/Standalone-0.5.5/VoxChord.exe to review reduced text and hover tooltips in the updated Release Mapping dialog. Actual APC hardware operation remains user-verified on 0.5.4, not re-observed by the agent after this cosmetic change.
+
+
 ## 0.5.4 Preserve active MIDI inputs and map multiple controllers
 
 Date: 2026-09-05

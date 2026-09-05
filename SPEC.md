@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
 Last updated: 2026-09-05
-Project version: 0.5.4
-Status: 0.5.4 beta, Standalone MIDI Mapping
+Project version: 0.5.5
+Status: 0.5.5 beta, Standalone MIDI Mapping
 
-This document describes the current VoxChord 0.5.4 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
+This document describes the current VoxChord 0.5.5 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
 
 Documentation split:
 
@@ -23,7 +23,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.5.4`
+- CMake project version: `0.5.5`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -279,7 +279,12 @@ performance path. Mapping does not add support for other performance messages.
 
 Options -> MIDI Mapping has an edit/Learn port selection, Refresh, five fixed rows
 (target/channel/CC/mode/status/Learn/Clear) and a connection/save status line.
-Initial assignments are empty. Mode defaults to Absolute / Pickup and can explicitly be changed to Relative (1/127). Last CC displays the selected input's most recent channel/CC/value, or explains that knobs may use a different input than keys. Learn retains the first eligible CC without
+Initial assignments are empty. Mode defaults to Absolute (with Pickup) and can explicitly be changed to Relative.
+The names omit protocol numbers; mode tooltips explain positional vs incremental
+controllers. The input selector tooltip contains the last received CC and input
+activation guidance. Always-visible instructions and the footer were removed.
+Rows show only Active, Pickup or Offline as applicable. Connection/save status
+remains visible; the panel is 780x380 with a 780x410 JUCE document window. Learn retains the first eligible CC without
 changing parameters, suppresses controls from that port while pending (other ports remain active), and asks
 before replacing an existing source on the same port. Closing cancels Learn. Cancel/clear/learn
 completion re-arm that port's controls; other ports retain Pickup and fractional

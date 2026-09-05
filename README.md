@@ -59,7 +59,7 @@ Knobs and the header sliders return to their default on double-click. Clicking a
 
 1. In **Options -> Audio/MIDI Settings**, check every input you want to use under **Active MIDI Inputs**.
 2. Open **Options -> MIDI Mapping** and select the port whose assignments you want to edit or Learn. This selection never changes the input checkboxes.
-3. Choose **Absolute / Pickup** for a positional knob or **Relative (1/127)** for an incremental encoder, then press **Learn** beside the target.
+3. Choose **Absolute** for a positional knob or **Relative** for an incremental encoder, then press **Learn** beside the target.
 4. Turn the controller knob. If the same channel/CC on this port is already assigned, confirm replacement.
 5. Absolute knobs must cross the current value to pick it up. Relative encoders change the current value immediately. **Clear** removes an assignment.
 
@@ -67,11 +67,9 @@ Only Input Gain, Output, Character Amount, Spread and Dry/Wet support mapping. B
 Glide, switches, choices and Panic have no custom assignment. Learning a CC does
 not change the sound. Mouse edits and preset loads re-arm absolute Pickup and reset the relative starting value.
 
-For the tested APC, select **MIDIIN2(APC Key 25)** for knobs and **Relative
-(1/127)** on each mapped row. The keybed uses a separate input; retain its
+For the tested APC, select **MIDIIN2(APC Key 25)** for knobs and **Relative** on each mapped row. The keybed uses a separate input; retain its
 selection in Audio/MIDI Settings. Existing assignments can change mode without
-re-learning. **Last CC** shows whether the selected input is delivering knob
-messages. Relative mode interprets 1/2/3 as +1/+2/+3 and 127/126/125 as -1/-2/-3,
+re-learning. Hover over the input selector to inspect its last received CC. Relative mode interprets 1/2/3 as +1/+2/+3 and 127/126/125 as -1/-2/-3,
 at 1/127 of the parameter range per step. Mode is explicit, not guessed from
 extreme CC values or a device name. Other relative formats are unsupported.
 

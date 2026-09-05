@@ -336,7 +336,7 @@ void timingTest (const juce::File& dir)
     window.setVisible (true);
     for (auto* child : panel->getChildren())
         if (auto* combo = dynamic_cast<juce::ComboBox*> (child))
-            if (combo->getNumItems() == 2 && combo->getItemText (1) == "Relative (1/127)")
+            if (combo->getNumItems() == 2 && combo->getItemText (1) == "Relative")
             { combo->setSelectedId (2, juce::sendNotificationSync); break; }
     check (midi.binding (0).mode == voxchord::mapping::Mode::relative, "GUI mode selection switches existing binding to Relative");
     for (auto* child : panel->getChildren())

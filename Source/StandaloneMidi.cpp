@@ -125,9 +125,9 @@ void StandaloneMidi::pollDevices()
         attach();
     }
     connected = selectedIndex >= 0 && enabled[selectedIndex];
-    connectionStatus = selected.isEmpty() ? "Select a port to edit its assignments"
-        : connected ? "Enabled - all active inputs keep their assignments"
-        : "Input unavailable - enable it in Audio/MIDI Settings";
+    connectionStatus = selected.isEmpty() ? ""
+        : connected ? "Connected"
+        : "Enable this input in Audio/MIDI Settings";
 }
 void StandaloneMidi::rearm()
 {

@@ -51,7 +51,11 @@ public:
     bool isConnected() const { return connected; }
     const juce::String& selectedDevice() const { return selected; }
     juce::Array<juce::MidiDeviceInfo> devices();
-    juce::String status() const { return connectionStatus + (saveError.isEmpty() ? "" : " | " + saveError); }
+    juce::String status() const
+    {
+        if (saveError.isEmpty()) return connectionStatus;
+        return connectionStatus.isEmpty() ? saveError : connectionStatus + " | " + saveError;
+    }
     bool save();
     uint64_t learnRevision() const { return revision; }
 private:
