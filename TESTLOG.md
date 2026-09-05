@@ -1,5 +1,28 @@
 # VoxChord Test Log
 
+## 0.5.6 Remove nonessential Mapping status text
+
+Date: 2026-09-06
+
+Implementation status:
+
+- User requested removal of the normal Enabled banner, mode suffix numbers, MODE/STATUS wording, small text below mode selectors and the 7-bit CC footer. The number/footer/header renames already existed in 0.5.5; the user's running standard-path EXE was still 0.5.4. This iteration additionally removes the entire per-row status Label and the normal Connected status message.
+- Retained a single essential input-activation/Learn instruction under the port selector. Unavailable-input/save-error notices replace this instruction when needed. Removed received-CC diagnosis from the port tooltip; it remains internal for diagnostics/tests.
+- Mode selectors display only Absolute and Relative, under MODE. Their tooltips explain absolute position values vs relative increments (APC example), and warn that a mismatch with the controller's mode may cause incorrect operation. No permanent protocol/specification paragraph or small Active/Pickup/Offline text remains. Dropdowns are vertically aligned with Learn/Clear.
+- Changed Source/MidiMappingPanel.h, Source/StandaloneMidi.cpp (normal status string only), CMakeLists.txt, README.md, SPEC.md and TESTLOG.md. No new classes, no changes to mode defaults, saved bindings, MIDI decoding, pickup, device activation, threads, DSP, parameters or latency. Version 0.5.6.
+
+Build and verification status (agent):
+
+- Debug and Release EXE/VST3/mapping-test builds succeeded; both new EXE PE versions verified as 0.5.6. Existing Mapping suite passed with 119 Debug checks and 118 Release checks, zero failures. The UI-only change did not require additional DSP tests or SDK validator runs.
+- Device-free Debug preview captured at build/minimal-ui.png (782x442), explicitly filtered by the owned preview PID to avoid the user's old Release window. Verified that protocol/footer/banner and small per-row state text are absent; MODE dropdowns align with Learn/Clear and the single instruction fits. Owned preview was terminated. Tooltip content was checked in source; actual controller operation/subjective UI use remains user verification.
+- Because the user is running the standard Release/Standalone/VoxChord.exe, the new Release EXE is built to Release/Standalone-0.5.6/VoxChord.exe through a command-scoped MSBuild OutDir override after dependencies build. No persistent build configuration changes and no interruption or overwrite of the user's running old app.
+- Logs: build/minimal-debug-build.log, minimal-release-build.log, minimal-release-standalone-build.log and minimal-{debug,release}-{tests,details}.log. Build logs contain existing dependency code-page C4819 warnings; no compiler/link errors.
+
+User verification pending:
+
+- Exit the old app and launch build/VoxChord_artefacts/Release/Standalone-0.5.6/VoxChord.exe to see this UI. The standard Release/Standalone path remains old while it is running. Confirm minimal text and hover a MODE selector to read the short choice guidance and mismatch notice. Saved APC assignments remain Relative without relearning.
+
+
 ## 0.5.5 Compact MIDI Mapping text
 
 Date: 2026-09-06

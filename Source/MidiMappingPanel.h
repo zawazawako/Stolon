@@ -23,11 +23,12 @@ public:
             auto& r = rows[i];
             r.name.setText (mapping::names[i], juce::dontSendNotification);
             r.mode.addItem ("Absolute", 1); r.mode.addItem ("Relative", 2);
-            r.mode.setTooltip ("Absolute: positional knobs; waits for pickup. Relative: incremental encoders (APC).");
-            r.pickup.setFont (juce::FontOptions (10.0f));
+            r.mode.setTooltip ("Absolute: position values from knobs/faders.\n"
+                               "Relative: increments from encoders (e.g. APC).\n"
+                               "Match your controller's mode. A mismatch may cause incorrect operation.");
             r.mode.onChange = [this, i] { midi.setMode (i, rows[i].mode.getSelectedId() == 2 ? mapping::Mode::relative : mapping::Mode::pickup); update(); };
             r.learn.setButtonText ("Learn"); r.clear.setButtonText ("Clear");
-            for (auto* c : std::array<juce::Component*, 7> { &r.name, &r.channel, &r.cc, &r.mode, &r.pickup, &r.learn, &r.clear }) addAndMakeVisible (c);
+            for (auto* c : std::array<juce::Component*, 6> { &r.name, &r.channel, &r.cc, &r.mode, &r.learn, &r.clear }) addAndMakeVisible (c);
             r.learn.onClick = [this, i] { if (midi.learningTarget() == i) midi.cancelLearn(); else midi.learn (i); update(); };
             r.clear.onClick = [this, i] { midi.clear (i); update(); };
         }
@@ -56,7 +57,7 @@ public:
         {
             auto& r = rows[i]; const int y = 138 + i * 46;
             r.name.setBounds (24, y, 205, 32); r.channel.setBounds (232, y, 75, 32);
-            r.cc.setBounds (318, y, 45, 32); r.mode.setBounds (380, y, 170, 24); r.pickup.setBounds (380, y + 24, 170, 14);
+            r.cc.setBounds (318, y, 45, 32); r.mode.setBounds (380, y + 2, 170, 28);
             r.learn.setBounds (getWidth() - 205, y + 2, 92, 28); r.clear.setBounds (getWidth() - 103, y + 2, 75, 28);
         }
     }
@@ -76,8 +77,9 @@ private:
     }
     void update()
     {
-        status.setText (midi.status(), juce::dontSendNotification);
-        device.setTooltip ("Select the port to edit or Learn. Enable inputs in Audio/MIDI Settings.\n" + midi.inputStatus());
+        const auto notice = midi.status();
+        status.setText (notice.isEmpty() ? "Enable inputs in Audio/MIDI Settings, then select a port and press Learn." : notice,
+                        juce::dontSendNotification);
         for (int i = 0; i < mapping::targetCount; ++i)
         {
             auto& r = rows[i]; const auto b = midi.binding (i); const bool assigned = mapping::valid (b);
@@ -85,8 +87,7 @@ private:
             r.cc.setText (assigned ? juce::String (b.cc) : "-", juce::dontSendNotification);
             r.mode.setSelectedId (b.mode == mapping::Mode::relative ? 2 : 1, juce::dontSendNotification);
             r.mode.setEnabled (midi.selectedDevice().isNotEmpty());
-            r.pickup.setText (! assigned || midi.learningTarget() >= 0 ? "" : ! midi.isConnected() ? "Offline"
-                : b.mode == mapping::Mode::relative || midi.acquired (i) ? "Active" : "Pickup", juce::dontSendNotification);
+
             r.learn.setButtonText (midi.learningTarget() == i ? "Cancel Learn" : "Learn");
             r.learn.setEnabled (midi.isConnected()); r.clear.setEnabled (assigned);
         }
@@ -112,7 +113,7 @@ private:
                 safe->update();
             }));
     }
-    struct Row { juce::Label name, channel, cc, pickup; juce::ComboBox mode; juce::TextButton learn, clear; };
+    struct Row { juce::Label name, channel, cc; juce::ComboBox mode; juce::TextButton learn, clear; };
     StandaloneMidi& midi;
     juce::ComboBox device;
     juce::TextButton refresh { "Refresh" };

@@ -126,7 +126,7 @@ void StandaloneMidi::pollDevices()
     }
     connected = selectedIndex >= 0 && enabled[selectedIndex];
     connectionStatus = selected.isEmpty() ? ""
-        : connected ? "Connected"
+        : connected ? ""
         : "Enable this input in Audio/MIDI Settings";
 }
 void StandaloneMidi::rearm()

@@ -69,7 +69,8 @@ not change the sound. Mouse edits and preset loads re-arm absolute Pickup and re
 
 For the tested APC, select **MIDIIN2(APC Key 25)** for knobs and **Relative** on each mapped row. The keybed uses a separate input; retain its
 selection in Audio/MIDI Settings. Existing assignments can change mode without
-re-learning. Hover over the input selector to inspect its last received CC. Relative mode interprets 1/2/3 as +1/+2/+3 and 127/126/125 as -1/-2/-3,
+re-learning. Hover over a mode selector for guidance. Choose the mode configured
+on your controller; a mismatch may cause incorrect operation. Relative mode interprets 1/2/3 as +1/+2/+3 and 127/126/125 as -1/-2/-3,
 at 1/127 of the parameter range per step. Mode is explicit, not guessed from
 extreme CC values or a device name. Other relative formats are unsupported.
 
