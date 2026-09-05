@@ -8,7 +8,7 @@ struct MappingWindow final : juce::DocumentWindow
 {
     explicit MappingWindow (StandaloneMidi& m)
         : DocumentWindow ("VoxChord MIDI Mapping", juce::Colour (0xff202b25), closeButton), midi (m)
-    { setUsingNativeTitleBar (true); setContentOwned (new MidiMappingPanel (m), true); centreWithSize (780, 450); }
+    { setUsingNativeTitleBar (true); setContentOwned (new MidiMappingPanel (m), true); centreWithSize (780, 472); }
     void closeButtonPressed() override { midi.cancelLearn(); setVisible (false); }
     StandaloneMidi& midi;
 };

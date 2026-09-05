@@ -61,6 +61,29 @@ void coreTests()
     check (core.take (0, value) && near (value, float (999999 & 127) / 127) && ! core.take (0, value), "million-CC flood retains one latest value");
     std::printf ("METRIC core: %.2f ns/event, %.3f ms/million\n", elapsed, elapsed);
 }
+void relativeTests()
+{
+    using namespace voxchord::mapping;
+    Core core; std::array<Binding, targetCount> bindings {};
+    bindings[0] = { 1, 48, Mode::relative }; core.configure (bindings); core.external (0, .5f);
+    float value = 0;
+    core.receive (1, 48, 1); check (core.take (0, value) && near (value, .5f + 1.0f/127), "relative 1 increases from current value without Pickup");
+    core.receive (1, 48, 127); check (core.take (0, value) && near (value, .5f), "relative 127 decreases instead of jumping to maximum");
+    core.receive (1, 48, 3); core.receive (1, 48, 125);
+    check (core.take (0, value) && near (value, .5f), "relative accelerated increments and decrements cancel");
+    for (int i = 0; i < 20; ++i) core.receive (1, 48, 1);
+    check (core.take (0, value) && near (value, .5f + 20.0f/127), "coalescing retains all relative rotation steps");
+    core.receive (1, 48, 0); core.receive (1, 48, 64);
+    check (! core.take (0, value), "relative neutral events do not move value");
+    core.receive (1, 48, 1); core.external (0, .25f);
+    check (! core.take (0, value), "external edit invalidates queued relative movement");
+    core.receive (1, 48, 127); check (core.take (0, value) && near (value, .25f - 1.0f/127), "relative resumes from mouse or preset value");
+    for (int i = 0; i < 100000; ++i) core.receive (1, 48, 1);
+    check (core.take (0, value) && value == 1, "relative flood clamps at maximum without backlog");
+    core.receive (1, 48, 127); check (core.take (0, value) && near (value, 126.0f/127), "reverse direction responds immediately at maximum");
+    for (int i = 0; i < 200; ++i) core.receive (1, 48, 127);
+    check (core.take (0, value) && value == 0, "relative clamps at minimum");
+}
 void bind (voxchord::StandaloneMidi& midi, FakeDevices& devices, int target, int cc)
 { midi.learn (target); devices.send (cc, 1); check (midi.acceptLearn (false), "Learn assignment accepted"); }
 void integrationTests (const juce::File& dir)
@@ -160,6 +183,31 @@ void integrationTests (const juce::File& dir)
         check (devices.opens == before + 1 && devices.enabled ("B"), "explicit Retry reopens shared handle even when hotplug was not observed");
     }
     devices.active.addIfNotAlreadyThere ("A");
+    const auto relativeFile = dir.getChildFile ("relative.xml");
+    {
+        voxchord::StandaloneMidi midi (*processor, devices, relativeFile, false); midi.selectDevice ("A");
+        bool allTargets = true;
+        for (int i = 0; i < voxchord::mapping::targetCount; ++i)
+        {
+            auto* p = processor->getValueTreeState().getParameter (voxchord::mapping::ids[i]);
+            p->setValueNotifyingHost (.5f); const float initial = p->getValue();
+            midi.setMode (i, voxchord::mapping::Mode::relative); bind (midi, devices, i, 48 + i); midi.pump();
+            allTargets &= near (p->getValue(), initial);
+            for (int tick = 1; tick <= 20; ++tick)
+            {
+                devices.send (48 + i, 1); midi.pump();
+                allTargets &= near (p->getValue(), p->convertTo0to1 (p->convertFrom0to1 (initial + float (tick) / 127)));
+            }
+            for (int tick = 0; tick < 20; ++tick) devices.send (48 + i, 127);
+            midi.pump(); allTargets &= near (p->getValue(), initial);
+        }
+        check (allTargets, "all five APVTS targets preserve relative increments and Learn does not move tone");
+        check (midi.inputStatus().contains ("CC 52"), "received CC is visible for input-port diagnosis");
+    }
+    {
+        voxchord::StandaloneMidi midi (*processor, devices, relativeFile, false);
+        check (midi.binding (0).mode == voxchord::mapping::Mode::relative && midi.binding (4).mode == voxchord::mapping::Mode::relative, "relative mode persists across restart");
+    }
     const auto bad = dir.getChildFile ("bad.xml"); bad.replaceWithText ("not XML");
     { voxchord::StandaloneMidi midi (*processor, devices, bad, false); check (midi.selectedDevice().isEmpty() && midi.status().contains ("Invalid"), "corrupt XML reported without preventing startup"); }
     bad.replaceWithText ("<MidiMapping version='1' selected='A'><Device id='A'><Binding parameter='inputGainDb' channel='1' cc='oops' mode='pickup'/><Binding parameter='glide' channel='1' cc='10' mode='pickup'/><Binding parameter='outputLevel' channel='17' cc='10' mode='pickup'/><Binding parameter='dryWet' channel='1' cc='119' mode='pickup'/></Device></MidiMapping>");
@@ -198,6 +246,21 @@ void timingTest (const juce::File& dir)
     check (allocations == 0, "MIDI control callback has zero CRT heap operations");
    #endif
     midi.pump();
+    const float guiStart = p->getValue();
+    juce::DocumentWindow window ("VoxChord Learn Regression", juce::Colours::black, 0);
+    auto* panel = new voxchord::MidiMappingPanel (midi);
+    window.setContentOwned (panel, true);
+    window.setVisible (true);
+    for (auto* child : panel->getChildren())
+        if (auto* combo = dynamic_cast<juce::ComboBox*> (child))
+            if (combo->getNumItems() == 2 && combo->getItemText (1) == "Relative (1/127)")
+            { combo->setSelectedId (2, juce::sendNotificationSync); break; }
+    check (midi.binding (0).mode == voxchord::mapping::Mode::relative, "GUI mode selection switches existing binding to Relative");
+    for (auto* child : panel->getChildren())
+        if (auto* button = dynamic_cast<juce::TextButton*> (child))
+            if (button->getButtonText() == "Learn") { button->onClick(); break; }
+    devices.send (48, 64);
+    check (midi.candidate() != 0 && midi.learningTarget() == 0, "GUI Learn captures a CC before timer confirmation");
     struct Probe final : juce::MultiTimer, juce::AudioProcessorValueTreeState::Listener
     {
         explicit Probe (FakeDevices& d) : devices (d) { delays.reserve (100); }
@@ -208,7 +271,7 @@ void timingTest (const juce::File& dir)
         void timerCallback (int id) override
         {
             if (id == 2) { juce::MessageManager::getInstance()->stopDispatchLoop(); return; }
-            sent = juce::Time::getMillisecondCounterHiRes(); devices.send (10, (++tick & 1) ? 0 : 127);
+            sent = juce::Time::getMillisecondCounterHiRes(); devices.send (48, (++tick & 1) ? 1 : 127);
         }
         void parameterChanged (const juce::String&, float) override
         {
@@ -220,6 +283,8 @@ void timingTest (const juce::File& dir)
     probe.startTimer (1, 11); probe.startTimer (2, 5000);
     juce::MessageManager::getInstance()->runDispatchLoop();
     probe.stopTimer (1); probe.stopTimer (2);
+    check (midi.binding (0).cc == 48 && midi.learningTarget() == -1, "visible panel timer completes Learn without calling acceptLearn in the test");
+    check (std::abs (p->getValue() - guiStart) < .02f, "GUI-learned relative 1/127 changes remain near current value, not extremes");
     processor->getValueTreeState().removeParameterListener ("inputGainDb", &probe);
     check (probe.delays.size() >= 20, "real JUCE timer delivers control updates on message loop");
     if (! probe.delays.empty())
@@ -235,7 +300,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI juce;
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("VoxChord-midi-tests", "");
     dir.createDirectory();
-    coreTests(); integrationTests (dir); timingTest (dir);
+    coreTests(); relativeTests(); integrationTests (dir); timingTest (dir);
     dir.deleteRecursively();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;

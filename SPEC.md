@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
 Last updated: 2026-09-05
-Project version: 0.5.2
-Status: 0.5.2 beta, Standalone MIDI Mapping
+Project version: 0.5.3
+Status: 0.5.3 beta, Standalone MIDI Mapping
 
-This document describes the current VoxChord 0.5.2 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
+This document describes the current VoxChord 0.5.3 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
 
 Documentation split:
 
@@ -23,7 +23,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.5.2`
+- CMake project version: `0.5.3`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -273,13 +273,13 @@ target; VST3 keeps host MIDI/automation and contains no mapping/device UI code.
 These five targets support channel 1-16 and CC0-119, absolute values 0-127.
 Conversion uses the existing parameter's normalised range and snapping. All
 other parameters, Glide, toggles, choices, Input Source and Panic are excluded.
-There is no Note mapping, relative mode, 14-bit, NRPN, SysEx or feedback support.
+There is no Note mapping, 14-bit, NRPN, SysEx or feedback support. Relative mode supports only signed two's-complement increments (1-63 positive, 65-127 negative; 0/64 neutral).
 Existing Note On/Off (including zero velocity) and CC120/121/123 remain on the
 performance path. Mapping does not add support for other performance messages.
 
 Options -> MIDI Mapping has device selection, Refresh/Retry, five fixed rows
-(target/channel/CC/Pickup status/Learn/Clear) and a connection/save status line.
-Initial assignments are empty. Learn retains the first eligible CC without
+(target/channel/CC/mode/status/Learn/Clear) and a connection/save status line.
+Initial assignments are empty. Mode defaults to Absolute / Pickup and can explicitly be changed to Relative (1/127). Last CC displays the selected input's most recent channel/CC/value, or explains that knobs may use a different input than keys. Learn retains the first eligible CC without
 changing parameters, suppresses other control changes while pending, and asks
 before replacing an existing source. Closing cancels Learn. Cancel/clear/learn
 completion re-arm controls against their actual current APVTS values.
@@ -291,6 +291,19 @@ or when the physical value crosses the current value. External APVTS changes
 invalidate pending commands and crossing history immediately; successful state
 restore increments a generic processor state revision so even same-value presets
 re-arm on the message thread before any queued control is applied.
+
+In Relative mode the input callback accumulates every decoded increment into a
+normalised target at 1/127 per step, clamps each increment to [0,1], and publishes
+that target as float bits in the existing epoch-tagged mailbox. Aggregation does
+not discard rotation steps, and reversing at an endpoint has no accumulated
+overshoot. Fractional positions are retained across APVTS snapping. External
+parameter/state changes invalidate pending targets and restart accumulation at
+the new value; relative encoders have no physical position to pick up. Mode
+changes detach/reconfigure and do not apply queued events under a new mode.
+XML version 1 retains `pickup` compatibility and adds `relativeTwosComplement`.
+Learn preserves the selected mode; no device-name/value-based autodetection or
+migration of existing assignments is performed. A single observed encoder
+format is supported, not a general relative-format framework.
 
 `StandaloneMidi` owns the control callback, APVTS listener, manual connection
 lifecycle, Learn and bounded XML persistence. `MidiDevices` is a small boundary

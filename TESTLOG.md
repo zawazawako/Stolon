@@ -1,5 +1,40 @@
 # VoxChord Test Log
 
+## 0.5.3 APC relative encoder interpretation fix
+
+Date: 2026-09-05
+
+Evidence and cause:
+
+- User reported that APC Key25 keys worked but turning knobs during Learn did nothing. Follow-up established that selecting `MIDIIN2(APC Key 25)` allowed learning, but rotation jumped between extreme values. Keybed reception did not establish that the knob/control port was selected.
+- Read the saved mapping and traced the actual JUCE input dispatch, control callback and panel timer. A new visible-panel regression exercised Learn's button callback and automatic timer confirmation; the original 0.5.2 code passed this test. The GUI confirmation path was therefore not demonstrated faulty. Previous tests had called `acceptLearn()` directly and did not cover that UI path.
+- With user cooperation, a temporary, device-only JUCE monitor opened the APC MIDIIN2 port, without audio acquisition. It recorded CC48 values: 1/2/3 on one direction and 127/126/125/124 on the other. Example at second 51: 1 x39, 2 x7; at second 52: 125 x1, 126 x5, 127 x40 alongside positive values. Raw evidence remains in ignored `build/apc-cc-monitor.log`. The temporary monitor branch was removed from the test source after capture.
+- Root cause of extreme values: 0.5.2 supported only absolute CC, so relative +1 was interpreted as 1/127 of the range and relative -1 (127) as full scale. The actual encoder requires signed increment/decrement interpretation. Manufacturer corroboration: the [APC Key25 mk2 protocol, final page](https://cdn.inmusicbrands.com/akai/attachments/APC%20Key%2025%20mk2%20-%20Communication%20Protocol%20-%20v1.1.pdf) lists the keybed on port 0 and relative CC48-55 knobs on port 1. Runtime capture, rather than an assumption about the user's hardware revision/name, determined this fix.
+
+Implementation status:
+
+- Added an explicit per-binding `Relative (1/127)` mode alongside existing `Absolute / Pickup`. User's current request supersedes the earlier beta exclusion only for this observed relative encoding; other formats, MIDI output/LED and generic routing remain excluded.
+- Decode 1-63 as positive steps and 65-127 as negative steps; 0/64 are neutral. Each step is 1/127 of the existing normalised parameter range. Relative mode starts from the current APVTS value without Pickup and retains fractional motion across normal parameter snapping.
+- Accumulate every relative event in the callback's fixed per-target state and publish the resulting bounded target in the existing epoch-tagged mailbox. Merely keeping the latest relative CC would discard rotation steps, so coalescing happens after accumulation. Clamp on every step to avoid overshoot debt and allow immediate reverse motion at an endpoint.
+- Mouse/preset changes invalidate pending commands and reset the relative starting value. Mode changes detach/reconfigure before accepting further input. Learn's capture event still leaves tone unchanged and preserves the chosen mode when registering a binding.
+- Persist the mode as `relativeTwosComplement`, accepting old `pickup` entries without changing parameter IDs, target scope or preset state. Existing assignments default to their saved mode; no guessing or migration based on device names or CC endpoint values. Already learned rows only need their mode changed, not re-learning.
+- Added a bounded atomic Last CC snapshot, displayed at the existing 10Hz GUI refresh, to distinguish a selected port with no knob CC from a working control port. No callback logging, heap allocation, additional lock, audio buffer or DSP path was introduced. The generic MIDI receiver still uses only the selected input; it does not acquire another port automatically.
+- Changed files: `Source/MidiMapping.h`, `StandaloneMidi.h/.cpp`, `MidiMappingPanel.h`, `StandaloneApp.cpp` (dialog height only), `tests/MidiMappingTests.cpp`, `CMakeLists.txt`, `README.md`, `SPEC.md`, `TESTLOG.md`. No new production classes; one Mode enum added. Version 0.5.3; DSP, performance Note/reset handling, VST3 mapping policy and reported latency remain unchanged.
+
+Build and verification status (agent):
+
+- Debug/Release EXE, VST3, processor regression and MIDI mapping tests built successfully in the existing VS18 2026 x64 tree. Both EXE PE versions verified as 0.5.3. Existing JUCE/Harfbuzz code-page C4819 warnings remain; no new mapping-source compiler errors/warnings.
+- Final CTest: Debug 2/2 suites, 122 checks passed (25 processor + 97 mapping); Release 2/2, 120 checks (24 + 96). Zero failures. Tests cover recorded relative directions/acceleration, all five real APVTS ranges, no movement on Learn, accumulated fast rotation, endpoint clamp/reversal, neutral input, external edit invalidation, fractional accumulation, mode persistence, Last CC and existing absolute Pickup/failure/lifecycle cases.
+- Real visible-panel test chooses Relative through the ComboBox, invokes Learn's button callback, delivers CC48, allows the actual UI timer to register it, then feeds 1/127. Changes remain within 0.02 normalised units of the starting value instead of jumping to endpoints. A first test assertion incorrectly assumed its starting value was 1 despite the preceding Debug allocation stress test; corrected the fixture to compare with the actual pre-GUI value, with no production change.
+- Debug CRT hooks retained zero heap operations in the control callback and existing audio callback coverage. Release control timer test: 100 updates, receive-to-APVTS median 5.465ms, p95 6.590ms, max 7.799ms (no audio/device latency included). Core benchmark: 14.058ms/million absolute events; this is not a whole-application CPU measurement.
+- Final Steinberg validator: Debug 47 passed / 0 failed; Release extensive 537 passed / 0 failed.
+- Device-free Debug preview captured and visually checked: mode dropdowns, state text and Last CC fit the five-row window. `build/relative-ui.png`; only the application window was captured, and the owned preview was terminated. Logs: `build/relative-{debug,release}-{build,tests,details}.log`, `build/relative-gui-{debug,release}-build.log`, `build/relative-{debug,release}-validator.log`.
+
+User verification pending:
+
+- Run `build/VoxChord_artefacts/Release/Standalone/VoxChord.exe` (0.5.3). In Options -> MIDI Mapping choose `MIDIIN2(APC Key 25)` and set each APC knob's row to `Relative (1/127)`. Existing learned rows do not need Learn again. Keep the separate keybed input enabled in Audio/MIDI Settings.
+- Turn right/left slowly, then faster: verify incremental movement and immediate reversal without min/max jumps; Last CC should show the control input's values. Repeat after mouse changes, state load and restart. For positional controllers continue using Absolute / Pickup.
+- Actual raw APC reception was observed in this iteration; post-fix live-audio operation, subjective sensitivity, USB hotplug and Spora/DAW coexistence are not established by the automated tests. A request for the user's 0.5.3 knob verification was sent after checking the generated EXE version.
 ## 0.5.2 Standalone MIDI CC Mapping with Pickup
 
 Date: 2026-09-05

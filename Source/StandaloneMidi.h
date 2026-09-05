@@ -47,6 +47,8 @@ public:
     int conflict() const;
     bool acceptLearn (bool replace);
     void clear (int target);
+    void setMode (int target, mapping::Mode);
+    juce::String inputStatus() const;
     mapping::Binding binding (int target) const;
     bool acquired (int target) const { return core.acquired (target); }
     bool isConnected() const { return connected; }
@@ -72,6 +74,7 @@ private:
     MidiDevices& deviceAccess;
     juce::File file;
     mapping::Core core;
+    std::atomic<uint32_t> lastCC { 0 };
     std::array<juce::RangedAudioParameter*, mapping::targetCount> parameters {};
     std::vector<Profile> profiles;
     juce::String selected, connectionStatus { "No mapping device selected" }, saveError;

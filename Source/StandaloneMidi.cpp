@@ -54,6 +54,7 @@ void StandaloneMidi::disconnect (bool releaseOwned)
 {
     detach();
     connected = false;
+    lastCC.store (0);
     configure(); // invalidate all queued controls and Learn candidates
     if (releaseOwned && openedForMapping)
     {
@@ -150,7 +151,8 @@ bool StandaloneMidi::acceptLearn (bool replace)
     const mapping::Binding source { candidate() >> 8, (candidate() & 255) - 1 };
     detach();
     if (other >= 0) profile()->bindings[other] = {};
-    profile()->bindings[learnTarget] = source;
+    const auto mode = profile()->bindings[learnTarget].mode;
+    profile()->bindings[learnTarget] = { source.channel, source.cc, mode };
     configure(); attach(); save();
     return true;
 }
@@ -158,6 +160,19 @@ void StandaloneMidi::clear (int target)
 {
     if (profile() == nullptr || target < 0 || target >= mapping::targetCount) return;
     detach(); profile()->bindings[target] = {}; configure(); attach(); save();
+}
+void StandaloneMidi::setMode (int target, mapping::Mode mode)
+{
+    if (profile() == nullptr || target < 0 || target >= mapping::targetCount) return;
+    if (mode == profile()->bindings[target].mode) return;
+    detach(); profile()->bindings[target].mode = mode; configure(); attach(); save();
+}
+juce::String StandaloneMidi::inputStatus() const
+{
+    const auto value = lastCC.load();
+    if (value == 0) return "No CC received. Knobs may use a different MIDI input from keys.";
+    return "Last CC: channel " + juce::String ((value >> 16) & 255)
+        + " / CC " + juce::String ((value >> 8) & 255) + " / value " + juce::String (value & 255);
 }
 mapping::Binding StandaloneMidi::binding (int target) const
 {
@@ -173,7 +188,11 @@ void StandaloneMidi::handleIncomingMidiMessage (juce::MidiInput*, const juce::Mi
 {
     if (message.getRawDataSize() != 3) return;
     const auto* data = message.getRawData();
-    if ((data[0] & 0xf0) == 0xb0) core.receive ((data[0] & 15) + 1, data[1], data[2]);
+    if ((data[0] & 0xf0) == 0xb0)
+    {
+        lastCC.store (uint32_t ((data[0] & 15) + 1) << 16 | uint32_t (data[1]) << 8 | data[2]);
+        core.receive ((data[0] & 15) + 1, data[1], data[2]);
+    }
 }
 void StandaloneMidi::pump()
 {
@@ -223,12 +242,13 @@ void StandaloneMidi::load()
         Profile p { id, {} };
         for (auto* entry : item->getChildIterator())
         {
-            if (! entry->hasTagName ("Binding") || entry->getStringAttribute ("mode") != "pickup") continue;
+            const auto mode = entry->getStringAttribute ("mode");
+            if (! entry->hasTagName ("Binding") || (mode != "pickup" && mode != "relativeTwosComplement")) continue;
             // Strict integer parsing: malformed text must not silently become CC0.
             const auto ch = entry->getStringAttribute ("channel"), cc = entry->getStringAttribute ("cc");
             if (ch.isEmpty() || cc.isEmpty() || ! ch.containsOnly ("0123456789") || ! cc.containsOnly ("0123456789")
                 || ch.length() > 2 || cc.length() > 3) continue;
-            mapping::Binding b { ch.getIntValue(), cc.getIntValue() };
+            mapping::Binding b { ch.getIntValue(), cc.getIntValue(), mode == "pickup" ? mapping::Mode::pickup : mapping::Mode::relative };
             if (! mapping::valid (b)) continue;
             bool occupied = false;
             for (const auto& old : p.bindings) if (old.channel == b.channel && old.cc == b.cc) occupied = true;
@@ -252,7 +272,7 @@ bool StandaloneMidi::save()
             const auto b = p.bindings[i]; if (! mapping::valid (b)) continue;
             auto* entry = item->createNewChildElement ("Binding");
             entry->setAttribute ("parameter", mapping::ids[i]); entry->setAttribute ("channel", b.channel);
-            entry->setAttribute ("cc", b.cc); entry->setAttribute ("mode", "pickup");
+            entry->setAttribute ("cc", b.cc); entry->setAttribute ("mode", b.mode == mapping::Mode::pickup ? "pickup" : "relativeTwosComplement");
         }
     }
     if (xml.toString().getNumBytesAsUTF8() > 65536)

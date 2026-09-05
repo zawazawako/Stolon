@@ -4,7 +4,7 @@ VoxChord is a Windows VST3 / Standalone digital choir plugin for live vocal perf
 
 It takes a monophonic vocal input, listens to incoming MIDI notes, and generates playable harmony voices in real time. The goal is not to be a full vocal production suite, but a lightweight instrument-like effect that can be performed from a MIDI keyboard.
 
-Current version: `0.5.2` beta.
+Current version: `0.5.3` beta.
 
 ## What It Does
 
@@ -19,7 +19,7 @@ Current version: `0.5.2` beta.
 
 ## Current Status
 
-`0.5.2` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
+`0.5.3` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
 
 Known practical notes:
 
@@ -58,13 +58,21 @@ Knobs and the header sliders return to their default on double-click. Clicking a
 ## Standalone MIDI Mapping
 
 1. Open **Options -> MIDI Mapping** and select your controller input.
-2. Press **Learn** beside Input Gain, Output, Character Amount, Spread, or Dry/Wet.
+2. Choose **Absolute / Pickup** for a positional knob or **Relative (1/127)** for an incremental encoder, then press **Learn** beside the target.
 3. Turn the controller knob. If the same channel/CC is already assigned, confirm replacement.
-4. Move the knob through the parameter's current value to pick it up. **Clear** removes an assignment.
+4. Absolute knobs must cross the current value to pick it up. Relative encoders change the current value immediately. **Clear** removes an assignment.
 
-Only these five controls support mapping. They use absolute 7-bit CC and Pickup;
+Only Input Gain, Output, Character Amount, Spread and Dry/Wet support mapping. Both modes use 7-bit CC;
 Glide, switches, choices and Panic have no custom assignment. Learning a CC does
-not change the sound. Mouse edits and preset loads re-arm Pickup.
+not change the sound. Mouse edits and preset loads re-arm absolute Pickup and reset the relative starting value.
+
+For the tested APC, select **MIDIIN2(APC Key 25)** for knobs and **Relative
+(1/127)** on each mapped row. The keybed uses a separate input; retain its
+selection in Audio/MIDI Settings. Existing assignments can change mode without
+re-learning. **Last CC** shows whether the selected input is delivering knob
+messages. Relative mode interprets 1/2/3 as +1/+2/+3 and 127/126/125 as -1/-2/-3,
+at 1/127 of the parameter range per step. Mode is explicit, not guessed from
+extreme CC values or a device name. Other relative formats are unsupported.
 
 Notes from enabled MIDI keyboards still play harmony voices, including notes
 from the mapping controller. Existing Audio/MIDI Settings remain available.
@@ -75,6 +83,7 @@ Assignments are saved per controller in `%APPDATA%\VoxChord\midi-mapping.xml`,
 separately from sound presets. A missing/busy device leaves audio running and
 retains assignments. Reconnect it, then press **Retry**. Saving errors appear in
 the mapping window; current-session controls remain usable.
+
 ## Meters And MIDI Display
 
 - The Level area shows input and stereo output meters, with peak-hold markers and latching clip indicators.
