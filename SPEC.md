@@ -507,13 +507,13 @@ Spread:
 Window:
 
 - Size: `860 x 540`.
-- Single-screen, light-neutral, live-oriented layout.
+- Single-screen, mid-grey, live-oriented layout.
 - Timer refresh rate: `30 Hz`.
 - All control drawing is centralised in `Source/VoxChordLookAndFeel.h/.cpp`. The palette and the two corner radii (`cardCornerRadius` 3, `controlCornerRadius` 3) live in `voxchord::ui` and are the single source of truth.
 
 Visual system (0.6.0):
 
-- Reference: the local distribution site. Page #F4F6F7, white panels/dials, ink #19232B, muted text #52616B and neutral #CDD5DA rules. Sky blue #53AED3 is reserved for values, active states, held notes and small section marks; backgrounds stay neutral.
+- Reference: the local distribution site. Mid-grey page #8F9AA4, panels #B5BEC6, dial faces #CED7DD, ink #19232B, muted text #222F39 and neutral #738491 rules. Sky blue #3A98C3 is reserved for values, active states, held notes and small section marks; backgrounds stay neutral.
 - Existing control positions, sizes, fonts, layout calculations and parameter interaction are retained. Panels use fine outlines instead of soft drop/inner shadows. Mapping and Standalone window controls share the light LookAndFeel.
 - Dropdown fields keep stronger outlines than static panels. Buttons tint subtly on hover/press; PANIC keeps red text on a pale red field. Disabled controls retain disabled text treatment.
 - Level fills use blue with fixed amber/red upper bands; peak hold and clipping indication are retained. No paint-time gradient construction or shadow rendering is used for meters.

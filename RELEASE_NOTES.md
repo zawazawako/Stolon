@@ -6,7 +6,7 @@ Windows x64 VST3 and Standalone. Public name changed from VoxChord to Stolon.
 - An observed input loss requests global Panic at the existing one-second device poll. Other inputs remain enabled; play held notes again after recovery.
 - Includes Standalone MIDI Mapping: five continuous controls, Absolute Pickup and relative two's-complement CC, multiple active controllers and separate user settings.
 - Existing plugin and parameter IDs, preset state and internal VoxChord settings location remain compatible. Replace the old VST3 installation rather than installing both names together.
-- Light neutral UI aligned with the distribution site, sky-blue value accents and clear outlines. Control positions and sizes are unchanged; MIDI Mapping shares the same palette.
+- Mid-grey UI with reduced brightness, based on the distribution site, sky-blue value accents and clear outlines. Control positions and sizes are unchanged; MIDI Mapping shares the same palette.
 - No DSP or audio-latency changes in this release.
 
 ## Installation

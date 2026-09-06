@@ -649,8 +649,8 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
     setDoubleClickReset (inputGainSlider, voxchord::ParameterIDs::inputGainDb);
     setDoubleClickReset (outputSlider, voxchord::ParameterIDs::outputLevel);
 
-    panicButton.setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (250, 235, 235));
-    panicButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour::fromRGB (241, 210, 210));
+    panicButton.setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (205, 180, 183));
+    panicButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour::fromRGB (195, 161, 166));
     panicButton.setColour (juce::TextButton::textColourOffId, voxchord::ui::danger());
     panicButton.onClick = [this]
     {

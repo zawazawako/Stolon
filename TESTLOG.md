@@ -1,5 +1,24 @@
 # VoxChord Test Log
 
+## 0.6.0 Reduce UI brightness to mid-grey (pre-publication)
+
+Date: 2026-09-06
+
+Implementation status:
+
+- User found the white UI too bright and requested a midpoint between it and the original dark UI. Changed only palette RGB values and PANIC field colours: mid-grey background/panels, pale-grey dial/value faces, darker readable text and retained sky-blue accents. Main and Mapping layouts, drawing paths, interaction, DSP and parameter IDs are unchanged. No new class or dependency.
+- Updated SPEC and release notes. Public beta version remains 0.6.0 as requested. The white UI is retained in commit ce1097b and release/v0.6.0-white-ui; the original dark baseline remains tagged stolon-0.6.0-before-ui.
+
+Build and verification status (agent):
+
+- Debug/Release Standalone and VST3 builds succeeded. Existing C4819 encoding warnings remain. Logs: build/stolon-mid-{Debug,Release}-final.log.
+- Final hardware-free Debug screenshots checked: build/stolon-mid-final-ui.png and build/stolon-mid-final-midi-mapping.png. No new clipping, overlap or control-position changes; the pre-existing Debug diagnostic ellipsis remains. Owned previews terminated.
+- Rebuilt release/v0.6.0 ZIPs and SHA256SUMS.txt. This is a colour-only change: no new tests or repeated DSP/validator runs; the previous functional regression results remain recorded in the preceding entry.
+
+User verification pending:
+
+- Check perceived brightness on the user's display and in the DAW. This is a visual adjustment, not a claim about eye health. Spora unchanged; no website upload.
+
 ## 0.6.0 Distribution-site UI refresh (pre-publication)
 
 Date: 2026-09-06
