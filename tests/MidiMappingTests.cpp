@@ -227,6 +227,33 @@ void integrationTests (const juce::File& dir)
         && ! voxchord::isPerformanceMidi (juce::MidiMessage::controllerEvent (1, 25, 0)), "performance notes/reset CC retained and control CC excluded from collector");
 }
 
+void performanceOnlyDisconnectTests (const juce::File& dir)
+{
+    auto processor = std::make_unique<VoxChordAudioProcessor>();
+    FakeDevices devices;
+    voxchord::StandaloneMidi midi (*processor, devices, dir.getChildFile ("performance-only.xml"), false);
+    processor->prepareToPlay (48000, 64);
+    juce::AudioBuffer<float> audio (2, 64); audio.clear();
+    juce::MidiBuffer notes;
+    const auto held = [&] { return processor->getActiveMidiNotes()[0] == 60; };
+    const auto press = [&]
+    {
+        notes.addEvent (juce::MidiMessage::noteOn (1, 60, juce::uint8 (100)), 0);
+        processor->processBlock (audio, notes); notes.clear();
+    };
+    press(); midi.pollDevices(); processor->processBlock (audio, notes);
+    check (held(), "unchanged performance-only inputs preserve held notes");
+    devices.enable ("A", false); midi.pollDevices(); processor->processBlock (audio, notes);
+    check (! held() && devices.enabled ("B"), "unprofiled input disable clears notes without disabling other input");
+    devices.enable ("A", true); midi.pollDevices();
+    press(); devices.available.remove (0); midi.pollDevices(); processor->processBlock (audio, notes);
+    check (! held(), "unprofiled USB disappearance clears notes even if driver still reports enabled");
+    devices.available.insert (0, juce::MidiDeviceInfo { "Keyboard", "A" });
+    press(); midi.pollDevices(); processor->processBlock (audio, notes);
+    check (held(), "reconnection alone does not clear notes on remaining input");
+    midi.pollDevices(); processor->processBlock (audio, notes);
+    check (held() && midi.selectedDevice().isEmpty(), "no repeated Panic or automatic mapping selection after reconnection");
+}
 void multipleInputTests (const juce::File& dir)
 {
     using namespace voxchord::mapping;
@@ -383,7 +410,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI juce;
     const auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("VoxChord-midi-tests", "");
     dir.createDirectory();
-    coreTests(); relativeTests(); integrationTests (dir); multipleInputTests (dir); timingTest (dir);
+    coreTests(); relativeTests(); integrationTests (dir); multipleInputTests (dir); performanceOnlyDisconnectTests (dir); timingTest (dir);
     dir.deleteRecursively();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;

@@ -104,6 +104,13 @@ juce::Array<juce::MidiDeviceInfo> StandaloneMidi::devices()
 void StandaloneMidi::pollDevices()
 {
     const auto available = deviceAccess.list();
+    juce::StringArray currentInputs;
+    for (const auto& d : available)
+        if (deviceAccess.enabled (d.identifier)) currentInputs.add (d.identifier);
+    // Keyboards need not have mapping profiles. Observe every active input.
+    for (const auto& id : activeInputs)
+        if (! currentInputs.contains (id)) { processor.panic(); break; }
+    activeInputs = std::move (currentInputs);
     std::array<bool, mapping::deviceCount> enabled {};
     bool changed = false;
     for (int i = 0; i < int (profiles.size()); ++i)
@@ -118,7 +125,7 @@ void StandaloneMidi::pollDevices()
         configure (true); // discard controls from the previous device set, never reopen a port
         for (int i = 0; i < int (profiles.size()); ++i)
         {
-            if (receivers[i].attached && ! enabled[i]) processor.panic(); // retain stuck-note recovery on actual input loss
+
             receivers[i].attached = enabled[i];
             if (! enabled[i]) receivers[i].lastCC.store (0);
         }

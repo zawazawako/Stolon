@@ -84,6 +84,7 @@ private:
     std::array<Receiver, mapping::deviceCount> receivers;
     std::array<juce::RangedAudioParameter*, mapping::targetCount> parameters {};
     std::vector<Profile> profiles;
+    juce::StringArray activeInputs; // Message-thread snapshot, includes performance-only ports.
     juce::String selected, connectionStatus { "No mapping device selected" }, saveError;
     bool connected = false;
     int selectedIndex = -1;

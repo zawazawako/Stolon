@@ -1,10 +1,10 @@
-# VoxChord
+# Stolon
 
-VoxChord is a Windows VST3 / Standalone digital choir plugin for live vocal performance.
+Stolon is a Windows VST3 / Standalone digital choir plugin for live vocal performance.
 
 It takes a monophonic vocal input, listens to incoming MIDI notes, and generates playable harmony voices in real time. The goal is not to be a full vocal production suite, but a lightweight instrument-like effect that can be performed from a MIDI keyboard.
 
-Current version: `0.5.3` beta.
+Current version: `0.6.0` beta.
 
 ## What It Does
 
@@ -19,7 +19,7 @@ Current version: `0.5.3` beta.
 
 ## Current Status
 
-`0.5.3` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
+`0.6.0` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
 
 Known practical notes:
 
@@ -31,9 +31,9 @@ Known practical notes:
 
 ## Basic Use
 
-1. Insert VoxChord as an audio effect on a vocal track, or launch the Standalone app.
+1. Insert Stolon as an audio effect on a vocal track, or launch the Standalone app.
 2. Route a monophonic vocal signal into the plugin.
-3. Send MIDI notes to VoxChord from a MIDI keyboard or MIDI track.
+3. Send MIDI notes to Stolon from a MIDI keyboard or MIDI track.
 4. Raise `Dry/Wet` to hear the generated choir voices.
 5. Adjust `Voices`, `Glide`, `Character`, `Spread`, `Input Gain`, and `Output` for the performance.
 6. Use `PANIC` if MIDI notes become stuck or the harmony state needs to be reset.
@@ -86,7 +86,7 @@ CC120/121/123 retain their performance reset behaviour; mapping uses CC0-119.
 VST3 uses the DAW's MIDI mapping and has no custom mapping screen.
 
 Assignments are saved per controller in `%APPDATA%\VoxChord\midi-mapping.xml`,
-separately from sound presets. A missing/busy device leaves audio running and
+separately from sound presets. The internal VoxChord settings directory is retained for compatibility. A missing/busy device leaves audio running and
 retains assignments. Reconnect and re-enable it in **Audio/MIDI Settings**; Mapping
 Refresh only updates the displayed availability and never opens a device. Saving errors appear in
 the mapping window; current-session controls remain usable.
@@ -106,7 +106,7 @@ the mapping window; current-session controls remain usable.
 
 ## Dependencies
 
-VoxChord expects these repositories as siblings of the project folder:
+Stolon expects these repositories as siblings of the project folder:
 
 ```text
 C:\dev\VST_Dev\VoxChord
@@ -119,7 +119,7 @@ Clone them into the parent directory before building. See [THIRD_PARTY_NOTICES.m
 
 ## Build Notes
 
-VoxChord uses JUCE and CMake. Configure and build with Visual Studio on Windows:
+Stolon uses JUCE and CMake. Configure and build with Visual Studio on Windows:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64
@@ -129,7 +129,7 @@ cmake --build build --config Release
 
 The CMake project builds both VST3 and Standalone targets.
 
-Debug VST3 builds identify as `VoxChord_dbg`, while Release builds identify as `VoxChord`. `melatonin_inspector` is linked into Debug builds only and is toggled with `F12`.
+Debug VST3 builds identify as `Stolon_dbg`, while Release builds identify as `Stolon`. `melatonin_inspector` is linked into Debug builds only and is toggled with `F12`.
 
 ## Documentation Split
 
@@ -147,8 +147,14 @@ Debug VST3 builds identify as `VoxChord_dbg`, while Release builds identify as `
 
 ## Licence
 
-VoxChord is released under the GNU Affero General Public License v3.0. See [LICENSE](LICENSE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party components.
+Stolon is released under the GNU Affero General Public License v3.0. See [LICENSE](LICENSE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party components.
 
 ## Demo
 
 Preview demo video: https://youtu.be/ppXFUsPrM2E
+
+## Updating from VoxChord
+
+Stolon retains the existing plugin IDs, parameter IDs and internal settings directory. Replace the previous VoxChord VST3 installation instead of installing both versions together; hosts may treat them as the same plugin. Back up existing projects before replacing a beta build.
+
+Standalone checks all active MIDI inputs once per second. An observed disconnect or disabled input clears all held notes, including notes from other keyboards; their inputs remain enabled. Reconnect/re-enable the input and play the notes again. The PANIC button remains available immediately.

@@ -7,7 +7,7 @@ namespace voxchord
 struct MappingWindow final : juce::DocumentWindow
 {
     explicit MappingWindow (StandaloneMidi& m)
-        : DocumentWindow ("VoxChord MIDI Mapping", juce::Colour (0xff202b25), closeButton), midi (m)
+        : DocumentWindow ("Stolon MIDI Mapping", juce::Colour (0xff202b25), closeButton), midi (m)
     { setUsingNativeTitleBar (true); setContentOwned (new MidiMappingPanel (m), true); centreWithSize (780, 410); }
     void closeButtonPressed() override { midi.cancelLearn(); setVisible (false); }
     StandaloneMidi& midi;
@@ -16,7 +16,7 @@ class StandaloneWindow final : public juce::StandaloneFilterWindow, private juce
 {
 public:
     explicit StandaloneWindow (juce::PropertiesFile& settings)
-        : StandaloneFilterWindow ("VoxChord", juce::Colour (0xff202b25),
+        : StandaloneFilterWindow ("Stolon", juce::Colour (0xff202b25),
                                   std::make_unique<juce::StandalonePluginHolder> (&settings, false)),
           deviceAccess (getDeviceManager())
     {
@@ -92,7 +92,7 @@ public:
     void initialise (const juce::String& commandLine) override
     {
        #if JUCE_DEBUG
-        if (commandLine.contains ("--midi-mapping-preview"))
+        if (commandLine.contains ("--midi-mapping-preview") || commandLine.contains ("--ui-preview"))
         {
             // No audio initialisation or physical MIDI input in UI verification.
             previewProcessor = std::make_unique<VoxChordAudioProcessor>();
@@ -100,6 +100,11 @@ public:
             previewMidi = std::make_unique<StandaloneMidi> (*previewProcessor, *previewDevices,
                 juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("VoxChord-mapping-preview", ".xml"));
             previewWindow = std::make_unique<MappingWindow> (*previewMidi);
+            if (commandLine.contains ("--ui-preview"))
+            {
+                previewWindow->setName ("Stolon Preview");
+                previewWindow->setContentOwned (previewProcessor->createEditor(), true);
+            }
             previewWindow->setVisible (true); return;
         }
        #endif

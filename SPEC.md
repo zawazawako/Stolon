@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
-Last updated: 2026-09-05
-Project version: 0.5.7
-Status: 0.5.7 beta, Standalone MIDI Mapping
+Last updated: 2026-09-06
+Project version: 0.6.0
+Status: 0.6.0 beta, Standalone MIDI Mapping
 
-This document describes the current VoxChord 0.5.7 implementation on `main`. Public branding remains VoxChord until the separate Stolon rename.
+This document describes the current VoxChord 0.6.0 implementation on `main`. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -18,12 +18,12 @@ Documentation split:
 - Target formats are VST3 and Standalone on Windows 11 via JUCE and CMake.
 - The plugin is a low-latency, MIDI-controlled digital choir effect for monophonic vocal input.
 - VST3 and Standalone share the same `AudioProcessor` implementation.
-- Release builds identify as `VoxChord`; Debug VST3 metadata identifies as `VoxChord_dbg` to distinguish host scans.
+- Release builds identify as `Stolon`; Debug VST3 metadata identifies as `Stolon_dbg` to distinguish host scans.
 - Plugin IDs, manufacturer IDs, APVTS parameter IDs, and current DSP behavior are treated as stable for this beta baseline.
 
 ## Build Configuration
 
-- CMake project version: `0.5.7`
+- CMake project version: `0.6.0`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -96,8 +96,8 @@ Documentation split:
 `Source/VoxChordDebugPluginName.h`
 
 - Debug-only helper for VST3 wrapper and manifest-helper compilation.
-- Undefines JUCE's default `JucePlugin_Name` and `JucePlugin_Desc` macros and redefines them as `VoxChord_dbg`.
-- Keeps Release metadata as `VoxChord` while allowing Debug VST3 builds to appear separately in hosts.
+- Undefines JUCE's default `JucePlugin_Name` and `JucePlugin_Desc` macros and redefines them as `Stolon_dbg`.
+- Keeps Release metadata as `Stolon` while allowing Debug VST3 builds to appear separately in hosts.
 
 ## Audio Processor Flow
 
@@ -368,7 +368,7 @@ instances do not merge mapping file edits; the last successful save wins.
 playback while resetting the existing processor instead of replacing its
 identity, keeping mapping/dialog references valid. The mapping dialog and
 callbacks are destroyed before the processor/device manager. Debug-only
-`--midi-mapping-preview` displays the panel without acquiring audio/MIDI hardware.
+`--midi-mapping-preview` displays the panel, and `--ui-preview` displays the main editor, without acquiring audio/MIDI hardware.
 `VoxChordMidiMappingTests` covers conversion, Pickup/Learn, bounded flood,
 external changes, file persistence, fake failure/hotplug and teardown; existing
 processor regression covers DSP, performance MIDI and state compatibility.
@@ -561,8 +561,8 @@ Level:
 
 Debug display:
 
-- Debug subtitle uses `VoxChord v<version> | Build: <diagnostic-build-id>` when a diagnostic build identifier is set (currently `lead-retune-001`).
-- Release subtitle uses `VoxChord v<version>`.
+- Debug subtitle uses `Stolon v<version> | Build: <diagnostic-build-id>` when a diagnostic build identifier is set (currently `lead-retune-001`).
+- Release subtitle uses `Stolon v<version>`.
 - Pitch self-test summary and detailed pitch runtime fields are hidden by default.
 - Character and pitch diagnostic code remains available for future debugging.
 - D1 low-pitch diagnostics (`pitchDebugLabel`, Debug-only) are shown in the band above the mini keyboard in the MIDI area, at a legible font. The readout front-loads the key shifter indicators — pitch ratio raw/clamped, output-period-to-window ratio (Per/Win), and wet zero-crossing frequency/cents deviation — followed by representative voice note, grain window length, and ratio clamp hit count. In Release builds this band is empty (the readout is not shown and takes no MIDI counters space).
@@ -600,3 +600,6 @@ When editing source code:
 `VoxChordProcessorTests` links the actual shared plugin processor. Run through CTest (`ctest --test-dir build -C Debug --output-on-failure`, and likewise Release).
 
 Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. These checks do not replace DAW integration tests or listening with a real microphone.
+## 0.6.0 input-loss recovery
+
+The message-thread device poll tracks every enabled, available MIDI input, including keyboards without mapping profiles. A lost or disabled input requests the existing atomic global Panic once on the observed transition (up to the existing one-second poll interval). Other inputs stay enabled. Adding/reconnecting an input, editing selection and unchanged polls do not request Panic. Global Panic releases all held voices; per-device voice ownership is not introduced. DSP, parameter IDs and reported latency are unchanged.

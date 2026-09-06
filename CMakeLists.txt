@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.5.7)
+project(VoxChord VERSION 0.6.0)
 
 add_subdirectory(../JUCE JUCE)
 
@@ -12,7 +12,7 @@ add_subdirectory(../melatonin_blur melatonin_blur)
 add_subdirectory(../melatonin_inspector melatonin_inspector)
 
 juce_add_plugin(VoxChord
-    COMPANY_NAME "VoxChord"
+    COMPANY_NAME "Stolon"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
@@ -22,7 +22,7 @@ juce_add_plugin(VoxChord
     PLUGIN_MANUFACTURER_CODE Vxcd
     PLUGIN_CODE VxC1
     FORMATS VST3 Standalone
-    PRODUCT_NAME "VoxChord")
+    PRODUCT_NAME "Stolon")
 
 # This JUCE revision omits Info.txt from the Windows resource dependencies.
 # Regenerate version/name resources when CMake updates the plugin metadata.

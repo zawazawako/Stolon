@@ -187,10 +187,10 @@ namespace
                             state.characterDeltaPeak,
                             state.characterDeltaRatioDb);
 
-        return text.isNotEmpty() ? text : juce::String ("VoxChord v") + JucePlugin_VersionString;
+        return text.isNotEmpty() ? text : juce::String ("Stolon v") + JucePlugin_VersionString;
 #else
         juce::ignoreUnused (state, selfTestSummary);
-        return juce::String ("VoxChord v") + JucePlugin_VersionString;
+        return juce::String ("Stolon v") + JucePlugin_VersionString;
 #endif
     }
 
@@ -441,13 +441,13 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
 
     auto& state = processorRef.getValueTreeState();
 
-    titleLabel.setText ("VoxChord", juce::dontSendNotification);
+    titleLabel.setText ("Stolon", juce::dontSendNotification);
     titleLabel.setJustificationType (juce::Justification::centredLeft);
     titleLabel.setColour (juce::Label::textColourId, juce::Colours::white);
     titleLabel.setFont (juce::FontOptions { 34.0f, juce::Font::bold });
     addAndMakeVisible (titleLabel);
 
-    subtitleLabel.setText (juce::String ("VoxChord v") + JucePlugin_VersionString, juce::dontSendNotification);
+    subtitleLabel.setText (juce::String ("Stolon v") + JucePlugin_VersionString, juce::dontSendNotification);
     subtitleLabel.setJustificationType (juce::Justification::centredLeft);
     subtitleLabel.setColour (juce::Label::textColourId, juce::Colour::fromRGB (165, 176, 181));
     subtitleLabel.setFont (juce::FontOptions { 15.0f });
@@ -1274,7 +1274,7 @@ void VoxChordAudioProcessorEditor::updateMeters()
 void VoxChordAudioProcessorEditor::updatePitchDebug()
 {
 #if JUCE_DEBUG
-    subtitleLabel.setText (juce::String ("VoxChord v") + JucePlugin_VersionString + " | Build: lead-retune-001",
+    subtitleLabel.setText (juce::String ("Stolon v") + JucePlugin_VersionString + " | Build: lead-retune-001",
                            juce::dontSendNotification);
 
     const auto pitchState = processorRef.getPitchState();
@@ -1288,7 +1288,7 @@ void VoxChordAudioProcessorEditor::updatePitchDebug()
                                  + "  ||  " + formatLeadRetuneDiagnostics (pitchState, tuneValue),
                              juce::dontSendNotification);
 #else
-    subtitleLabel.setText (juce::String ("VoxChord v") + JucePlugin_VersionString,
+    subtitleLabel.setText (juce::String ("Stolon v") + JucePlugin_VersionString,
                            juce::dontSendNotification);
 #endif
 }

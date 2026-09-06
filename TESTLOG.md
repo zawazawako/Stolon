@@ -1,5 +1,28 @@
 # VoxChord Test Log
 
+## 0.6.0 Stolon beta packaging and performance-input recovery
+
+Date: 2026-09-06
+
+Implementation status:
+
+- User approved three release-readiness fixes and explicitly selected version 0.6.0. Prior authorization for autonomous regression/build verification applies.
+- Standalone device polling now snapshots every enabled/available input, not just mapping profiles. Loss/disable requests the existing atomic global Panic on the observed transition. Remaining input activation is preserved; unchanged polls and added/reconnected inputs do not issue Panic. Existing one-second poll and message-thread ownership are retained; no new DSP path, callback allocation/lock or per-device voice abstraction.
+- Five regression checks cover unprofiled input disable, USB disappearance while still enabled, unchanged input sets, reconnection and absence of repeated Panic/automatic selection.
+- Public UI, product/vendor metadata and Release binary names are Stolon; Debug VST3 is Stolon_dbg. Internal CMake targets, manufacturer/plugin codes, APVTS IDs/state type and user-settings directory remain unchanged for compatibility. No DSP or latency changes.
+- Added hardware-free Debug main-editor preview alongside the existing Mapping preview. Added RELEASE_NOTES.md and scripts/package-beta.ps1; updated README/SPEC. Packaging checks binary product/version and creates complete VST3-bundle/Standalone ZIPs with README, notes, licenses and SHA-256 list. Existing 0.5.0 staging remains historical and is not overwritten.
+
+Build and verification status (agent):
+
+- Debug and Release EXE/VST3/processor/mapping test builds succeeded. CTest passed both suites in both configurations, including five new performance-only input-loss checks. Debug VST3 validator: 47 passed; Release extensive validator: 537 passed; zero failures. Existing C4819 source/dependency encoding warnings remain.
+- Release EXE/VST3 metadata verified as Stolon 0.6.0. Old/new VST3 class IDs match. Both release/v0.6.0 ZIPs were expanded separately and binary SHA-256 hashes match the built Release outputs; VST3 directory structure is retained. SHA256SUMS.txt accompanies the ZIPs. Logs: build/stolon-{debug,release}-{build,tests,validator}.log.
+- Final Debug Standalone refresh and before-design screenshots are recorded in build/stolon-debug-final.log and build/stolon-before-{ui,midi-mapping}.png. Hardware-free preview only; no real audio/device acceptance claimed.
+
+User verification pending:
+
+- Real keyboard held-note disable/USB unplug/reconnect (including a keybed never selected in Mapping). Observed loss clears all voices within the polling interval; replay notes on other still-enabled inputs.
+- APC/UR22C with Spora/DAW coexistence, high-DPI DAW UI, replacement of an existing VoxChord project, and long-session live/audio acceptance. No website upload performed.
+
 ## 0.5.7 Neutral mode tooltip and Spora handoff
 
 Date: 2026-09-06

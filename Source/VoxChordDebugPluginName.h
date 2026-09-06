@@ -8,5 +8,5 @@
  #undef JucePlugin_Desc
 #endif
 
-#define JucePlugin_Name "VoxChord_dbg"
-#define JucePlugin_Desc "VoxChord_dbg"
+#define JucePlugin_Name "Stolon_dbg"
+#define JucePlugin_Desc "Stolon_dbg"
