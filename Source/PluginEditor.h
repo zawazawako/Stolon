@@ -86,7 +86,6 @@ private:
         float peakHold = 0.0f;     // peak-hold marker, 0..1
         int peakHoldFrames = 0;
         bool clipped = false;
-        melatonin::InnerShadow wellShadow { juce::Colours::black.withAlpha (0.55f), 6, { 0, 2 } };
     };
 
     class MiniKeyboard final : public juce::Component
@@ -103,24 +102,16 @@ private:
         bool isActive (int midiNote) const noexcept;
 
         voxchord::MidiVoiceState::NoteSnapshot notes {};
-        melatonin::InnerShadow wellShadow { juce::Colours::black.withAlpha (0.5f), 8, { 0, 3 } };
     };
 
     VoxChordAudioProcessor& processorRef;
 
-    // LookAndFeel + cached card geometry/shadows (built once in resized(),
+    // LookAndFeel + cached card geometry (built once in resized(),
     // painted cheaply per frame — ui-quality-guide.md sections 1/2).
     voxchord::VoxChordLookAndFeel lookAndFeel;
     std::array<juce::Path, 4> cardPaths;                  // header, harmony, midi, level
     std::array<juce::Rectangle<int>, 4> cardRects;
-    std::array<melatonin::DropShadow, 4> cardShadows {
-        melatonin::DropShadow { juce::Colours::black.withAlpha (0.40f), 14, { 0, 5 } },
-        melatonin::DropShadow { juce::Colours::black.withAlpha (0.40f), 14, { 0, 5 } },
-        melatonin::DropShadow { juce::Colours::black.withAlpha (0.40f), 14, { 0, 5 } },
-        melatonin::DropShadow { juce::Colours::black.withAlpha (0.40f), 14, { 0, 5 } },
-    };
     juce::Path characterCardPath;
-    melatonin::InnerShadow characterCardShadow { juce::Colours::black.withAlpha (0.45f), 10, { 0, 3 } };
     juce::ColourGradient backgroundGradient;
 
     juce::ComboBox voiceCountBox;

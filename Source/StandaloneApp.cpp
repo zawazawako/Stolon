@@ -7,7 +7,7 @@ namespace voxchord
 struct MappingWindow final : juce::DocumentWindow
 {
     explicit MappingWindow (StandaloneMidi& m)
-        : DocumentWindow ("Stolon MIDI Mapping", juce::Colour (0xff202b25), closeButton), midi (m)
+        : DocumentWindow ("Stolon MIDI Mapping", ui::background(), closeButton), midi (m)
     { setUsingNativeTitleBar (true); setContentOwned (new MidiMappingPanel (m), true); centreWithSize (780, 410); }
     void closeButtonPressed() override { midi.cancelLearn(); setVisible (false); }
     StandaloneMidi& midi;
@@ -16,10 +16,11 @@ class StandaloneWindow final : public juce::StandaloneFilterWindow, private juce
 {
 public:
     explicit StandaloneWindow (juce::PropertiesFile& settings)
-        : StandaloneFilterWindow ("Stolon", juce::Colour (0xff202b25),
+        : StandaloneFilterWindow ("Stolon", ui::background(),
                                   std::make_unique<juce::StandalonePluginHolder> (&settings, false)),
           deviceAccess (getDeviceManager())
     {
+        setLookAndFeel (&windowLookAndFeel);
         getDeviceManager().removeMidiInputDeviceCallback ({}, &pluginHolder->player);
         getDeviceManager().addMidiInputDeviceCallback ({}, this);
         midi = std::make_unique<StandaloneMidi> (static_cast<VoxChordAudioProcessor&> (*getAudioProcessor()),
@@ -34,6 +35,7 @@ public:
     }
     ~StandaloneWindow() override
     {
+        setLookAndFeel (nullptr);
         mappingWindow.reset();
         midi.reset();
         getDeviceManager().removeMidiInputDeviceCallback ({}, this);
@@ -76,6 +78,7 @@ private:
             else safe->handleMenuResult (result);
         });
     }
+    VoxChordLookAndFeel windowLookAndFeel;
     ManagedMidiDevices deviceAccess;
     juce::TextButton options { "Options" };
     std::unique_ptr<StandaloneMidi> midi;

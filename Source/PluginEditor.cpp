@@ -198,7 +198,7 @@ namespace
     {
         label.setText (text, juce::dontSendNotification);
         label.setJustificationType (justification);
-        label.setColour (juce::Label::textColourId, juce::Colours::white);
+        label.setColour (juce::Label::textColourId, voxchord::ui::textHigh());
         label.setColour (juce::Label::backgroundColourId, panelColour());
     }
 }
@@ -258,16 +258,16 @@ void VoxChordAudioProcessorEditor::VerticalMeter::paint (juce::Graphics& g)
     const auto valueArea = bounds.removeFromBottom (18.0f);
     const auto meterArea = bounds.reduced (5.0f, 3.0f);
 
-    g.setColour (juce::Colour::fromRGB (200, 211, 214));
+    g.setColour (voxchord::ui::textMid());
     g.setFont (juce::FontOptions { 13.5f, juce::Font::bold });
     g.drawFittedText (title, labelArea.toNearestInt(), juce::Justification::centred, 1);
 
-    // Recessed meter well (inner shadow = sunken display area).
+    // Light neutral meter field.
     juce::Path wellPath;
     wellPath.addRoundedRectangle (meterArea, 5.0f);
     g.setColour (voxchord::ui::well());
     g.fillPath (wellPath);
-    wellShadow.render (g, wellPath);
+
 
     const auto yForNormalized = [&meterArea] (float value)
     {
@@ -277,40 +277,32 @@ void VoxChordAudioProcessorEditor::VerticalMeter::paint (juce::Graphics& g)
     for (auto markDb : { 0.0f, -6.0f, -12.0f, -24.0f, -48.0f })
     {
         const auto y = juce::jmap (markDb, floorDb, 0.0f, meterArea.getBottom(), meterArea.getY());
-        g.setColour (juce::Colour::fromRGB (68, 77, 82).withAlpha (markDb >= -12.0f ? 0.95f : 0.6f));
+        g.setColour (voxchord::ui::hairline().withAlpha (markDb >= -12.0f ? 0.95f : 0.6f));
         g.drawHorizontalLine (juce::roundToInt (y), meterArea.getX(), meterArea.getRight());
     }
 
-    // Level-mapped gradient (green -> amber -> red) spanning the whole meter, so
+    // Level bands (sky blue -> amber -> red) span the whole meter, so
     // a given height always has the same colour regardless of the current level.
     const auto fillHeight = meterArea.getHeight() * displayLevel;
 
     if (fillHeight > 1.0f)
     {
-        juce::ColourGradient gradient (accentColour(),
-                                       meterArea.getX(),
-                                       meterArea.getBottom(),
-                                       dangerColour(),
-                                       meterArea.getX(),
-                                       meterArea.getY(),
-                                       false);
-        // Stops chosen so the bar stays green up to about -15 dB, turns amber
-        // around -8 dB and reaches red only at 0 dB.
-        gradient.addColour (0.75, juce::Colour::fromRGB (223, 234, 150));
-        gradient.addColour (0.88, juce::Colour::fromRGB (238, 196, 96));
-
         const auto fill = meterArea.withY (meterArea.getBottom() - fillHeight).withHeight (fillHeight);
-        g.setGradientFill (gradient);
+        g.setColour (accentColour());
         g.saveState();
         g.reduceClipRegion (fill.toNearestInt());
         g.fillRoundedRectangle (meterArea, 5.0f);
+        g.setColour (juce::Colour::fromRGB (203, 143, 47));
+        g.fillRect (meterArea.withHeight (meterArea.getHeight() * 0.12f));
+        g.setColour (dangerColour());
+        g.fillRect (meterArea.withHeight (meterArea.getHeight() * 0.03f));
         g.restoreState();
     }
 
     if (peakHold > 0.001f)
     {
         const auto y = yForNormalized (peakHold);
-        g.setColour (juce::Colour::fromRGB (235, 244, 246).withAlpha (0.85f));
+        g.setColour (voxchord::ui::textHigh());
         g.fillRect (meterArea.getX() + 1.0f, y - 1.0f, meterArea.getWidth() - 2.0f, 2.0f);
     }
 
@@ -322,10 +314,10 @@ void VoxChordAudioProcessorEditor::VerticalMeter::paint (juce::Graphics& g)
 
     // Hairline frame normally; the accent/danger colour is reserved for the
     // clip state so it reads as an alarm, not decoration.
-    g.setColour (clipped ? dangerColour() : juce::Colours::white.withAlpha (0.12f));
+    g.setColour (clipped ? dangerColour() : voxchord::ui::textHigh().withAlpha (0.12f));
     g.drawRoundedRectangle (meterArea, 5.0f, 1.2f);
 
-    g.setColour (clipped ? dangerColour() : juce::Colour::fromRGB (135, 155, 158));
+    g.setColour (clipped ? dangerColour() : voxchord::ui::textLow());
     g.setFont (juce::FontOptions { 11.5f, juce::Font::bold });
     g.drawFittedText (clipped ? "CLIP" : formatPeak (peak), valueArea.toNearestInt(), juce::Justification::centred, 1);
 }
@@ -381,12 +373,12 @@ void VoxChordAudioProcessorEditor::MiniKeyboard::paint (juce::Graphics& g)
         return whiteIndex;
     };
 
-    // Recessed key bed.
+    // Light neutral key bed.
     juce::Path wellPath;
     wellPath.addRoundedRectangle (bounds.expanded (4.0f, 3.0f), 8.0f);
     g.setColour (voxchord::ui::well());
     g.fillPath (wellPath);
-    wellShadow.render (g, wellPath);
+
 
     for (auto note = firstNote; note <= lastNote; ++note)
     {
@@ -396,9 +388,9 @@ void VoxChordAudioProcessorEditor::MiniKeyboard::paint (juce::Graphics& g)
         const auto x = bounds.getX() + static_cast<float> (whiteIndexForNote (note)) * whiteKeyWidth;
         auto key = juce::Rectangle<float> { x, bounds.getY(), whiteKeyWidth - 1.0f, bounds.getHeight() };
         const auto active = isActive (note);
-        g.setColour (active ? accentColour() : juce::Colour::fromRGB (214, 222, 222));
+        g.setColour (active ? accentColour() : voxchord::ui::panel());
         g.fillRoundedRectangle (key.reduced (0.5f), 2.5f);
-        g.setColour (juce::Colour::fromRGB (38, 45, 49));
+        g.setColour (voxchord::ui::hairline());
         g.drawRoundedRectangle (key.reduced (0.5f), 2.5f, 0.8f);
     }
 
@@ -418,7 +410,7 @@ void VoxChordAudioProcessorEditor::MiniKeyboard::paint (juce::Graphics& g)
         g.drawRoundedRectangle (key, 2.5f, 0.8f);
     }
 
-    g.setColour (juce::Colour::fromRGB (165, 176, 181));
+    g.setColour (voxchord::ui::textLow());
     g.setFont (juce::FontOptions { 11.0f, juce::Font::bold });
     for (auto octaveNote : { 36, 48, 60, 72, 84 })
     {
@@ -443,13 +435,13 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
 
     titleLabel.setText ("Stolon", juce::dontSendNotification);
     titleLabel.setJustificationType (juce::Justification::centredLeft);
-    titleLabel.setColour (juce::Label::textColourId, juce::Colours::white);
+    titleLabel.setColour (juce::Label::textColourId, voxchord::ui::textHigh());
     titleLabel.setFont (juce::FontOptions { 34.0f, juce::Font::bold });
     addAndMakeVisible (titleLabel);
 
     subtitleLabel.setText (juce::String ("Stolon v") + JucePlugin_VersionString, juce::dontSendNotification);
     subtitleLabel.setJustificationType (juce::Justification::centredLeft);
-    subtitleLabel.setColour (juce::Label::textColourId, juce::Colour::fromRGB (165, 176, 181));
+    subtitleLabel.setColour (juce::Label::textColourId, voxchord::ui::textLow());
     subtitleLabel.setFont (juce::FontOptions { 15.0f });
     addAndMakeVisible (subtitleLabel);
 
@@ -486,7 +478,7 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
     // in practice, and the list makes the available settings explicit.
     voiceCountLabel.setText ("Voices", juce::dontSendNotification);
     voiceCountLabel.setJustificationType (juce::Justification::centred);
-    voiceCountLabel.setColour (juce::Label::textColourId, juce::Colour::fromRGB (210, 220, 222));
+    voiceCountLabel.setColour (juce::Label::textColourId, voxchord::ui::textMid());
     voiceCountLabel.setFont (juce::FontOptions { 15.0f, juce::Font::bold });
     addAndMakeVisible (voiceCountLabel);
 
@@ -497,7 +489,7 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
 
     glideLabel.setText ("Glide", juce::dontSendNotification);
     glideLabel.setJustificationType (juce::Justification::centred);
-    glideLabel.setColour (juce::Label::textColourId, juce::Colour::fromRGB (210, 220, 222));
+    glideLabel.setColour (juce::Label::textColourId, voxchord::ui::textMid());
     glideLabel.setFont (juce::FontOptions { 15.0f, juce::Font::bold });
     addAndMakeVisible (glideLabel);
 
@@ -542,7 +534,7 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
 
     characterTypeLabel.setText ("Type", juce::dontSendNotification);
     characterTypeLabel.setJustificationType (juce::Justification::centred);
-    characterTypeLabel.setColour (juce::Label::textColourId, juce::Colour::fromRGB (210, 220, 222));
+    characterTypeLabel.setColour (juce::Label::textColourId, voxchord::ui::textMid());
     characterTypeLabel.setFont (juce::FontOptions { 15.0f, juce::Font::bold });
     addAndMakeVisible (characterTypeLabel);
 
@@ -551,7 +543,7 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
     characterModeBox.addItem ("Vowel", 3);
     characterModeBox.addItem ("Digital", 4);
     characterModeBox.setColour (juce::ComboBox::backgroundColourId, panelColour());
-    characterModeBox.setColour (juce::ComboBox::textColourId, juce::Colours::white);
+    characterModeBox.setColour (juce::ComboBox::textColourId, voxchord::ui::textHigh());
     characterModeBox.setColour (juce::ComboBox::outlineColourId, accentColour().withAlpha (0.55f));
     addAndMakeVisible (characterModeBox);
     characterModeAttachment = std::make_unique<ComboBoxAttachment> (state,
@@ -564,7 +556,7 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
     inputSourceLabel.setJustificationType (juce::Justification::centredLeft);
     inputSourceLabel.setFont (juce::FontOptions { 14.0f });
     inputSourceLabel.setBorderSize (juce::BorderSize<int> (0));
-    inputSourceLabel.setColour (juce::Label::textColourId, juce::Colour::fromRGB (210, 220, 222));
+    inputSourceLabel.setColour (juce::Label::textColourId, voxchord::ui::textMid());
     addAndMakeVisible (inputSourceLabel);
 
     inputSourceBox.addItem ("Auto", 1);
@@ -572,21 +564,21 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
     inputSourceBox.addItem ("Input 2", 3);
     inputSourceBox.addItem ("Mix 1+2", 4);
     inputSourceBox.setColour (juce::ComboBox::backgroundColourId, panelColour());
-    inputSourceBox.setColour (juce::ComboBox::textColourId, juce::Colours::white);
+    inputSourceBox.setColour (juce::ComboBox::textColourId, voxchord::ui::textHigh());
     inputSourceBox.setColour (juce::ComboBox::outlineColourId, accentColour().withAlpha (0.55f));
     addAndMakeVisible (inputSourceBox);
     inputSourceAttachment = std::make_unique<ComboBoxAttachment> (state,
                                                                   voxchord::ParameterIDs::inputSource,
                                                                   inputSourceBox);
 
-    leadTuneButton.setColour (juce::ToggleButton::textColourId, juce::Colours::white);
+    leadTuneButton.setColour (juce::ToggleButton::textColourId, voxchord::ui::textHigh());
     leadTuneButton.setColour (juce::ToggleButton::tickColourId, accentColour());
     addAndMakeVisible (leadTuneButton);
     leadTuneAttachment = std::make_unique<ButtonAttachment> (state,
                                                              voxchord::ParameterIDs::leadTuneEnabled,
                                                              leadTuneButton);
 
-    monoOutputButton.setColour (juce::ToggleButton::textColourId, juce::Colours::white);
+    monoOutputButton.setColour (juce::ToggleButton::textColourId, voxchord::ui::textHigh());
     monoOutputButton.setColour (juce::ToggleButton::tickColourId, accentColour());
     addAndMakeVisible (monoOutputButton);
     monoOutputAttachment = std::make_unique<ButtonAttachment> (state,
@@ -594,7 +586,7 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
                                                                monoOutputButton);
 
     // Engine selector: on = High Quality (PSOLA), off = Classic window shifter.
-    psolaButton.setColour (juce::ToggleButton::textColourId, juce::Colours::white);
+    psolaButton.setColour (juce::ToggleButton::textColourId, voxchord::ui::textHigh());
     psolaButton.setColour (juce::ToggleButton::tickColourId, accentColour());
     addAndMakeVisible (psolaButton);
     psolaAttachment = std::make_unique<ButtonAttachment> (state,
@@ -657,9 +649,9 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
     setDoubleClickReset (inputGainSlider, voxchord::ParameterIDs::inputGainDb);
     setDoubleClickReset (outputSlider, voxchord::ParameterIDs::outputLevel);
 
-    panicButton.setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (126, 39, 45));
-    panicButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour::fromRGB (166, 52, 59));
-    panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    panicButton.setColour (juce::TextButton::buttonColourId, juce::Colour::fromRGB (250, 235, 235));
+    panicButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour::fromRGB (241, 210, 210));
+    panicButton.setColour (juce::TextButton::textColourOffId, voxchord::ui::danger());
     panicButton.onClick = [this]
     {
         processorRef.panic();
@@ -750,13 +742,13 @@ bool VoxChordAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 void VoxChordAudioProcessorEditor::paint (juce::Graphics& g)
 {
     // Everything here is pre-built in resized(): paint only blits cached
-    // shadows, fills prepared paths and draws text (ui-quality-guide.md).
+    // fills prepared paths and draws text (ui-quality-guide.md).
     g.setGradientFill (backgroundGradient);
     g.fillAll();
 
     for (size_t index = 0; index < cardPaths.size(); ++index)
     {
-        cardShadows[index].render (g, cardPaths[index]);
+
         g.setColour (panelColour());
         g.fillPath (cardPaths[index]);
         g.setColour (voxchord::ui::hairline());
@@ -765,11 +757,12 @@ void VoxChordAudioProcessorEditor::paint (juce::Graphics& g)
 
     if (! characterCardBounds.isEmpty())
     {
-        // Recessed inner card: the Character group sits *into* the Harmony
-        // panel (inner shadow = sunken, per the drop/inner discipline).
+        // A subtle neutral field separates the Character group from the Harmony
+        // panel without adding depth effects.
         g.setColour (voxchord::ui::panelRecessed());
         g.fillPath (characterCardPath);
-        characterCardShadow.render (g, characterCardPath);
+        g.setColour (voxchord::ui::hairline());
+        g.strokePath (characterCardPath, juce::PathStrokeType (1.0f));
 
         auto titleArea = characterCardBounds.reduced (14, 8).removeFromTop (20);
         auto titleFont = juce::Font { juce::FontOptions { 12.5f, juce::Font::bold } };
@@ -965,13 +958,13 @@ void VoxChordAudioProcessorEditor::configureSlider (juce::Slider& slider,
     slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 74, 24);
     slider.setColour (juce::Slider::rotarySliderFillColourId, accentColour());
     slider.setColour (juce::Slider::rotarySliderOutlineColourId, juce::Colour::fromRGB (70, 79, 84));
-    slider.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
+    slider.setColour (juce::Slider::textBoxTextColourId, voxchord::ui::textHigh());
     slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     addAndMakeVisible (slider);
 
     label.setText (text, juce::dontSendNotification);
     label.setJustificationType (juce::Justification::centred);
-    label.setColour (juce::Label::textColourId, juce::Colour::fromRGB (210, 220, 222));
+    label.setColour (juce::Label::textColourId, voxchord::ui::textMid());
     label.setFont (juce::FontOptions { 15.0f, juce::Font::bold });
     addAndMakeVisible (label);
 }
@@ -984,13 +977,13 @@ void VoxChordAudioProcessorEditor::configureCompactSlider (juce::Slider& slider,
     slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 72, 22);
     slider.setColour (juce::Slider::trackColourId, accentColour());
     slider.setColour (juce::Slider::backgroundColourId, juce::Colour::fromRGB (58, 66, 70));
-    slider.setColour (juce::Slider::textBoxTextColourId, juce::Colours::white);
+    slider.setColour (juce::Slider::textBoxTextColourId, voxchord::ui::textHigh());
     slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     addAndMakeVisible (slider);
 
     label.setText (text, juce::dontSendNotification);
     label.setJustificationType (juce::Justification::centredLeft);
-    label.setColour (juce::Label::textColourId, juce::Colour::fromRGB (210, 220, 222));
+    label.setColour (juce::Label::textColourId, voxchord::ui::textMid());
     label.setFont (juce::FontOptions { 13.5f, juce::Font::bold });
     addAndMakeVisible (label);
 }
@@ -1047,7 +1040,7 @@ void VoxChordAudioProcessorEditor::configureEditableValueLabel (juce::Label& lab
     label.setJustificationType (juce::Justification::centred);
     label.setColour (juce::Label::textColourId, voxchord::ui::textHigh());
     label.setColour (juce::Label::backgroundColourId, voxchord::ui::well());
-    label.setColour (juce::Label::outlineColourId, juce::Colours::white.withAlpha (0.10f));
+    label.setColour (juce::Label::outlineColourId, voxchord::ui::textHigh().withAlpha (0.10f));
     label.setColour (juce::Label::textWhenEditingColourId, voxchord::ui::textHigh());
     label.setColour (juce::Label::backgroundWhenEditingColourId, voxchord::ui::well());
     label.setFont (juce::FontOptions { 13.5f, juce::Font::bold });

@@ -1,5 +1,27 @@
 # VoxChord Test Log
 
+## 0.6.0 Distribution-site UI refresh (pre-publication)
+
+Date: 2026-09-06
+
+Implementation status:
+
+- User requested a different visual atmosphere based on http://127.0.0.1:4321/vst-distribute/, keeping every control in place and retaining sky blue as an accent. Inspected the local HTML/CSS and a headless browser screenshot (build/site-reference.png); the optional new frontend skill was unnecessary for this JUCE-only styling change.
+- Completed and committed the functional 0.6.0 baseline first: 4e5d426, tag stolon-0.6.0-before-ui. Its tested ZIPs are preserved in release/v0.6.0-before-ui. This separate UI commit can be reverted without removing MIDI recovery, renaming or packaging fixes. Version stays 0.6.0 per the user's public beta version instruction; no public release has been uploaded.
+- Replaced dark surfaces/soft shadows with light neutral panels, white dial faces, ink text and fine outlines. Sky blue marks control values/active states. PANIC keeps red emphasis; meter upper bands retain amber/red. Mapping and Standalone chrome share the palette. No control bounds, fonts, layout calculations, parameter IDs, mapping behavior, DSP or audio latency changes.
+- Removed unused shadow members and their public header dependency. The first Mapping-test compile found that obsolete blur include; removed it rather than broadening the test target's dependencies. LookAndFeel pointers are cleared before their owners are destroyed.
+- Source-level comparison confirms the main editor resized/layout function matches the before-ui tag exactly. Screenshots before/after have identical window dimensions (main 862x572, Mapping 782x442); dark-to-light changes introduce no new clipping. Debug-only diagnostic strings retain their pre-existing ellipsis and are absent from Release.
+
+Build and verification status (agent):
+
+- Final Debug/Release EXE, VST3 and both test targets built successfully; CTest 2/2 suites passed in each configuration. Final Release extensive VST3 validator passed 537/537. Existing C4819 encoding warnings remain. Logs: build/stolon-ui-final-{Debug,Release}-{build,tests}.log and build/stolon-ui-final-validator.log.
+- New UI ZIPs created in release/v0.6.0 with SHA256SUMS.txt; expanded binaries match their built Release originals. Before-design ZIPs remain in release/v0.6.0-before-ui. Final Debug captures: build/stolon-final-ui.png and build/stolon-final-midi-mapping.png; all owned previews were stopped.
+- Debug device-free idle sample measured 44.55% of one logical CPU over 5.02 seconds. This is not production/audio CPU. Added --ui-preview to the processor test executable only to inspect the Release editor without opening audio/MIDI or user settings; its dialog owns the editor and is destroyed before the heap-owned processor. Release device-free editor measured 15.27% of one logical CPU over 5.01 seconds. This short idle sample is not a before/after comparison or live audio benchmark. Release-only editor capture: build/stolon-release-ui.png; no diagnostic text, clipping or control overlap observed. Preview terminated. The updated test executable built in Debug/Release and normal CTest passed again (2/2 each); it is not shipped in either ZIP.
+
+User verification pending:
+
+- Assess the new appearance and hover/drag/focus states in actual use; DAW/high-DPI display and audio/hardware acceptance remain unverified. Spora has not been modified.
+
 ## 0.6.0 Stolon beta packaging and performance-input recovery
 
 Date: 2026-09-06

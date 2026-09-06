@@ -1,5 +1,6 @@
 #pragma once
 #include "StandaloneMidi.h"
+#include "VoxChordLookAndFeel.h"
 
 namespace voxchord
 {
@@ -8,6 +9,7 @@ class MidiMappingPanel final : public juce::Component, private juce::Timer
 public:
     explicit MidiMappingPanel (StandaloneMidi& m) : midi (m)
     {
+        setLookAndFeel (&lookAndFeel);
         addAndMakeVisible (device); addAndMakeVisible (refresh);
         addAndMakeVisible (status);
         status.setFont (juce::FontOptions (13.0f));
@@ -34,19 +36,19 @@ public:
         }
         refreshDevices(); update(); setSize (780, 380); startTimerHz (10);
     }
-    ~MidiMappingPanel() override { midi.cancelLearn(); }
+    ~MidiMappingPanel() override { midi.cancelLearn(); setLookAndFeel (nullptr); }
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (juce::Colour (0xff202b25));
-        g.setColour (juce::Colour (0xffdce6de)); g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.fillAll (ui::background());
+        g.setColour (ui::textHigh()); g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
         g.drawText ("MIDI Mapping", 20, 12, 340, 28, juce::Justification::centredLeft);
-        g.setColour (juce::Colour (0xffaabbaf)); g.setFont (juce::FontOptions (12.0f));
+        g.setColour (ui::textLow()); g.setFont (juce::FontOptions (12.0f));
         g.drawText ("PARAMETER", 24, 110, 205, 20, juce::Justification::centredLeft);
         g.drawText ("CHANNEL", 232, 110, 75, 20, juce::Justification::centredLeft);
         g.drawText ("CC", 318, 110, 45, 20, juce::Justification::centredLeft);
         g.drawText ("MODE", 380, 110, 170, 20, juce::Justification::centredLeft);
         for (int i = 0; i < mapping::targetCount; ++i)
-        { g.setColour (juce::Colour (i % 2 == 0 ? 0xff2c3830 : 0xff263229)); g.fillRoundedRectangle (20.0f, float (134 + 46 * i), float (getWidth() - 40), 42.0f, 5.0f); }
+        { g.setColour ((i % 2 == 0 ? ui::panel() : ui::panelRecessed())); g.fillRoundedRectangle (20.0f, float (134 + 46 * i), float (getWidth() - 40), 42.0f, 5.0f); }
     }
     void resized() override
     {
@@ -115,6 +117,7 @@ private:
     }
     struct Row { juce::Label name, channel, cc; juce::ComboBox mode; juce::TextButton learn, clear; };
     StandaloneMidi& midi;
+    VoxChordLookAndFeel lookAndFeel;
     juce::ComboBox device;
     juce::TextButton refresh { "Refresh" };
     juce::Label status;

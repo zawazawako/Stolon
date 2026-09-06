@@ -507,18 +507,18 @@ Spread:
 Window:
 
 - Size: `860 x 540`.
-- Single-screen, dark, live-oriented layout.
+- Single-screen, light-neutral, live-oriented layout.
 - Timer refresh rate: `30 Hz`.
-- All control drawing is centralised in `Source/VoxChordLookAndFeel.h/.cpp`. The palette and the two corner radii (`cardCornerRadius` 16, `controlCornerRadius` 7) live in `voxchord::ui` and are the single source of truth.
+- All control drawing is centralised in `Source/VoxChordLookAndFeel.h/.cpp`. The palette and the two corner radii (`cardCornerRadius` 3, `controlCornerRadius` 3) live in `voxchord::ui` and are the single source of truth.
 
-Visual system (0.5.0):
+Visual system (0.6.0):
 
-- Depth carries meaning: **drop shadows** mean raised (section cards, knob bodies, PANIC), **inner shadows** mean sunken (meter wells, keyboard bed, the Character group, value fields). Cards have no coloured borders, only a hairline.
-- The accent colour is reserved for value and on-state: knob value arcs, slider fills, toggle ticks, held keyboard notes, section-title marks, and the meter fill. Static outlines use white at low alpha. Clip state uses the danger colour.
-- Dropdown fields (`Input`, `Voices`, `Glide`, `Character Type`) use a stronger outline than static panels, so they read as clickable.
-- Typography has three tiers: letterspaced uppercase section titles, mid-tone control labels, high-contrast values.
-- Held MIDI notes highlight black and white keys with the same accent colour.
-- Performance: shadows are cached members, and the background gradient plus all card paths are built in `resized()`. `paint()` only blits and fills prepared geometry; nothing is allocated per frame.
+- Reference: the local distribution site. Page #F4F6F7, white panels/dials, ink #19232B, muted text #52616B and neutral #CDD5DA rules. Sky blue #53AED3 is reserved for values, active states, held notes and small section marks; backgrounds stay neutral.
+- Existing control positions, sizes, fonts, layout calculations and parameter interaction are retained. Panels use fine outlines instead of soft drop/inner shadows. Mapping and Standalone window controls share the light LookAndFeel.
+- Dropdown fields keep stronger outlines than static panels. Buttons tint subtly on hover/press; PANIC keeps red text on a pale red field. Disabled controls retain disabled text treatment.
+- Level fills use blue with fixed amber/red upper bands; peak hold and clipping indication are retained. No paint-time gradient construction or shadow rendering is used for meters.
+- Card geometry and the (uniform) background gradient remain prepared in resized(). Removed shadow objects/calls reduce decoration work; dynamic control painting and existing 30Hz/10Hz timers remain. Audio/DSP and parameter/state code are unchanged.
+- LookAndFeel owners detach from components before destruction. No device access was added to the UI.
 
 Development tooling:
 

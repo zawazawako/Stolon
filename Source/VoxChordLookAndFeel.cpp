@@ -5,6 +5,11 @@ namespace voxchord
 
 VoxChordLookAndFeel::VoxChordLookAndFeel()
 {
+    setColourScheme (getLightColourScheme());
+    setColour (juce::Label::textColourId, ui::textHigh());
+    setColour (juce::TextButton::buttonColourId, ui::panel());
+    setColour (juce::TextButton::textColourOffId, ui::textHigh());
+    setColour (juce::TextButton::textColourOnId, ui::textHigh());
     // Popup menus (combo box dropdowns).
     setColour (juce::PopupMenu::backgroundColourId, ui::panelRecessed());
     setColour (juce::PopupMenu::textColourId, ui::textMid());
@@ -48,17 +53,17 @@ void VoxChordLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int
         g.strokePath (value, { trackThickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
     }
 
-    // Knob body: shadow first, then fill, then a faint top rim (elevation cue).
+    // Plain white instrument dial with a crisp neutral rim.
     const auto bodyRadius = arcRadius - trackThickness * 1.35f;
     const auto bodyRect = juce::Rectangle<float> {}.withSize (bodyRadius * 2.0f, bodyRadius * 2.0f)
                               .withCentre (centre);
 
     juce::Path body;
     body.addEllipse (bodyRect);
-    knobShadow.render (g, body);
+
     g.setColour (ui::knobFace());
     g.fillPath (body);
-    g.setColour (juce::Colours::white.withAlpha (0.08f));
+    g.setColour (ui::hairline());
     g.drawEllipse (bodyRect.reduced (0.6f), 1.2f);
 
     // Pointer.
@@ -109,13 +114,13 @@ void VoxChordLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height
 {
     auto bounds = juce::Rectangle<int> { 0, 0, width, height }.toFloat().reduced (0.5f);
 
-    // Recessed field (a value container, so it sits *into* the panel).
+    // A light field with a clearly visible interactive outline.
     g.setColour (ui::panelRecessed());
     g.fillRoundedRectangle (bounds, ui::controlCornerRadius);
     // Dropdowns read as clickable fields, so their outline is deliberately
     // stronger than the hairline used for static panels.
     g.setColour (box.hasKeyboardFocus (true) ? ui::accent().withAlpha (0.75f)
-                                             : juce::Colours::white.withAlpha (0.30f));
+                                             : ui::textLow().withAlpha (0.65f));
     g.drawRoundedRectangle (bounds, ui::controlCornerRadius, 1.4f);
 
     // Chevron.
@@ -152,14 +157,14 @@ void VoxChordLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButto
         check.startNewSubPath (b.getX(), b.getCentreY() + b.getHeight() * 0.08f);
         check.lineTo (b.getX() + b.getWidth() * 0.36f, b.getBottom() - b.getHeight() * 0.12f);
         check.lineTo (b.getRight(), b.getY() + b.getHeight() * 0.1f);
-        g.setColour (ui::background());
+        g.setColour (ui::textHigh());
         g.strokePath (check, { 2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
     }
     else
     {
         g.setColour (ui::well());
         g.fillRoundedRectangle (tickBounds, 4.5f);
-        g.setColour (juce::Colours::white.withAlpha (shouldDrawButtonAsHighlighted ? 0.30f : 0.16f));
+        g.setColour (ui::textLow().withAlpha (shouldDrawButtonAsHighlighted ? 0.95f : 0.65f));
         g.drawRoundedRectangle (tickBounds.reduced (0.5f), 4.5f, 1.2f);
     }
 
@@ -181,19 +186,18 @@ void VoxChordLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button&
     auto colour = backgroundColour;
 
     if (shouldDrawButtonAsDown)
-        colour = colour.brighter (0.25f);
+        colour = colour.interpolatedWith (ui::accent(), 0.22f);
     else if (shouldDrawButtonAsHighlighted)
-        colour = colour.brighter (0.12f);
+        colour = colour.interpolatedWith (ui::accent(), 0.10f);
 
     juce::Path shape;
     shape.addRoundedRectangle (bounds, ui::controlCornerRadius);
 
-    if (! shouldDrawButtonAsDown)
-        buttonShadow.render (g, shape);
+
 
     g.setColour (colour);
     g.fillPath (shape);
-    g.setColour (juce::Colours::white.withAlpha (0.10f));
+    g.setColour (ui::hairline());
     g.drawRoundedRectangle (bounds.reduced (0.5f), ui::controlCornerRadius, 1.0f);
 }
 

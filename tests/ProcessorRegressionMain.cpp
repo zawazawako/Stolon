@@ -358,9 +358,24 @@ void midiAllocation()
 }
 }
 
-int main()
+int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI initialiseJuce;
+    if (argc > 1 && juce::String (argv[1]) == "--ui-preview")
+    {
+        // Test executable only: inspect the actual Release editor without
+        // initialising audio/MIDI devices or reading the user's settings.
+        auto processor = std::make_unique<VoxChordAudioProcessor>();
+        juce::DialogWindow::LaunchOptions options;
+        options.dialogTitle = "Stolon Release UI Check";
+        options.useNativeTitleBar = true;
+        options.content.setOwned (processor->createEditor());
+        std::unique_ptr<juce::DialogWindow> window (options.create());
+        window->setVisible (true);
+        juce::Timer::callAfterDelay (20000, [] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        return 0;
+    }
     variableBlocks (false);
     variableBlocks (true);
     oversizedDryBlock();
