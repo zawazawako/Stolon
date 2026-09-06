@@ -72,7 +72,7 @@ Documentation split:
 
 - Shared, product-independent theme in namespace `electronica`.
 - `Palette` holds every colour role; `palette()` returns the active one and `setPalette()` installs a different one (a sibling product changes accent hue without touching component code). The accessor is deliberately not named `colours()`, which would be hidden by `juce::LookAndFeel::colours` inside a LookAndFeel subclass.
-- `type::` provides the font set and `type::widthOf()` for layouts that must end at a glyph edge; `Metrics` holds spacing, radii, border width and the reference window size.
+- `type::` provides the font set and `type::widthOf()` for layouts that must end at a glyph edge; `Metrics` holds spacing, radii and border width. Window and band sizes are product-specific and live in `StolonLayout`, not here.
 
 `Source/UI/LookAndFeel/ElectronicaLookAndFeel.h/.cpp`
 
@@ -92,7 +92,7 @@ Documentation split:
 `Source/UI/Stolon/StolonGlyph.h/.cpp`, `StolonLayout.h`
 
 - `StolonGlyph`: the product mark - one voice entering from the left and separating into four phase-shifted lines. Paths are rebuilt in `resized()`, never per paint. Not animated.
-- `StolonLayout`: every band, column and knob-inset value the editor positions, in one place.
+- `StolonLayout`: the window size and every band, column and box width the editor positions, in one place.
 
 `Source/PluginEditor.h`, `Source/PluginEditor.cpp`
 
@@ -532,7 +532,7 @@ Spread:
 
 Window:
 
-- Size: `960 x 640`, fixed.
+- Size: `960 x 588`, fixed. Each band is only as tall as its content needs; `StolonLayout` owns every band, column and box width.
 - Single-screen, live-oriented layout on four section panels: Header, Harmony, MIDI, Level.
 - Timer refresh rate: `30 Hz`.
 - Drawing is layered: theme (`Source/UI/Theme`) -> LookAndFeel (`Source/UI/LookAndFeel`) -> reusable controls (`Source/UI/Components`) -> Stolon-specific layout and mark (`Source/UI/Stolon`, `Source/PluginEditor.cpp`). No colour or radius is written inside a component.
@@ -543,7 +543,7 @@ Visual system (0.6.1, "Electronica"):
 - Very pale blue-gray ground #F0F4F4 with panels #F6F9F9 (88% opaque), tint #E8EFEF, hairline borders #C3D0D3 / #93A8AD, ink #17303F and muted text #5D7180.
 - Muted teal #6CA4AB (strong #548B93, soft #C9DCDD) is the only accent, reserved for values, active states, held notes and section ticks. PANIC uses a muted red-brown #8A4B42 on a soft #E4D0CB field - the one warm colour in the UI.
 - Panels are separators, not cards: 1px border, 6px radius, no shadow, no gradient, no glass or blur.
-- Knob size hierarchy carries importance: Dry/Wet largest, Spread one step smaller, Character Amount smallest inside its own group.
+- Spread and Dry/Wet are both primary performance controls and are drawn at the same size; Character Amount is the only smaller dial, constrained by its own group.
 - `StolonGlyph` sits beside the product name: one voice entering and separating into four phase-shifted lines. Static geometry, rebuilt on resize only.
 - `OrganicBackdrop` adds faint curves and two soft fields behind the panels, rebuilt on resize only, painted at low alpha and never interactive.
 - The reference image contains decorative marketing copy; it is deliberately not implemented (design spec section 2.2). Those positions carry a thin rule instead.

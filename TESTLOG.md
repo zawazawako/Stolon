@@ -1,5 +1,31 @@
 # VoxChord Test Log
 
+## 0.6.1 UI layout revision after user review (branch ui/electronica, pre-publication)
+
+Date: 2026-09-06
+
+Implementation status:
+
+- Three points from the user's review of the first 0.6.1 UI:
+  1. The Spread / Dry-Wet size difference felt wrong. The design spec only asks for Amount to be small and both of the others to be large, so the extra tier was an over-reading. `spreadKnobInset` is removed and both columns are 216 wide, so the two dials are identical; Amount stays the only smaller dial.
+  2. The MIDI and Level areas were too tall for their content, which spent the taller window on empty space. The bottom band goes from 224 to 164 and the window height from 640 to 588; width stays 960 because the four-column Harmony row needs it. Harmony keeps its 200 px control row. Meter segments drop from 24 to 14 with a 1.5 px gap to suit the shorter meter, and the warning band is re-cut to the top three slots so the dB mapping is unchanged in intent.
+  3. The Type row sat left of centre inside Character. `ParameterComboBox` in caption-left mode now centres caption and box together as one row, so Type and the Amount dial share a centre line. The header Input row is unaffected (its caption plus box already fills the column exactly).
+- `Metrics::referenceWidth/Height` are removed from the shared theme: a window size is product-specific, so `StolonLayout` owns it. No other product-independent value moved.
+- Layout and one component-drawing constant only. No DSP, parameter, attachment, state or timer change.
+
+Build and verification status (agent):
+
+- Debug and Release: all targets build. CTest 2/2 passed in both configurations. Logs: `build/stolon-ui3-{debug,release}-build.log`.
+- Release VST3 SDK extensive validator: 537 passed / 0 failed (`build/stolon-ui3-release-sdkvalidator.log`).
+- Device-free captures checked at the new size: `build/stolon-ui3-debug-final.png` (Debug, 962x620 including chrome) and `build/stolon-ui3-release-final.png` (Release). All three review points read as fixed; no clipping, overlap or truncation.
+- Release editor idle CPU, device-free, sampled over 5.04 s: 5.27% of one logical core, against 0.62% measured on the previous 0.6.1 capture and 15.27% on the 0.6.0 UI. Idle sampling on a loaded machine is noisy, so treat this as "well below the 0.6.0 UI", not as a precise figure.
+- Agent-started preview processes were terminated.
+
+User verification pending:
+
+- Confirm the three review points on the actual display, and the 960x588 window in a DAW and at high DPI.
+- Release packaging for 0.6.1 is still not produced; `release/v0.6.0` holds the mid-grey build.
+
 ## 0.6.1 Electronica UI system (branch ui/electronica, pre-publication)
 
 Date: 2026-09-06

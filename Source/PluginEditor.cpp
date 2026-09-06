@@ -187,7 +187,7 @@ void VoxChordAudioProcessorEditor::buildHarmony()
         voiceCountBox.box().addItem (juce::String (voices), voices);
 
     voiceCountBox.attachTo (state, voxchord::ParameterIDs::voiceCount);
-    voiceCountBox.setBoxWidth (130);
+    voiceCountBox.setBoxWidth (Layout::selectorBoxWidth);
     harmonyPanel.addAndMakeVisible (voiceCountBox);
 
     for (auto index = 0; index < numGlideChoices; ++index)
@@ -196,7 +196,7 @@ void VoxChordAudioProcessorEditor::buildHarmony()
     // `glide` stays a continuous 0..1 parameter (ID compatibility), so the box
     // is synced by hand instead of through a ComboBoxAttachment.
     glideBox.box().onChange = [this] { commitGlideBoxSelection(); };
-    glideBox.setBoxWidth (130);
+    glideBox.setBoxWidth (Layout::selectorBoxWidth);
     updateGlideBoxFromParameter();
     harmonyPanel.addAndMakeVisible (glideBox);
 
@@ -212,7 +212,6 @@ void VoxChordAudioProcessorEditor::buildHarmony()
     characterPanel.addAndMakeVisible (characterTypeBox);
     characterPanel.addAndMakeVisible (characterAmountKnob);
 
-    spreadKnob.setKnobInset (Layout::spreadKnobInset);
     harmonyPanel.addAndMakeVisible (spreadKnob);
     harmonyPanel.addAndMakeVisible (dryWetKnob);
 }

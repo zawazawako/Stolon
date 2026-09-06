@@ -29,7 +29,7 @@ private:
     static constexpr float releaseCoefficient = 0.28f;
     static constexpr int peakHoldFrameCount = 45;
     static constexpr float peakHoldDecayPerFrame = 0.012f;
-    static constexpr int slotCount = 24;
+    static constexpr int slotCount = 14;
 
     static float normalisedFor (float linearPeak) noexcept;
     juce::Colour colourForSlot (int index) const;

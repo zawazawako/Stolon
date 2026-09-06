@@ -21,8 +21,5 @@ struct Metrics
     static constexpr int   captionHeight = 20;
     static constexpr int   valueHeight   = 22;
     static constexpr int   controlHeight = 28;
-
-    static constexpr int   referenceWidth  = 960;
-    static constexpr int   referenceHeight = 640;
 };
 } // namespace electronica

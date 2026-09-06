@@ -90,7 +90,7 @@ juce::Colour LevelMeter::colourForSlot (int index) const
     if (index >= slotCount - 1)
         return c.danger;
 
-    if (index >= slotCount - 4)
+    if (index >= slotCount - 3)
         return c.warning;
 
     return c.accent;
@@ -109,7 +109,7 @@ void LevelMeter::paint (juce::Graphics& g)
     g.setFont (type::caption());
     g.drawFittedText (title, titleArea, juce::Justification::centred, 1);
 
-    const auto slotGap = 2.0f;
+    const auto slotGap = 1.5f;
     const auto slotHeight = (meterArea.getHeight() - slotGap * (slotCount - 1)) / slotCount;
 
     if (slotHeight <= 0.5f)

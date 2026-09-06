@@ -52,9 +52,15 @@ public:
         }
         else
         {
-            captionLabel.setBounds (area.removeFromLeft (captionWidth));
-            const auto width = boxWidth > 0 ? juce::jmin (boxWidth, area.getWidth()) : area.getWidth();
-            comboBox.setBounds (area.removeFromLeft (width).withSizeKeepingCentre (width, Metrics::controlHeight));
+            // Caption and box are one row, centred together: a left-aligned
+            // pair reads as off-centre inside a panel that is otherwise
+            // symmetrical.
+            const auto width = boxWidth > 0 ? juce::jmin (boxWidth, juce::jmax (0, area.getWidth() - captionWidth))
+                                            : area.getWidth() - captionWidth;
+            auto row = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), captionWidth + width),
+                                                   area.getHeight());
+            captionLabel.setBounds (row.removeFromLeft (captionWidth));
+            comboBox.setBounds (row.withSizeKeepingCentre (row.getWidth(), Metrics::controlHeight));
         }
     }
 
