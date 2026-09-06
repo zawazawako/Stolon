@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
 Last updated: 2026-09-06
-Project version: 0.6.0
-Status: 0.6.0 beta, Standalone MIDI Mapping
+Project version: 0.6.1
+Status: 0.6.1 beta candidate, Electronica UI system
 
-This document describes the current VoxChord 0.6.0 implementation on `main`. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.6.1 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -14,7 +14,7 @@ Documentation split:
 
 ## Current Baseline
 
-- VoxChord 0.2.0 is the first beta baseline.
+- VoxChord 0.2.0 was the first beta baseline; 0.6.x is the current beta line.
 - Target formats are VST3 and Standalone on Windows 11 via JUCE and CMake.
 - The plugin is a low-latency, MIDI-controlled digital choir effect for monophonic vocal input.
 - VST3 and Standalone share the same `AudioProcessor` implementation.
@@ -23,7 +23,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.6.0`
+- CMake project version: `0.6.1`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -68,10 +68,36 @@ Documentation split:
 - VST3 uses channel 0/L as the vocal input; Standalone can use the `inputSource` selector.
 - Debug startup self tests are disabled by default. They can be re-enabled in code for pitch detector or pitch shifter diagnostics.
 
+`Source/UI/Theme/UiColours.h`, `UiTypography.h`, `UiMetrics.h`
+
+- Shared, product-independent theme in namespace `electronica`.
+- `Palette` holds every colour role; `palette()` returns the active one and `setPalette()` installs a different one (a sibling product changes accent hue without touching component code). The accessor is deliberately not named `colours()`, which would be hidden by `juce::LookAndFeel::colours` inside a LookAndFeel subclass.
+- `type::` provides the font set and `type::widthOf()` for layouts that must end at a glyph edge; `Metrics` holds spacing, radii, border width and the reference window size.
+
+`Source/UI/LookAndFeel/ElectronicaLookAndFeel.h/.cpp`
+
+- Single drawing authority for slider, rotary, combo box, toggle, button, label and popup menu.
+- Flat pale surfaces, hairline outlines, one low-saturation accent that only marks value or state. No bevel, gradient, shadow or glow.
+- Toggle state is carried by fill *and* check mark, so it survives a low-contrast display. `toggleTickWidth()`/`toggleTextGap` are public so `ParameterToggle` can compute its own natural width.
+
+`Source/UI/Components/`
+
+- `ParameterValueLabel`: editable readout bound to one APVTS parameter; owns dB/percent/integer formatting, parsing and the host gesture.
+- `ParameterKnob`, `ParameterSlider`, `ParameterComboBox`, `ParameterToggle`: caption + control + readout units that own their attachment. `ParameterComboBox` exposes its box so a product can drive it manually (used by Glide).
+- `SectionPanel`: panel fill, hairline border and optional small uppercase title with an accent tick. Fill is 88% opaque so background decoration reads through instead of being cut at panel edges. Controls are added as children of the panel.
+- `LevelMeter`: segmented meter, ballistics on the GUI timer, repaints only when the drawn state changes.
+- `MiniKeyboard`: display-only keyboard; repaints only when the held-note set changes.
+- `OrganicBackdrop`: faint background curves and fields, rebuilt only on resize, painted behind the panels. Not a Component and not interactive.
+
+`Source/UI/Stolon/StolonGlyph.h/.cpp`, `StolonLayout.h`
+
+- `StolonGlyph`: the product mark - one voice entering from the left and separating into four phase-shifted lines. Paths are rebuilt in `resized()`, never per paint. Not animated.
+- `StolonLayout`: every band, column and knob-inset value the editor positions, in one place.
+
 `Source/PluginEditor.h`, `Source/PluginEditor.cpp`
 
-- Implements the live-oriented single-window GUI.
-- Main areas: Header, Harmony, MIDI, and Level.
+- Implements the live-oriented single-window GUI. It only decides where controls sit and how they are fed from the processor; how they look belongs to the shared UI layer.
+- Main areas: Header, Harmony, MIDI, and Level, each a `SectionPanel` that owns its controls.
 - Header contains logo/version, Input Gain, Output, Auto Tune, Input Source, Mono Out, High Quality, and PANIC.
 - Harmony contains Voices, Glide, Character, Spread, and Dry/Wet.
 - Character groups Type and Amount as one visible function.
@@ -506,19 +532,29 @@ Spread:
 
 Window:
 
-- Size: `860 x 540`.
-- Single-screen, mid-grey, live-oriented layout.
+- Size: `960 x 640`, fixed.
+- Single-screen, live-oriented layout on four section panels: Header, Harmony, MIDI, Level.
 - Timer refresh rate: `30 Hz`.
-- All control drawing is centralised in `Source/VoxChordLookAndFeel.h/.cpp`. The palette and the two corner radii (`cardCornerRadius` 3, `controlCornerRadius` 3) live in `voxchord::ui` and are the single source of truth.
+- Drawing is layered: theme (`Source/UI/Theme`) -> LookAndFeel (`Source/UI/LookAndFeel`) -> reusable controls (`Source/UI/Components`) -> Stolon-specific layout and mark (`Source/UI/Stolon`, `Source/PluginEditor.cpp`). No colour or radius is written inside a component.
 
-Visual system (0.6.0):
+Visual system (0.6.1, "Electronica"):
 
-- Reference: the local distribution site. Mid-grey page #8F9AA4, panels #B5BEC6, dial faces #CED7DD, ink #19232B, muted text #222F39 and neutral #738491 rules. Sky blue #3A98C3 is reserved for values, active states, held notes and small section marks; backgrounds stay neutral.
-- Existing control positions, sizes, fonts, layout calculations and parameter interaction are retained. Panels use fine outlines instead of soft drop/inner shadows. Mapping and Standalone window controls share the light LookAndFeel.
-- Dropdown fields keep stronger outlines than static panels. Buttons tint subtly on hover/press; PANIC keeps red text on a pale red field. Disabled controls retain disabled text treatment.
-- Level fills use blue with fixed amber/red upper bands; peak hold and clipping indication are retained. No paint-time gradient construction or shadow rendering is used for meters.
-- Card geometry and the (uniform) background gradient remain prepared in resized(). Removed shadow objects/calls reduce decoration work; dynamic control painting and existing 30Hz/10Hz timers remain. Audio/DSP and parameter/state code are unchanged.
-- LookAndFeel owners detach from components before destruction. No device access was added to the UI.
+- Reference: `ui_ref/STOLON_UI_DESIGN_SPEC.md` and `ui_ref/stolon_ref_0906.png`. The intent is a quiet, electronic, minimal ground - not a dark neon UI, not hardware skeuomorphism, not a web dashboard.
+- Very pale blue-gray ground #F0F4F4 with panels #F6F9F9 (88% opaque), tint #E8EFEF, hairline borders #C3D0D3 / #93A8AD, ink #17303F and muted text #5D7180.
+- Muted teal #6CA4AB (strong #548B93, soft #C9DCDD) is the only accent, reserved for values, active states, held notes and section ticks. PANIC uses a muted red-brown #8A4B42 on a soft #E4D0CB field - the one warm colour in the UI.
+- Panels are separators, not cards: 1px border, 6px radius, no shadow, no gradient, no glass or blur.
+- Knob size hierarchy carries importance: Dry/Wet largest, Spread one step smaller, Character Amount smallest inside its own group.
+- `StolonGlyph` sits beside the product name: one voice entering and separating into four phase-shifted lines. Static geometry, rebuilt on resize only.
+- `OrganicBackdrop` adds faint curves and two soft fields behind the panels, rebuilt on resize only, painted at low alpha and never interactive.
+- The reference image contains decorative marketing copy; it is deliberately not implemented (design spec section 2.2). Those positions carry a thin rule instead.
+- Mapping and Standalone window chrome share the same LookAndFeel and palette.
+- LookAndFeel owners detach from their components before destruction. No device access was added to the UI.
+
+Rendering cost:
+
+- `paint()` on the editor only fills the ground and strokes pre-built decoration paths; panels paint a fill, a border and a title.
+- The meter repaints only when its slot count, peak-hold slot, clip state or readout text changes; the keyboard repaints only when the held-note set changes. Nothing else repaints continuously.
+- No audio-thread GUI call, no per-frame path construction, no runtime blur or image generation.
 
 Development tooling:
 

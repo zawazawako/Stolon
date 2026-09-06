@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.6.0)
+project(VoxChord VERSION 0.6.1)
 
 add_subdirectory(../JUCE JUCE)
 
@@ -48,10 +48,34 @@ target_sources(VoxChord
         Source/SimpleChoirDiagnostics.cpp
         Source/SimpleChoirEngine.h
         Source/VoxChordDebugPluginName.h
-        Source/VoxChordLookAndFeel.cpp
-        Source/VoxChordLookAndFeel.h
         Source/VoxChordParameters.cpp
-        Source/VoxChordParameters.h)
+        Source/VoxChordParameters.h
+        # Shared UI layer: theme, LookAndFeel and reusable parameter controls,
+        # kept product-independent so sibling plugins can adopt it as-is.
+        Source/UI/Theme/UiColours.h
+        Source/UI/Theme/UiMetrics.h
+        Source/UI/Theme/UiTypography.h
+        Source/UI/LookAndFeel/ElectronicaLookAndFeel.cpp
+        Source/UI/LookAndFeel/ElectronicaLookAndFeel.h
+        Source/UI/Components/LevelMeter.cpp
+        Source/UI/Components/LevelMeter.h
+        Source/UI/Components/MiniKeyboard.cpp
+        Source/UI/Components/MiniKeyboard.h
+        Source/UI/Components/OrganicBackdrop.cpp
+        Source/UI/Components/OrganicBackdrop.h
+        Source/UI/Components/ParameterComboBox.h
+        Source/UI/Components/ParameterKnob.cpp
+        Source/UI/Components/ParameterKnob.h
+        Source/UI/Components/ParameterSlider.cpp
+        Source/UI/Components/ParameterSlider.h
+        Source/UI/Components/ParameterToggle.h
+        Source/UI/Components/ParameterValueLabel.cpp
+        Source/UI/Components/ParameterValueLabel.h
+        Source/UI/Components/SectionPanel.h
+        # Stolon-specific UI.
+        Source/UI/Stolon/StolonGlyph.cpp
+        Source/UI/Stolon/StolonGlyph.h
+        Source/UI/Stolon/StolonLayout.h)
 
 target_compile_definitions(VoxChord
     PUBLIC

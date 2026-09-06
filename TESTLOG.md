@@ -1,5 +1,38 @@
 # VoxChord Test Log
 
+## 0.6.1 Electronica UI system (branch ui/electronica, pre-publication)
+
+Date: 2026-09-06
+
+Implementation status:
+
+- User judged the 0.6.0 mid-grey UI too "AI-looking" and asked for a brush-up before the beta release, working from `ui_ref/STOLON_UI_DESIGN_SPEC.md` and `ui_ref/stolon_ref_0906.png`. Approved decisions: window 860x540 -> 960x640 (fixed, no proportional resize), full file split per design spec section 4, agent builds and self-checks every phase. Direction recorded in `directions/2026-09-06-stolon-ui-electronica.md`.
+- Work is on branch `ui/electronica`. `main` stays at 004c338, tag `stolon-0.6.0-mid-grey`; the tested 0.6.0 ZIPs were copied to `release/v0.6.0-mid-grey-ui`. Reverting the whole redesign is `git checkout main`.
+- New shared UI layer in namespace `electronica`: `Source/UI/Theme` (Palette/typography/metrics), `Source/UI/LookAndFeel/ElectronicaLookAndFeel`, `Source/UI/Components` (ParameterValueLabel, ParameterKnob, ParameterSlider, ParameterComboBox, ParameterToggle, SectionPanel, LevelMeter, MiniKeyboard, OrganicBackdrop). Stolon-specific parts are `Source/UI/Stolon/StolonGlyph` and `StolonLayout` plus the editor. `Source/VoxChordLookAndFeel.h/.cpp` is removed and `CMakeLists.txt` target_sources updated.
+- `PluginEditor.cpp` went from 1287 to 551 lines: it now only places controls and feeds them from the processor. Sections are `SectionPanel` components that own their children, so layout is expressed in panel-local coordinates.
+- Visual system: pale blue-gray ground, 88%-opaque panels with hairline borders, no shadow/gradient/glass, muted teal accent reserved for value and state, muted red-brown PANIC, segmented meters, blue-gray keyboard, `StolonGlyph` (one voice separating into four phase-shifted lines) and a faint `OrganicBackdrop`. Knob hierarchy is Dry/Wet > Spread > Character Amount.
+- The decorative marketing copy present in the reference image is deliberately NOT implemented (design spec section 2.2); those positions carry a thin rule instead.
+- No DSP change. Parameter IDs, plugin/manufacturer codes, APVTS state type, preset compatibility and the internal VoxChord settings location are untouched; every existing attachment was moved, not rewired. Glide keeps its manual sync against the continuous `glide` parameter.
+- Performance: the meter now repaints only when its slot count, peak-hold slot, clip state or readout changes, and the keyboard only when the held-note set changes (previously both repainted every 30 Hz frame). Decoration and glyph paths are built in `resized()` only. No audio-thread GUI call, no runtime blur, no animation.
+- Removed the never-displayed pitch self-test summary formatting from the editor (both of its `showDebug*` switches were compile-time false, so no visible behaviour changed). The displayed D1 and lead-retune Debug readouts are unchanged, and the MIDI activity string moved into the Debug-only counters line.
+- Two build-level issues found and fixed while integrating: the theme accessor could not be called `colours()` because `juce::LookAndFeel::colours` hides it inside a LookAndFeel subclass (renamed to `palette()`), and `JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR` suppresses the implicit default constructor, so `LevelMeter`/`MiniKeyboard` need an explicit `= default`.
+
+Build and verification status (agent):
+
+- Debug: all targets build; CTest 2/2 passed (processor-regression 10.31 s, midi-mapping 3.63 s). Log: `build/stolon-ui2-debug-build.log`.
+- Release: all targets build; CTest 2/2 passed. Release EXE and VST3 metadata verified as `Stolon 0.6.1`; the Debug VST3 force-include mechanism was not touched. Log: `build/stolon-ui2-release-build.log`.
+- Release VST3 validation: VST3 SDK extensive validator 537 passed / 0 failed (`build/stolon-ui2-release-sdkvalidator.log`), and pluginval strictness 10 reported SUCCESS across 25 test sections with zero failures (`build/stolon-ui2-release-validator.log`).
+- Release editor idle CPU, device-free, measured on the test executable's `--ui-preview`: 0.62% of one logical core over 5.04 s, against 15.27% recorded for the 0.6.0 UI under the same method. The change is consistent with the meter and keyboard no longer repainting every frame. This is a short idle sample, not a live audio benchmark.
+- Existing C4819 source/dependency encoding warnings remain; no new warnings introduced.
+- Three device-free Debug UI iterations were checked by window-only capture (`--ui-preview`): fixed a truncated Input dropdown, dead space under the Harmony row, background decoration that read as hard slivers at panel edges (panels are now slightly translucent), a weak Spread/Dry-Wet size difference, and PANIC text contrast. The MIDI Mapping window was captured separately (`--midi-mapping-preview`) and shares the palette. A Release capture confirmed the Debug-only readouts are absent and the keyboard takes the freed height. All agent-started preview processes were terminated.
+- A hung build task from an earlier run was holding `Stolon_SharedCode.pdb` open through two orphaned `cl.exe` processes, which made every rebuild fail with C1041; the orphans were killed. This was an environment issue, not a project or code defect.
+
+User verification pending:
+
+- Judge the new appearance on the actual display and in a DAW, including hover/drag/focus and disabled states, and the 960x640 window in host and high-DPI contexts.
+- Audio, latency and live feel are unchanged by design but unverified in use; keyboard/USB and long-session acceptance from the 0.6.0 entry still stand.
+- Release packaging for 0.6.1 has not been produced yet: the ZIPs in `release/v0.6.0` are still the mid-grey build. Packaging waits until the look is approved.
+
 ## 0.6.0 Reduce UI brightness to mid-grey (pre-publication)
 
 Date: 2026-09-06

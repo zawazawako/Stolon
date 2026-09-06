@@ -7,7 +7,7 @@ namespace voxchord
 struct MappingWindow final : juce::DocumentWindow
 {
     explicit MappingWindow (StandaloneMidi& m)
-        : DocumentWindow ("Stolon MIDI Mapping", ui::background(), closeButton), midi (m)
+        : DocumentWindow ("Stolon MIDI Mapping", electronica::palette().background, closeButton), midi (m)
     { setUsingNativeTitleBar (true); setContentOwned (new MidiMappingPanel (m), true); centreWithSize (780, 410); }
     void closeButtonPressed() override { midi.cancelLearn(); setVisible (false); }
     StandaloneMidi& midi;
@@ -16,7 +16,7 @@ class StandaloneWindow final : public juce::StandaloneFilterWindow, private juce
 {
 public:
     explicit StandaloneWindow (juce::PropertiesFile& settings)
-        : StandaloneFilterWindow ("Stolon", ui::background(),
+        : StandaloneFilterWindow ("Stolon", electronica::palette().background,
                                   std::make_unique<juce::StandalonePluginHolder> (&settings, false)),
           deviceAccess (getDeviceManager())
     {
@@ -78,7 +78,7 @@ private:
             else safe->handleMenuResult (result);
         });
     }
-    VoxChordLookAndFeel windowLookAndFeel;
+    electronica::ElectronicaLookAndFeel windowLookAndFeel;
     ManagedMidiDevices deviceAccess;
     juce::TextButton options { "Options" };
     std::unique_ptr<StandaloneMidi> midi;

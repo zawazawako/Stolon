@@ -1,6 +1,6 @@
 #pragma once
 #include "StandaloneMidi.h"
-#include "VoxChordLookAndFeel.h"
+#include "UI/LookAndFeel/ElectronicaLookAndFeel.h"
 
 namespace voxchord
 {
@@ -39,16 +39,16 @@ public:
     ~MidiMappingPanel() override { midi.cancelLearn(); setLookAndFeel (nullptr); }
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (ui::background());
-        g.setColour (ui::textHigh()); g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
+        g.fillAll (electronica::palette().background);
+        g.setColour (electronica::palette().textPrimary); g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
         g.drawText ("MIDI Mapping", 20, 12, 340, 28, juce::Justification::centredLeft);
-        g.setColour (ui::textLow()); g.setFont (juce::FontOptions (12.0f));
+        g.setColour (electronica::palette().textSecondary); g.setFont (juce::FontOptions (12.0f));
         g.drawText ("PARAMETER", 24, 110, 205, 20, juce::Justification::centredLeft);
         g.drawText ("CHANNEL", 232, 110, 75, 20, juce::Justification::centredLeft);
         g.drawText ("CC", 318, 110, 45, 20, juce::Justification::centredLeft);
         g.drawText ("MODE", 380, 110, 170, 20, juce::Justification::centredLeft);
         for (int i = 0; i < mapping::targetCount; ++i)
-        { g.setColour ((i % 2 == 0 ? ui::panel() : ui::panelRecessed())); g.fillRoundedRectangle (20.0f, float (134 + 46 * i), float (getWidth() - 40), 42.0f, 5.0f); }
+        { g.setColour ((i % 2 == 0 ? electronica::palette().panel : electronica::palette().panelTint)); g.fillRoundedRectangle (20.0f, float (134 + 46 * i), float (getWidth() - 40), 42.0f, 5.0f); }
     }
     void resized() override
     {
@@ -117,7 +117,7 @@ private:
     }
     struct Row { juce::Label name, channel, cc; juce::ComboBox mode; juce::TextButton learn, clear; };
     StandaloneMidi& midi;
-    VoxChordLookAndFeel lookAndFeel;
+    electronica::ElectronicaLookAndFeel lookAndFeel;
     juce::ComboBox device;
     juce::TextButton refresh { "Refresh" };
     juce::Label status;
