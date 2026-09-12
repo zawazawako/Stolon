@@ -24,5 +24,6 @@ VST3: copy the complete Stolon.vst3 folder to C:\Program Files\Common Files\VST3
 - Classic and High Quality wet levels differ; rebalance Dry/Wet and Output after changing engines.
 - Relative mapping supports the documented two's-complement format only. Match the controller's mode.
 - The larger 960 x 588 window has not been checked on a high-DPI DAW host or a small screen.
+- The Standalone app opens its audio and MIDI devices before showing its window. With ASIO drivers installed, startup is typically one to two seconds, most of it spent loading the drivers; the VST3 is unaffected.
 - Binaries are unsigned. See README.md for usage and LICENSE / THIRD_PARTY_NOTICES.md for licensing.
 - Automated regressions and VST3 validation do not replace device-specific testing. USB reconnect, ASIO/DAW coexistence, high-DPI host UI and long-session live use remain hardware acceptance checks.

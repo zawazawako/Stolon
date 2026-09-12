@@ -1,5 +1,29 @@
 # VoxChord Test Log
 
+## 0.6.1 beta packaging (branch ui/electronica)
+
+Date: 2026-09-12
+
+Implementation status:
+
+- User approved the UI and asked for 0.6.1 to be packaged the same way as before, with the bundled documents brought up to date. No source change in this entry.
+- User reports the Standalone startup time is resolved on their machine. The measured cause stands and is now documented rather than fixed in code: the holder opens audio and MIDI devices before the window exists, and loading the installed ASIO drivers dominates. Measured on 2026-09-06: Release full start 1.95-1.98 s, Debug full start 2.40 s, Debug editor-only (no audio/MIDI) 0.37 s, ASIO driver COM creation 0.14 s (Realtek) and 0.66 s (Yamaha Steinberg USB). README and RELEASE_NOTES now state this as expected behaviour.
+- Document updates: README gains the startup note, a corrected meter/keyboard description (segmented meter, CLIP readout, keyboard labelled C1-C5) and a build section that no longer pins Visual Studio 17 2022 - 0.6.1 was built with Visual Studio 2026, and any VS2022-or-newer generator works. THIRD_PARTY_NOTICES now says melatonin_blur is linked but unused by the 0.6.x editor, which draws no shadows. RELEASE_NOTES gains the Standalone startup note.
+- SPEC corrections for the current implementation: the meter is 14 fixed-colour slots with a dimmed peak-hold slot and a CLIP readout (the old red cap/outline and gradient text described the pre-0.6.1 meter), and the keyboard entry now states MIDI notes 36-84 labelled C1-C5 instead of "C2-C6".
+
+Build and verification status (agent):
+
+- Release build already matched the committed source (artefacts newer than the newest source file); a rebuild confirmed it is up to date. CTest Release 2/2 passed. Log: `build/stolon-pack-release-build.log`.
+- `scripts/package-beta.ps1 -Version 0.6.1` produced `release/v0.6.1` with both ZIPs and `SHA256SUMS.txt`. The script's own metadata check (FileVersion 0.6.1, ProductName Stolon) passed for the EXE and the VST3 binary.
+- Both ZIPs were expanded and checked: `Stolon.exe` and the VST3 binary are SHA-256 identical to the built Release outputs, the VST3 bundle keeps its `Contents/x86_64-win` and `Contents/Resources/moduleinfo.json` structure, and all four bundled documents (README, RELEASE_NOTES, LICENSE, THIRD_PARTY_NOTICES) match the updated working-tree copies. The recorded SHA256SUMS entries match freshly computed hashes.
+- Earlier 0.6.1 verification still applies and was not repeated: Debug and Release builds of all targets, CTest 2/2 in both, VST3 SDK extensive validator 537/537, pluginval strictness 10 SUCCESS.
+
+User verification pending:
+
+- Install and run the packaged ZIPs from a clean location, including a DAW rescan of the VST3.
+- The 960 x 588 window on a high-DPI DAW host, and hardware/live acceptance as listed in the previous entries.
+- Publication is still the user's call; nothing has been uploaded.
+
 ## 0.6.1 UI layout revision after user review (branch ui/electronica, pre-publication)
 
 Date: 2026-09-06

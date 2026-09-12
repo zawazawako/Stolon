@@ -1,6 +1,6 @@
 # VoxChord Source Specification
 
-Last updated: 2026-09-06
+Last updated: 2026-09-12
 Project version: 0.6.1
 Status: 0.6.1 beta candidate, Electronica UI system
 
@@ -585,15 +585,15 @@ Harmony:
 MIDI:
 
 - Active MIDI note names.
-- Display-only mini keyboard covering C2-C6. In Release builds the keyboard fills the remaining height of the MIDI card.
+- Display-only mini keyboard covering MIDI notes 36-84, labelled C1 to C5 in the UI (JUCE naming with middle C as C3). In Release builds the keyboard fills the remaining height of the MIDI card.
 - Debug builds only: MIDI delivery counters below the keyboard (VST3 routing diagnostics) and the D1 pitch readout above it. Release builds show neither.
 
 Level:
 
 - Vertical input meter and connected stereo Output L/R meters. Output meters show post-output-gain values; with Mono Out enabled both show the mono result after smoothing.
 - Meter ballistics (message thread, driven by the 30 Hz editor timer): instant attack, ~250 ms release, plus a peak-hold marker held for 1.5 s and then decaying.
-- Bar colour comes from a fixed level-mapped gradient over the meter's full `-60..0 dB` range (green up to about -15 dB, amber around -8 dB, red at 0 dB), so a given height always has the same colour.
-- Clipping latches: the meter draws a red cap, a red outline, and shows `CLIP` instead of the dB value. Clicking any meter clears the latched clip flags (PANIC also clears them).
+- The meter is drawn as 14 slots over the `-60..0 dB` range. Slot colour is fixed by height, not by the current level: the top slot is the danger colour, the next two are the warning colour, the rest are the accent. The peak-hold marker is drawn as a single dimmed slot.
+- Clipping latches: the dB readout is replaced by `CLIP` in the danger colour. Clicking any meter clears the latched clip flags (PANIC also clears them).
 
 Debug display:
 

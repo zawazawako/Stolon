@@ -19,7 +19,7 @@ Stolon is built with JUCE, a C++ framework for audio applications and plug-ins.
 
 ## melatonin_blur
 
-Cached drop and inner shadows used by the plugin editor. Linked into both Debug and Release builds.
+Cached drop and inner shadow rendering. Linked into both Debug and Release builds; the 0.6.x editor draws no shadows, so the module is currently a build dependency rather than an active part of the UI.
 
 - Project: https://github.com/sudara/melatonin_blur
 - Licence: MIT

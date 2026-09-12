@@ -93,8 +93,8 @@ the mapping window; current-session controls remain usable.
 
 ## Meters And MIDI Display
 
-- The Level area shows input and stereo output meters, with peak-hold markers and latching clip indicators.
-- The MIDI area shows active MIDI notes and a display-only mini keyboard.
+- The Level area shows segmented input and stereo output meters, with a peak-hold marker and a latching clip indicator that replaces the dB readout with `CLIP`.
+- The MIDI area shows active MIDI notes and a display-only mini keyboard (labelled C1 to C5).
 - Debug builds additionally show MIDI delivery counters and pitch diagnostics; Release builds show neither.
 
 ## Latency
@@ -111,7 +111,7 @@ Stolon expects these repositories as siblings of the project folder:
 ```text
 C:\dev\VST_Dev\VoxChord
 C:\dev\VST_Dev\JUCE                  # framework
-C:\dev\VST_Dev\melatonin_blur        # cached drop/inner shadows (GUI)
+C:\dev\VST_Dev\melatonin_blur        # shadow/blur module, still linked; the current UI draws no shadows
 C:\dev\VST_Dev\melatonin_inspector   # component inspector (Debug builds only)
 ```
 
@@ -122,10 +122,12 @@ Clone them into the parent directory before building. See [THIRD_PARTY_NOTICES.m
 Stolon uses JUCE and CMake. Configure and build with Visual Studio on Windows:
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake -S . -B build -A x64
 cmake --build build --config Debug
 cmake --build build --config Release
 ```
+
+Any Visual Studio 2022 or newer generator works; omitting `-G` uses the newest one installed. 0.6.1 was built with Visual Studio 2026.
 
 The CMake project builds both VST3 and Standalone targets.
 
@@ -144,6 +146,7 @@ Debug VST3 builds identify as `Stolon_dbg`, while Release builds identify as `St
 - Retune-to-a-new-note is floored at roughly 27 ms by the pitch detector's own analysis latency.
 - No internal reverb, delay, preset browser, chord detection, scale engine, or AI voice conversion is implemented.
 - Standalone uses JUCE audio/device settings persistence and a separate MIDI mapping file. Hardware sharing and hotplug behaviour still require real-device verification.
+- The Standalone app opens its audio and MIDI devices before showing its window, so startup takes roughly as long as the audio driver needs. With ASIO drivers installed this is typically one to two seconds, most of it spent loading the drivers themselves; the window appears once the device is ready.
 
 ## Licence
 
