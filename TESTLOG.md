@@ -1,5 +1,33 @@
 # VoxChord Test Log
 
+## 0.6.1 Field-report investigation: Glide None, VST3 CPU, wet distortion
+
+Date: 2026-09-19
+
+Investigation status (no plugin behaviour changed in this entry):
+
+- User tested the 0.6.1 VST3 in Ableton Live 12 (Windows 10, UR22C, mic on an audio track, MIDI from a separate MIDI track) and reported three issues. No audio interface is available here, so the reported rig cannot be reproduced directly.
+- Added `tests/FieldDiagnosticsMain.cpp` / target `VoxChordFieldDiagnostics` (tooling only, not registered with CTest). A console `AudioProcessor` reports `wrapperType_Undefined`, and `copyInputToDryBuffer` enables the Input Source selector only for `wrapperType_Standalone`, so the harness exercises exactly the code path a VST3 host takes. Log: `build/stolon-field-diagnostics.log`.
+
+Findings:
+
+- **Input routing (confirmed defect).** E1: with the signal only on channel 1, the engine sees -100 dB, detects no pitch and outputs silence, and this is identical for all four Input Source settings. The Input Source parameter has no effect at all on the VST3 path, so the `Input` dropdown visible in the VST3 editor is inert. This is a confirmed defect in its own right and the leading candidate for the reported distortion: if the mic is not on the host's channel 0, Stolon analyses whatever leaks into channel 0 and shifts by a ratio derived from it. Standalone is unaffected because its selector works, which matches the user's report that the VST3 fails far more often. Not yet confirmed as the user's actual cause - it requires knowing their Live track routing.
+- **CPU (reproduced; consistent with design, not a VST3 defect).** E4 measured 8.7-19.5% of one logical core at 48 kHz / block 512 across 1-8 voices, both engines, Character 0% and 100%. Cost is almost independent of voice count, consistent with the long-standing finding that YIN detection dominates. The reported "20% at 4 voices" in Live therefore matches what the plugin costs; it is not evidence of a VST3-specific regression. The apparent Standalone/VST3 gap is largely a metric difference: Task Manager divides by all logical processors (on the dev machine one full core reads as 8.3%), whereas a DAW meter shows audio-thread budget, which is close to per-core occupancy.
+- **Pitch robustness (not reproduced).** E3 fed a harmonic vocal-like source with noise from 60 dB down to 6 dB SNR: median detected pitch stayed within 15 cents, with zero harmonic-correction activations, zero unvoiced frames and zero ratio-clamp hits, including with a low target note. This is weak negative evidence only - the synthetic source has no consonants, breath or formant transitions, so it does not exercise the failure modes a real voice would.
+- **Block splitting (new observation, unexplained).** `processBlock` splits the buffer at every note event, so a DAW's sample-accurate MIDI produces several `render()` calls per block. E2 compared identical audio with 0/4/16/64 extra events per block. Sustain-pedal CC events, which are filtered out before splitting, leave the output bit-identical (diff exactly 0), so the control is clean. Note Off events for an unheld note - a genuine no-op for voice state - change the waveform substantially (difference RMS -12.6 dB against output RMS -17.6 dB) while leaving level statistics nearly unchanged (RMS -17.6 vs -17.7 dB, peak 0.467 vs 0.459). The divergence appears at 4 splits and does not grow at 64. So the engine is not sample-exact under block splitting, but the measurement does not show degradation, and it is not established as a cause of the reported distortion.
+- **Glide None (not reproduced; symptom reinterpreted).** `getGlideCoefficient` maps glide to `0.005 + glide^2 * 0.495` seconds: None = 0 ms, Weak (0.15) = 16.1 ms, Strong (0.50) = 128.8 ms. A 16 ms glide is not audibly distinguishable from none, so "the GUI says Weak but it sounds like None" is not a contradiction: the likely reading is that the parameter genuinely stays at 0.15 and the editor is reporting it correctly. The editor re-derives the box from the parameter on its 30 Hz timer, so it will always show the parameter's true nearest setting. That points at the host round trip of `setValueNotifyingHost(0.0)` rather than at the editor logic, but this is unconfirmed: it cannot be observed without a VST3 host.
+
+Not established:
+
+- Whether the user's Live track actually routes the mic away from channel 0.
+- Why a write of exactly 0.0 to `glide` would not stick in Live.
+- Any mechanism that demonstrably produces the reported wet distortion.
+
+User verification pending:
+
+- Whether Stolon's own Input meter (not Live's track meter) moves while singing, and whether setting the Live track to a mono input on channel 1 changes the distortion.
+- Which Character mode and engine were active when the distortion occurred.
+
 ## 0.6.1 beta packaging (branch ui/electronica)
 
 Date: 2026-09-12
