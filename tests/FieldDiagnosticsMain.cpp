@@ -306,9 +306,13 @@ void experimentCostBreakdown()
                     processor->processBlock (buffer, midi);
                 }
 
-                const auto start = std::chrono::steady_clock::now();
                 constexpr auto timedBlocks = 180;
+                auto totalMs = 0.0;
+                auto worstBlockMs = 0.0;
 
+                // Per-block timing, not just the total: YIN runs once per hop,
+                // so cost arrives in bursts and the worst block is what decides
+                // whether a small host buffer underruns.
                 for (auto block = 0; block < timedBlocks; ++block)
                 {
                     for (auto i = 0; i < hostBlockSize; ++i)
@@ -318,18 +322,24 @@ void experimentCostBreakdown()
                         buffer.setSample (1, i, s);
                     }
                     midi.clear();
+
+                    const auto start = std::chrono::steady_clock::now();
                     processor->processBlock (buffer, midi);
+                    const auto blockMs = std::chrono::duration<double, std::milli> (
+                                             std::chrono::steady_clock::now() - start).count();
+                    totalMs += blockMs;
+                    worstBlockMs = juce::jmax (worstBlockMs, blockMs);
                 }
 
-                const auto elapsed = std::chrono::duration<double, std::milli> (
-                                         std::chrono::steady_clock::now() - start).count();
                 const auto audioSeconds = timedBlocks * hostBlockSize / sampleRate;
-                const auto msPerSecond = elapsed / audioSeconds;
+                const auto msPerSecond = totalMs / audioSeconds;
+                const auto blockBudgetMs = 1000.0 * hostBlockSize / sampleRate;
 
-                std::printf ("%-8d %-10s %-10s %16.2f %13.1f%%\n",
+                std::printf ("%-8d %-10s %-10s %16.2f %13.1f%%   worst block %.2f ms = %.0f%% of %.2f ms budget\n",
                              voices, highQuality ? "HQ/PSOLA" : "Classic",
                              character > 0.5f ? "100%" : "0%",
-                             msPerSecond, msPerSecond / 10.0);
+                             msPerSecond, msPerSecond / 10.0,
+                             worstBlockMs, 100.0 * worstBlockMs / blockBudgetMs, blockBudgetMs);
             }
         }
     }
