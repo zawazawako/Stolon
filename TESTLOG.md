@@ -17,13 +17,16 @@ Implementation status:
 - Context, not verified: Ableton's manual states that a Live track's device chain is always stereo and a mono input is copied to both left and right, so a track set to the microphone's mono input puts the voice on ch0. The user recalls their Live track input was mono. If so, this defect did not cause the reported wet distortion, which remains unexplained.
 - Side effect to note for UI checks: the device-free `--ui-preview` of `VoxChordProcessorTests` builds an undefined-wrapper processor, so it now shows the host-format header (Input hidden). The Standalone app still shows the dropdown.
 
-Build status:
+Build status (agent, at the user's request; generator Visual Studio 18 2026):
 
-- Not built by agent. User will build.
+- Debug: all targets build, 0 errors. Release: all targets build, 0 errors. No warnings in the changed files; the existing C4819 encoding warnings and the FieldDiagnostics C4459 shadowing warning remain. Logs: `build/stolon-062-{debug,release}-build.log`.
+- CTest 2/2 passed in Debug and in Release; all five `input routing:` checks PASS in both. Logs: `build/stolon-062-{debug,release}-ctest.log`.
+- Release EXE and VST3 binary report ProductName `Stolon`, FileVersion `0.6.2`.
+- Release VST3 SDK extensive validator: 537 passed / 0 failed (`build/stolon-062-release-sdkvalidator.log`). pluginval strictness 10: SUCCESS across 25 test sections, including parameter fuzzing (`build/stolon-062-release-pluginval.log`).
+- What the tests do and do not show: the four routing checks pin per-format routing that already behaved this way before 0.6.2 (they guard against regression); the automatable check is the one that covers new behaviour. Hiding the editor dropdown is not covered by any automated test.
 
 User verification pending:
 
-- Build Debug and Release; CTest `processor-regression` should report the five new `input routing:` checks as PASS.
 - Standalone: the `Input` dropdown is shown, and Auto / Input 1 / Input 2 / Mix 1+2 behave as before (mic on UR22C Input 2 with `Input 2` or `Auto` reaches the meters and the output).
 - VST3 in Live: the `Input` dropdown is absent, its slot is empty, and PANIC is in the same place and size. Note whether `Input Source` still appears in Live's automation chooser.
 - A Live Set saved with 0.6.1 opens normally with 0.6.2.
