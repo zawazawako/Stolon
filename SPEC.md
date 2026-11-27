@@ -26,6 +26,11 @@ Documentation split:
 - CMake project version: `0.6.2`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
+- Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; source `tests/ReplayHarnessMain.cpp`, links `VoxChord` + `juce::juce_audio_utils`).
+  - Feeds a WAV or synthetic voice, plus optional noise, tones, a synthetic band, a background WAV or closed-loop bleed of its own output, through `processBlock` on the VST3 code path (ch0, mono input on L and R).
+  - MIDI comes from a `.mid` file or a held chord.
+  - Writes output and input WAVs, a per-block pitch-state CSV and `summary.csv` with instability metrics.
+  - `--matrix` runs the standard condition set.
 - Plugin formats: `VST3`, `Standalone`
 - JUCE path: `../JUCE`
 - Linked JUCE module: `juce::juce_audio_utils`

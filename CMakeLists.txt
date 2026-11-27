@@ -179,6 +179,13 @@ juce_add_console_app(VoxChordFieldDiagnostics PRODUCT_NAME "VoxChordFieldDiagnos
 target_sources(VoxChordFieldDiagnostics PRIVATE tests/FieldDiagnosticsMain.cpp)
 target_link_libraries(VoxChordFieldDiagnostics PRIVATE VoxChord juce::juce_audio_utils)
 
+# Replay harness: a real or synthetic voice plus interference (noise, tones, a
+# backing track, or Stolon's own output fed back) through the VST3 code path.
+# Observation only, not a pass/fail suite, so it is not registered with CTest.
+juce_add_console_app(VoxChordReplay PRODUCT_NAME "VoxChordReplay")
+target_sources(VoxChordReplay PRIVATE tests/ReplayHarnessMain.cpp)
+target_link_libraries(VoxChordReplay PRIVATE VoxChord juce::juce_audio_utils)
+
 # Mapping/device/UI implementation is linked only into Standalone (and tests).
 target_sources(VoxChord_Standalone PRIVATE Source/StandaloneApp.cpp Source/StandaloneMidi.cpp)
 target_compile_definitions(VoxChord_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)

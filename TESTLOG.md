@@ -1,5 +1,94 @@
 # VoxChord Test Log
 
+## 0.6.2 Replay harness for the live-show distortion (tooling only)
+
+Date: 2026-11-27
+
+Field observations (test machine, user report, 2026-11-27):
+
+- The test machine was restored to the show setup (0.6.1 VST3, Ableton Live 12, Windows 10, UR22C). The show's distortion barely reproduced. CPU-load dropouts did occur.
+- Show environment: Yamaha Steinberg USB ASIO, 44100 Hz, buffer 128 samples (13.9 ms round trip in Live), Intel Core i7-1065G7 laptop, Windows power plan "Balanced". The earlier E1-E4 field diagnostics ran at 48 kHz / block 512.
+- Blue screen once when Live was opened; none after reboot. Event 1001: bug check `0x9F` (DRIVER_POWER_STATE_FAILURE), parameter 1 = `3`, meaning a device driver held a power IRP too long. This is a kernel-mode driver failure that a user-mode VST3 plugin cannot cause directly. Suspected: a device driver, such as the USB audio interface, waking from power saving when Live opens the ASIO device. Not confirmed: the dump `C:\Windows\MEMORY.DMP` has not been analysed. An earlier unexpected restart (event 41) dates from 2026-02-25, before this project.
+- User recollection of the show: only the harmony distorted. It was a pitchless, noise-like sound, either as if the pitch shift failed or as if the pitch jumped wildly. It came and went with no clear trigger. Lowering and raising the input gain did not stop it. A band (drums, guitar, synth bass) played, with floor monitors (the user doubts the monitors reached the mic). It happened with both an SM58 and a cheap Behringer mic, sung at near-zero distance, the same as at home. No monitor speakers and no band recording are available for home tests.
+- Hypotheses (unconfirmed):
+  1. Band sound in the mic misleads detection. Changing the gain leaves the voice-to-band ratio unchanged, which matches the gain observation. The detector's level gate is -45 dBFS, so band sound between phrases can keep it running while chord keys are held.
+  2. CPU dropouts (the user's hypothesis). The noise may resemble a dropout. On the test machine, holding harmony notes adds roughly 30% CPU. At 44.1 kHz / 128 the block budget is 2.9 ms, and the detector's per-hop cost (one hop per 512 samples) lands in one block out of four. This also does not depend on input gain. To be investigated next, separately.
+
+Implementation status:
+
+- Follows `directions/2026-11-27-distortion-replay-harness.md`. Tooling only: no plugin source, parameter or DSP change, and no version bump (as with the 0.6.1 field diagnostics).
+- New console target `VoxChordReplay` (`tests/ReplayHarnessMain.cpp`, links `VoxChord` + `juce::juce_audio_utils`, not registered with CTest).
+  - It feeds a voice through `VoxChordAudioProcessor::processBlock` on the VST3 code path (undefined wrapper, so ch0 is read), with the mono input copied to L and R as in a Live mono track.
+  - The voice is a WAV recording (ch0; `--start` / `--length`) or a synthetic 7-note G3-D4 line at 44.1 kHz with a 1 s rest after the 4th note.
+  - MIDI comes from a `.mid` file or a held chord (default 62,67,71 from 0.10 s). File events are placed at their sample position inside the block, so blocks split as in a DAW. Notes held across `--start` are re-struck at the cut.
+  - Plugin parameters are set from arguments; the defaults are the plugin defaults.
+  - Interferers, scaled to an SNR against the voice's active RMS (50 ms windows within 30 dB of the loudest):
+    - white, pink (Kellet) and brown noise;
+    - harmonic tones;
+    - a synthetic band (kick, snare, hi-hat, low-passed saw bass E1-G1-A1-C2, guitar power chords; 120 BPM; plays through the rests);
+    - a background WAV.
+  - Optional closed-loop bleed of Stolon's own output (gain <= -3 dB, delay >= one block). The input is clamped at +/-8 and runaway samples are counted.
+  - Per run it writes the stereo output WAV, the mono input WAV actually fed (32-bit float), a per-block CSV of the pitch state, and a row of `summary.csv`.
+  - Summary metrics:
+    - voiced %, and jumps of the corrected pitch per second (> 100 cents, and > 900 cents);
+    - driven-pitch jumps (> 50 cents) and harmonic-correction changes;
+    - D4 gate toggles per second;
+    - deviation from the clean run at the same block;
+    - voiced % and gate-open % in blocks without voice (`gap*`);
+    - clamp hits, peaks, clipped samples and runaway samples.
+  - The D4 gate is re-derived in the harness from the pitch state after each block. This approximates the engine's per-render gate; the plugin does not expose the real one.
+  - `--matrix` runs 23 conditions (26 with `--bg`).
+
+Synthetic matrix (44.1 kHz, block 128, 4 voices, HQ, chord held throughout; `build/stolon-replay-synthetic-{mix,wet}.log`; without bleed, the mix and wet-only runs give identical detector metrics, because Dry/Wet does not reach the detector; with bleed they differ, because the signal fed back differs):
+
+| run | voiced% | gate toggles/s | octave flips/s | dev > 900 cents | gap voiced% |
+|---|---|---|---|---|---|
+| clean | 97.7 | 1.67 | 0 | - | 10.1 |
+| white / pink / brown, SNR 20-12 dB | 96.5-97.7 | 1.67 | 0-0.48 | 0-0.3% | 8.3-10.1 |
+| white / pink / brown, SNR 6 dB | 92.7-94.1 | 1.67-3.33 | 0-0.95 | 0-0.9% | 2.9-3.4 |
+| tone (233 + 349 Hz), SNR 20 dB | 88.8 | 17.1 | 0.24 | 0% | 82.5 |
+| tone, SNR 6 dB | 87.4 | 3.81 | 0.71 | 45.8% | 85.3 |
+| band, SNR 20 dB | 92.1 | 9.76 | 0 | 0% | 21.7 |
+| band, SNR 12 dB | 91.9 | 6.42 | 0.48 | 0.3% | 19.9 |
+| band, SNR 6 dB | 65.3 | 12.4 | 3.33 | 18.2% | 15.1 |
+| band, SNR 0 dB | 30.2 | 7.85 | 1.90 | 50.7% (median 1192 cents) | 13.6 |
+| bleed -30 to -6 dB, 8-30 ms | 95.4-97.7 | 1.67-5.47 (wet-only 30 ms) | 0 | 0% | 10.1-15.0 |
+
+- Broadband noise: robust down to 6 dB SNR, which agrees with E3.
+- Pitched background:
+  - A steady tone keeps the detector voiced through the rests (82-85% of rest blocks against 10% clean), so the harmony shifts the background while no one sings.
+  - The synthetic band makes the D4 gate toggle 6-12 times per second while singing (1.67 clean). This means the harmony switches between shifted and dry audio. From 6 dB SNR it also produces octave-type pitch errors.
+  - Every deviation above 50 cents is also above 900 cents, and every jump above 100 cents is also above 900 cents: the errors are octave/harmonic jumps, not gradual drift.
+- Feedback of Stolon's own output barely affects detection. For this material, this weakens the floor-monitor hypothesis.
+- What this does not show:
+  - The voice and band are synthetic.
+  - Nothing has been listened to yet.
+  - The gate is an approximation.
+  - Whether these detector symptoms sound like the show's noise.
+  - CPU load (not measured by this tool).
+
+Build status (agent; generator Visual Studio 18 2026):
+
+- Debug and Release: all targets build, 0 errors; no warnings in `tests/ReplayHarnessMain.cpp` (only the existing C4819 encoding warnings). Logs: `build/stolon-replay-{Debug,Release}-build.log`.
+- CTest 2/2 passed in Debug and in Release (`build/stolon-replay-ctest.log`).
+- Self-checks:
+  - The clean run's deviation columns are empty.
+  - `white_snr20` deviates by 0.3 cents (median).
+  - A repeated `--matrix` gives a byte-identical `summary.csv` and `band_snr6.wav`.
+  - A single `--interferer band --snr-db 6` run reproduces its matrix row.
+  - Exit code 2 for `--bleed-ms 2` at block 128, for a missing `--voice` file and for an unknown option.
+  - A hand-written `.mid` (a chord from 0 s to 2 s) with `--start 1.0`: the 3 notes are re-struck at the cut and released at 1.0 s.
+  - `--interferer bg` with a WAV background runs.
+
+User verification pending:
+
+- Listen (headphones, dev machine) to `build/replay/synthetic-wet/` `clean`, `band_snr12`, `band_snr6`, `band_snr0` and `tone_snr20`, and the same names in `synthetic-mix/`. Does any of them sound like the show's noise?
+- Test machine:
+  - Dry voice recordings in three styles with MIDI.
+  - The phone-speaker band test: hold a chord without singing while music plays near the mic, then sing over it.
+  - Dropouts with the "High performance" power plan and with buffer 256.
+  - 0.6.2 install checks.
+
 ## 0.6.2 Hide Input Source in VST3 and leave input routing to the host
 
 Date: 2026-11-27
