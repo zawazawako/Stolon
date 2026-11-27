@@ -164,6 +164,10 @@ void VoxChordAudioProcessorEditor::buildHeader()
     inputSourceBox.box().addItem ("Mix 1+2", 4);
     inputSourceBox.attachTo (state, voxchord::ParameterIDs::inputSource);
     headerPanel.addAndMakeVisible (inputSourceBox);
+    // In a host format the host routes the vocal input and the DSP always reads
+    // ch0/L, so the selector would do nothing. Hide it and leave its slot empty;
+    // PANIC keeps its position (layoutHeader is unchanged).
+    inputSourceBox.setVisible (processorRef.usesInputSourceSelection());
 
     // PANIC is an emergency control, so it is the one place a warm colour is
     // used - a muted red-brown, not an alarm red (design spec section 8.5).

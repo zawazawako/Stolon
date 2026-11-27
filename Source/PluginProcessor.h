@@ -95,6 +95,11 @@ public:
     bool isMonoOutputEnabledForUi() const noexcept;
     bool isPsolaEnabledForUi() const noexcept;
 
+    // Only Standalone chooses the vocal input with Input Source. In a host format
+    // such as VST3, physical input routing is the host's job and ch0/L is always
+    // used. The DSP and the editor both ask this, so they cannot disagree.
+    bool usesInputSourceSelection() const noexcept;
+
 private:
     static float calculatePeak (const juce::AudioBuffer<float>& buffer, int channels, int samples) noexcept;
     static float calculateChannelPeak (const juce::AudioBuffer<float>& buffer, int channel, int samples) noexcept;

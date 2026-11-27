@@ -1,5 +1,34 @@
 # VoxChord Test Log
 
+## 0.6.2 Hide Input Source in VST3 and leave input routing to the host
+
+Date: 2026-11-27
+
+Implementation status:
+
+- Follows `directions/2026-11-27-vst3-input-source.md`. Background: field-diagnostics E1 (0.6.1 entry below) showed that on the VST3 code path all four Input Source settings give identical results - the DSP reads ch0 only, and a signal on ch1 alone is silence. Reading ch0/L in VST3 is the 0518_5 design, but 0518_5 also said VST3 should have no physical-input selector, while the editor showed the `Input` dropdown in every format. In VST3 the dropdown could be changed and displayed the new value while doing nothing.
+- User decision: in VST3 the host owns input routing entirely; the plugin offers no input choice. Rejected alternatives: honour Input 1 / Input 2 / Mix 1+2 in VST3, or the full Standalone behaviour including Auto (Auto switches channel every block with no hold).
+- `VoxChordAudioProcessor::usesInputSourceSelection()` (public, noexcept) returns `wrapperType == wrapperType_Standalone`. `copyInputToDryBuffer()` and the editor both use it, so the DSP and the UI cannot disagree. The anonymous-namespace `isStandaloneWrapper()` was its only other definition and is removed. The branch result on the audio thread is unchanged.
+- Editor: the Input dropdown is still built and attached, but `setVisible (processorRef.usesInputSourceSelection())` hides it outside Standalone. `layoutHeader` is unchanged, so in VST3 the slot is left empty and PANIC keeps its position and size.
+- `inputSource` is now `AudioParameterChoiceAttributes().withAutomatable (false)`. ID, ParameterID version 1, name, choice strings/order and default (Auto) are unchanged.
+- `processor-regression` gains `inputRouting()`: a 220 Hz sine on ch1 only, Dry/Wet 0, 44.1 kHz, block 512, ~0.5 s, judged on the last block's output peak. VST3 with Input 2 and with Auto must be below 1e-4; Standalone with Input 2 and with Auto must exceed 0.05 (expected ~0.14 at the -3 dB Output default). The processor type is set with `AudioProcessor::setTypeOfNextNewPlugin` and reset to `wrapperType_Undefined` immediately, because JUCE keeps that thread-local value. It also checks that `inputSource` is not automatable and every other parameter still is.
+- Input-selection DSP (Auto / Input 1 / Input 2 / Mix 1+2, VST3 ch0 only), Input Gain position, bus layouts, all other parameters, MIDI handling and latency are unchanged.
+- README: VST3 users choose the vocal input in the DAW. The note explains setting the track to the microphone's mono input and the stereo-pair (`1/2`) pitfall. Version 0.6.2.
+- Context, not verified: Ableton's manual states that a Live track's device chain is always stereo and a mono input is copied to both left and right, so a track set to the microphone's mono input puts the voice on ch0. The user recalls their Live track input was mono. If so, this defect did not cause the reported wet distortion, which remains unexplained.
+- Side effect to note for UI checks: the device-free `--ui-preview` of `VoxChordProcessorTests` builds an undefined-wrapper processor, so it now shows the host-format header (Input hidden). The Standalone app still shows the dropdown.
+
+Build status:
+
+- Not built by agent. User will build.
+
+User verification pending:
+
+- Build Debug and Release; CTest `processor-regression` should report the five new `input routing:` checks as PASS.
+- Standalone: the `Input` dropdown is shown, and Auto / Input 1 / Input 2 / Mix 1+2 behave as before (mic on UR22C Input 2 with `Input 2` or `Auto` reaches the meters and the output).
+- VST3 in Live: the `Input` dropdown is absent, its slot is empty, and PANIC is in the same place and size. Note whether `Input Source` still appears in Live's automation chooser.
+- A Live Set saved with 0.6.1 opens normally with 0.6.2.
+- Optional: confirm the Live track input was mono (`Ext. In` -> `1` or `2`, not `1/2`), and that Stolon's own Input meter moves while singing.
+
 ## 0.6.1 Field-report investigation: Glide None, VST3 CPU, wet distortion
 
 Date: 2026-09-19

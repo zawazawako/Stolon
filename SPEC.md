@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
-Last updated: 2026-09-12
-Project version: 0.6.1
-Status: 0.6.1 beta candidate, Electronica UI system
+Last updated: 2026-11-27
+Project version: 0.6.2
+Status: 0.6.2 beta candidate, Electronica UI system
 
-This document describes the current VoxChord 0.6.1 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.6.2 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -23,7 +23,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.6.1`
+- CMake project version: `0.6.2`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Plugin formats: `VST3`, `Standalone`
@@ -65,7 +65,7 @@ Documentation split:
 - Accepts MIDI, does not produce MIDI, and is not a MIDI effect.
 - Handles Panic through an atomic request consumed at the start of `processBlock()`.
 - Selects mono vocal input, applies input gain, renders wet harmony and optional tuned lead, mixes dry/wet, applies output gain, then publishes meters.
-- VST3 uses channel 0/L as the vocal input; Standalone can use the `inputSource` selector.
+- VST3 uses channel 0/L as the vocal input; only Standalone uses (and shows) the `inputSource` selector. `usesInputSourceSelection()` (true only for `wrapperType_Standalone`) is the single predicate both the DSP and the editor use.
 - Debug startup self tests are disabled by default. They can be re-enabled in code for pitch detector or pitch shifter diagnostics.
 
 `Source/UI/Theme/UiColours.h`, `UiTypography.h`, `UiMetrics.h`
@@ -98,7 +98,7 @@ Documentation split:
 
 - Implements the live-oriented single-window GUI. It only decides where controls sit and how they are fed from the processor; how they look belongs to the shared UI layer.
 - Main areas: Header, Harmony, MIDI, and Level, each a `SectionPanel` that owns its controls.
-- Header contains logo/version, Input Gain, Output, Auto Tune, Input Source, Mono Out, High Quality, and PANIC.
+- Header contains logo/version, Input Gain, Output, Auto Tune, Input Source (Standalone only), Mono Out, High Quality, and PANIC.
 - Harmony contains Voices, Glide, Character, Spread, and Dry/Wet.
 - Character groups Type and Amount as one visible function.
 - MIDI area shows active notes, a display-only mini keyboard, and current MIDI delivery counters in Debug builds.
@@ -134,7 +134,7 @@ Input/output:
 - MIDI input is required.
 - MIDI output is disabled.
 - Standalone input source choices: Auto, Input 1, Input 2, Mix 1+2.
-- VST3 ignores `inputSource` and uses ch0/L from the host-provided audio input.
+- VST3 ignores `inputSource`, does not show it, and uses ch0/L from the host-provided audio input. Choosing the physical input is the host's job: a host track set to the microphone's mono input delivers the voice on ch0 (Ableton Live copies a mono input to both L and R).
 
 Per-block flow:
 
@@ -248,8 +248,9 @@ Smoothing:
 - Type: choice
 - Choices: `Auto`, `Input 1`, `Input 2`, `Mix 1+2`
 - Default: `Auto`
+- Not automatable (`withAutomatable (false)`).
 - Used by Standalone input selection.
-- Ignored by VST3 DSP routing.
+- Ignored by VST3 DSP routing and not shown in the VST3 editor.
 
 `leadTuneEnabled`
 
@@ -468,6 +469,7 @@ Input source selection:
 - Standalone Auto compares current block peaks of ch0 and ch1 and uses the louder channel when both exist.
 - Standalone Mix 1+2 uses `0.5 * (ch0 + ch1)` when both channels exist.
 - VST3 always uses ch0/L.
+- The Standalone/host-format split is decided by `usesInputSourceSelection()`.
 
 Wet rendering:
 
@@ -565,10 +567,10 @@ Header:
 - Logo/version area.
 - Input Gain and Output sliders with editable dB value labels.
 - Auto Tune toggle.
-- Input Source dropdown.
+- Input Source dropdown (Standalone only; hidden in VST3, where its slot is left empty).
 - Mono Out toggle.
 - High Quality toggle (engine selector). Its label text ends exactly at the left edge of the `Input` label text.
-- PANIC button. The Input Source box and PANIC form a right-hand column and share the same size.
+- PANIC button. The Input Source box and PANIC form a right-hand column and share the same size. In VST3 the Input Source box is hidden and PANIC keeps the same position and size.
 - The gain sliders and the three toggles sit left of that column as one block.
 
 Harmony:
@@ -635,7 +637,7 @@ When editing source code:
 
 `VoxChordProcessorTests` links the actual shared plugin processor. Run through CTest (`ctest --test-dir build -C Debug --output-on-failure`, and likewise Release).
 
-Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. These checks do not replace DAW integration tests or listening with a real microphone.
+Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. Input routing is checked per format: with a signal on ch1 only, a VST3-type processor stays silent for Input 2 and Auto, a Standalone-type processor passes it for Input 2 and Auto, and `inputSource` is the only non-automatable parameter. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. These checks do not replace DAW integration tests or listening with a real microphone.
 ## 0.6.0 input-loss recovery
 
 The message-thread device poll tracks every enabled, available MIDI input, including keyboards without mapping profiles. A lost or disabled input requests the existing atomic global Panic once on the observed transition (up to the existing one-second poll interval). Other inputs stay enabled. Adding/reconnecting an input, editing selection and unchanged polls do not request Panic. Global Panic releases all held voices; per-device voice ownership is not introduced. DSP, parameter IDs and reported latency are unchanged.

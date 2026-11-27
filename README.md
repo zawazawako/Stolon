@@ -4,7 +4,7 @@ Stolon is a Windows VST3 / Standalone digital choir plugin for live vocal perfor
 
 It takes a monophonic vocal input, listens to incoming MIDI notes, and generates playable harmony voices in real time. The goal is not to be a full vocal production suite, but a lightweight instrument-like effect that can be performed from a MIDI keyboard.
 
-Current version: `0.6.1` beta.
+Current version: `0.6.2` beta.
 
 ## What It Does
 
@@ -19,13 +19,13 @@ Current version: `0.6.1` beta.
 
 ## Current Status
 
-`0.6.1` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
+`0.6.2` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
 
 Known practical notes:
 
 - Monophonic vocal input is assumed. Polyphonic audio input is not supported.
-- VST3 uses the host-provided left/input channel as the vocal input.
-- Standalone can choose Auto, Input 1, Input 2, or Mix 1+2.
+- VST3: choose the vocal input in your DAW. The VST3 editor has no `Input` selector, and Stolon always reads the left channel of the track signal. Set the track's input to the mono input your microphone is plugged into (in Ableton Live: `Ext. In`, then `1` or `2`). Live copies a mono input to both left and right, so this works whichever physical input the microphone uses. If the track input is a stereo pair (`1/2`) and the microphone is on input 2 (the right side), Stolon reads only the left side and will not hear the voice.
+- Standalone: the `Input` selector chooses Auto, Input 1, Input 2, or Mix 1+2.
 - The two engines do not match in wet level: Classic sits roughly 7 dB below High Quality. This is expected — rebalance with `Dry/Wet` and `Output` when switching.
 - The `Retune` parameter (Lead Tune snap speed) has no on-screen knob by design. It defaults to instant hard-tune and is reachable through host automation.
 

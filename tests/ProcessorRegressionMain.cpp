@@ -356,6 +356,77 @@ void midiAllocation()
 #endif
     check (noNotes (*processor), "SysEx/clock ignored; following Note On/Off still handled");
 }
+
+std::unique_ptr<VoxChordAudioProcessor> makeProcessorOfType (juce::AudioProcessor::WrapperType type)
+{
+    // setTypeOfNextNewPlugin is thread-local and is not reset by JUCE, so put it
+    // back at once: every other test must keep building wrapperType_Undefined.
+    juce::AudioProcessor::setTypeOfNextNewPlugin (type);
+    auto processor = std::make_unique<VoxChordAudioProcessor>();
+    juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+    return processor;
+}
+
+// Feeds a 220 Hz sine on ch1 only (ch0 silent) through the dry path for ~0.5 s
+// and returns the output peak of the last block.
+float lastBlockPeakWithSignalOnCh1Only (juce::AudioProcessor::WrapperType type, float inputSource)
+{
+    constexpr double rate = 44100.0;
+    constexpr int blockSize = 512;
+    auto processor = makeProcessorOfType (type);
+    setParameter (*processor, "dryWet", 0.0f);
+    setParameter (*processor, "inputSource", inputSource);
+    processor->prepareToPlay (rate, blockSize);
+
+    juce::AudioBuffer<float> audio (2, blockSize);
+    juce::MidiBuffer midi;
+    auto peak = 0.0f;
+    for (int block = 0; block < 44; ++block)
+    {
+        audio.clear();
+        for (int i = 0; i < blockSize; ++i)
+            audio.setSample (1, i, 0.2f * std::sin (static_cast<float> (
+                2.0 * juce::MathConstants<double>::pi * 220.0 * (block * blockSize + i) / rate)));
+        processor->processBlock (audio, midi);
+        peak = audio.getMagnitude (0, blockSize);
+    }
+    return peak;
+}
+
+void inputRouting()
+{
+    constexpr float autoDetect = 0.0f, input2 = 2.0f;
+    constexpr float silent = 1.0e-4f, audible = 0.05f;
+    const auto vst3 = juce::AudioProcessor::wrapperType_VST3;
+    const auto standalone = juce::AudioProcessor::wrapperType_Standalone;
+
+    check (lastBlockPeakWithSignalOnCh1Only (vst3, input2) < silent,
+           "input routing: VST3 ignores Input 2 and reads ch0 only");
+    check (lastBlockPeakWithSignalOnCh1Only (vst3, autoDetect) < silent,
+           "input routing: VST3 ignores Auto and reads ch0 only");
+    check (lastBlockPeakWithSignalOnCh1Only (standalone, input2) > audible,
+           "input routing: Standalone Input 2 reads ch1");
+    check (lastBlockPeakWithSignalOnCh1Only (standalone, autoDetect) > audible,
+           "input routing: Standalone Auto picks the louder ch1");
+
+    auto processor = std::make_unique<VoxChordAudioProcessor>();
+    auto inputSourceFound = false, inputSourceAutomatable = true, othersAutomatable = true;
+    for (auto* parameter : processor->getParameters())
+    {
+        auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
+        if (withId != nullptr && withId->getParameterID() == "inputSource")
+        {
+            inputSourceFound = true;
+            inputSourceAutomatable = parameter->isAutomatable();
+        }
+        else
+        {
+            othersAutomatable &= parameter->isAutomatable();
+        }
+    }
+    check (inputSourceFound && ! inputSourceAutomatable && othersAutomatable,
+           "input routing: inputSource is not automatable, every other parameter still is");
+}
 }
 
 int main (int argc, char* argv[])
@@ -386,6 +457,7 @@ int main (int argc, char* argv[])
     resetClearsAudioHistory();
     invalidAudioAndState();
     formatMatrix();
+    inputRouting();
     midiAllocation();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;

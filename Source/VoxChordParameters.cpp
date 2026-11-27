@@ -120,7 +120,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         ParameterID { ParameterIDs::inputSource, 1 },
         "Input Source",
         juce::StringArray { "Auto", "Input 1", "Input 2", "Mix 1+2" },
-        0));
+        0,
+        // Only Standalone uses it, so hosts should not offer it for automation.
+        juce::AudioParameterChoiceAttributes().withAutomatable (false)));
 
     layout.add (std::make_unique<juce::AudioParameterBool> (
         ParameterID { ParameterIDs::leadTuneEnabled, 1 },

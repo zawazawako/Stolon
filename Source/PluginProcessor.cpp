@@ -12,11 +12,6 @@ namespace
         return set == juce::AudioChannelSet::mono()
             || set == juce::AudioChannelSet::stereo();
     }
-
-    bool isStandaloneWrapper (juce::AudioProcessor::WrapperType wrapperType) noexcept
-    {
-        return wrapperType == juce::AudioProcessor::wrapperType_Standalone;
-    }
 }
 
 VoxChordAudioProcessor::VoxChordAudioProcessor()
@@ -497,6 +492,11 @@ bool VoxChordAudioProcessor::getMonoOutputEnabled() const noexcept
     return monoOutputEnabledParameter->load (std::memory_order_relaxed) >= 0.5f;
 }
 
+bool VoxChordAudioProcessor::usesInputSourceSelection() const noexcept
+{
+    return wrapperType == juce::AudioProcessor::wrapperType_Standalone;
+}
+
 VoxChordAudioProcessor::InputSource VoxChordAudioProcessor::getInputSource() const noexcept
 {
     if (inputSourceParameter == nullptr)
@@ -607,8 +607,7 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
         return;
 
     const auto hasCh1 = inputChannels > 1 && buffer.getNumChannels() > 1;
-    const auto useStandaloneInputSelection = isStandaloneWrapper (wrapperType);
-    const auto source = useStandaloneInputSelection ? getInputSource() : InputSource::input1;
+    const auto source = usesInputSourceSelection() ? getInputSource() : InputSource::input1;
     auto autoSelectInput2 = false;
 
     if (source == InputSource::autoDetect && hasCh1)
