@@ -10,7 +10,7 @@ Documentation split:
 
 - `README.md`: User-facing overview, basic operation, and build notes.
 - `SPEC.md`: Developer-facing implementation details.
-- `TESTLOG.md`: Version-by-version changes, self-test results, and user verification history.
+- `TESTLOG.md`: Version-by-version changes, self-test results, and user verification history (latest entries; older ones are in `TESTLOG-archive/`).
 
 ## Current Baseline
 

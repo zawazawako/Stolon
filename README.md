@@ -137,7 +137,7 @@ Debug VST3 builds identify as `Stolon_dbg`, while Release builds identify as `St
 
 - `README.md`: User-facing overview, basic operation, and build notes.
 - `SPEC.md`: Current implementation details for developers.
-- `TESTLOG.md`: Version-by-version changes, test results, and user verification history.
+- `TESTLOG.md`: Version-by-version changes, test results, and user verification history (older entries are in `TESTLOG-archive/`).
 
 ## Limitations
 
