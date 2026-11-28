@@ -1,5 +1,93 @@
 # VoxChord Test Log
 
+## 0.6.2 CPU measurement in the replay harness (tooling only)
+
+Date: 2026-11-28
+
+Background:
+
+- User observation (2026-11-28): on the test machine (Windows 10, i7-1065G7 laptop, power plan Balanced), CPU use rises about 30% only while harmony is being generated. The pitchless noise at the show may have been CPU dropouts. Show setting: ASIO, 44.1 kHz, buffer 128, so each block has 2.902 ms.
+- Estimate from the code, before measuring:
+  - The YIN difference function (`SimpleChoirEngine.cpp` `detectPitchYin()`) does about 980,000 multiply-adds per analysis at 44.1 kHz (tau 1..553, 2048 - tau each).
+  - It accumulates into one float, so the adds run one after another and are not vectorised. JUCE's MSVC flags are `/Ox`, without `/fp:fast`.
+  - Analysis runs every 512 samples, so at buffer 128 all of it lands in one block in four.
+  - YIN only runs when the frame is at least -45 dBFS. That fits "only while singing"; with a band reaching the mic, it also runs between phrases.
+- Earlier E4 (0.6.1 field entry below) was measured at 48 kHz / 512 with the CPU running flat out. The show conditions had never been measured.
+
+Implementation status (follows `directions/2026-11-28-cpu-measurement.md`; the plugin is unchanged, version stays 0.6.2):
+
+- `VoxChordReplay` gains `--timing`.
+  - It times only the `processBlock` call with `steady_clock`.
+  - Each block is classified from the running sample count and the detector's frame RMS: `yin` (YIN ran), `gated` (analysed a frame below -45 dBFS) or `plain` (no analysis). The harness mirrors `rmsGateDb` as `detectorRmsGateDb`.
+  - It writes `<name>_timing.csv`, `cpu_summary.csv` and `cpu_machine.txt`. The machine record holds CPU, cores, OS, power source, power plan name, build type, pacing and the command line.
+  - A 2 s untimed warm-up runs on a separate processor instance before each timed condition.
+- `--pace realtime` waits to each block deadline without spinning, so the CPU idles between blocks as it would under an audio callback.
+  - The wait uses a high-resolution waitable timer, falling back to `timeBeginPeriod(1)` + `Sleep(1)`.
+  - The thread runs at `THREAD_PRIORITY_TIME_CRITICAL` with MMCSS "Pro Audio".
+  - The Windows code lives in `tests/ReplayPlatform.h` / `tests/ReplayPlatformWin.cpp`, linking `avrt`, `winmm` and `powrprof`.
+- `--seconds` loops the voice to a given length; `--repeat` pools several timed runs.
+- `--cpu-matrix` runs 13 timing-only conditions (no WAVs), with defaults of 20 s and 3 repeats (1 with realtime pacing). Chords are fixed; `--midi` and `--chord` are rejected.
+- `--compare <dirA> <dirB>` compares trace CSVs and WAVs of two folders. It reports byte identity, voiced/gate/hc mismatches, raw and driven pitch differences, whether the inputs were identical, and the output difference in dB. It writes `compare_vs_<dirA>.csv` in dirB.
+
+Build status (agent, at the user's request; generator Visual Studio 18 2026):
+
+- Debug and Release: all targets build, 0 errors, 0 warnings in the build logs. Logs: `build/stolon-cpu-{debug,release}-build.log`.
+- CTest 2/2 passed in Debug and Release. Logs: `build/stolon-cpu-{debug,release}-ctest.log`.
+- The standard matrix, rerun with the new binary (wet and mix), is byte-identical to the d6975ea outputs in all 23 conditions: CSV, input WAV and output WAV, plus `summary.csv`. The d6975ea outputs are kept as `build/replay/baseline-0.6.2-{wet,mix}`. Logs: `build/stolon-cpu-compare-{wet,mix}.log`.
+- `band_snr6` run without timing, with `--timing`, and with `--pace realtime`: outputs byte-identical in all three.
+- The Debug binary runs `--cpu-matrix --seconds 2 --repeat 1` to the end and prints the Debug warning.
+- Error exits:
+  - Exit 2: `--matrix --cpu-matrix`, `--cpu-matrix --midi`, `--cpu-matrix --chord`, `--pace bogus`, `--repeat 0`, `--seconds 0.5`, and `--compare` with one folder.
+  - Exit 1: `--compare` with a missing folder.
+
+Dev machine results (i7-1355U, 10 physical / 12 logical, Windows 11, AC, power plan Balanced; 44.1 kHz, block 128 unless noted, 20.5 s per run). Logs: `build/stolon-cpu-matrix-{realtime,offline}.log`. Outputs: `build/replay/cpu/synthetic-{realtime,offline}/`.
+
+Realtime pacing (MMCSS Pro Audio, high-resolution timer, 1 repeat):
+
+| condition | mean us | p99 us | max us | load % | YIN mean us | YIN max us | plain mean us |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| c01 silence | 52 | 95 | 286 | 1.8 | - | - | 50 |
+| c02 voice, no notes | 378 | 2096 | 2448 | 13.0 | 1628 | 2448 | 114 |
+| c03 voice, 4 voices | 390 | 2100 | 2354 | 13.4 | 1603 | 2354 | 132 |
+| c04 Warm 100% | 411 | 2150 | 2555 | 14.2 | 1672 | 2555 | 144 |
+| c05 Vowel 100% | 404 | 2117 | 2592 | 13.9 | 1655 | 2592 | 139 |
+| c06 Digital 100% | 400 | 2130 | 2532 | 13.8 | 1618 | 2532 | 141 |
+| c07 8 voices | 419 | 2173 | 2826 | 14.5 | 1677 | 2826 | 153 |
+| c08 Classic | 443 | 2203 | 2718 | 15.3 | 1686 | 2718 | 180 |
+| c09 Lead Tune | 414 | 2163 | 2440 | 14.3 | 1673 | 2440 | 148 |
+| c10 voice + band 6 dB | 502 | 2144 | 2456 | 17.3 | 1611 | 2456 | 133 |
+| c11 band only, chord held | 502 | 2151 | 2536 | 17.3 | 1613 | 2536 | 132 |
+| c12 block 256 | 760 | 2279 | 2794 | 13.1 | 1724 | 2794 | 241 |
+| c13 block 512 | 1495 | 2616 | 2745 | 12.9 | 1933 | 2745 | - |
+
+Offline (flat out, 3 repeats), main rows:
+
+- YIN blocks average 0.71-0.74 ms, plain blocks 0.05-0.07 ms; load 5.7-7.7%.
+- Silence: 15 us per block.
+- Single offline blocks reach 2.4-24.9 ms. Offline runs at normal thread priority, so these isolated maxima are OS preemption, not plugin cost. The paced runs, at raised priority, show no such outliers.
+
+Interpretation:
+
+- **YIN decides the worst block.**
+  - Realtime, buffer 128: a YIN block takes 1.6-1.7 ms on average, 2.1-2.2 ms at p99 (73-76% of the 2.9 ms budget), and up to 2.35-2.83 ms (81-97%).
+  - Every other block takes 0.11-0.18 ms.
+  - Nothing else comes close: voices, Character, Classic and Lead Tune each add 5-65 us to a plain block.
+- **Pacing roughly doubles the cost.** On Balanced, a YIN block takes 1.60 ms paced against 0.74 ms flat out, a 2.2x difference; plain blocks show 2.4x. With idle gaps between blocks the CPU lowers its clock, so an offline measurement such as E4 underestimates the show load.
+- **Average load:**
+  - Silence: 1.8%.
+  - Singing without notes: 13.0%.
+  - Singing with 4 voices: 13.4%.
+  - YIN accounts for about two thirds of the average (c03). The held notes themselves add little, because all eight PSOLA shifters already run once a first pitch has been detected.
+  - The user's "+30% while harmony plays" therefore matches "+YIN while singing". The test machine has a slower CPU, so it is consistent with the larger figure.
+- **A band keeps YIN running.** In c11 (band only, chord held, nobody singing), every analysis block ran YIN (1765 of 1765). In c03 (voice only), 534 of 1765 were gated during rests. Average load rises from 13.4% to 17.3% with the band.
+- **Against the safety margin**, Stolon's worst block should stay at or below 50% of the budget, because Live, the ASIO driver and other tracks share the same 2.9 ms. On the dev machine every YIN block exceeds 50% (c02: 852 of 7063 blocks over half the budget). The test machine (i7-1065G7, older and slower) is likely to exceed the full budget in YIN blocks. Its own measurement is pending.
+- The pre-measurement estimate (YIN serial sum, one block in four, sensitivity to clock speed) is confirmed.
+- Next: `directions/2026-11-28-yin-kernels.md` (SIMD and FFT difference functions, 0.6.3). On the harmony side, the plain-block cost (0.13 ms) is small, so no optimisation is needed there for the dropout question.
+
+User verification pending:
+
+- On the test machine, run the four measurements in `C:\dev\VST_Dev\StolonFieldData\to-test-machine\VoxChordReplay-cpu\README.txt`: Balanced/AC, High performance/AC, Balanced/battery, and offline. Bring the four folders back to `StolonFieldData\inbox`.
+
 ## 0.6.2 Replay harness for the live-show distortion (tooling only)
 
 Date: 2026-11-27

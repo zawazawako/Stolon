@@ -17,12 +17,21 @@
 // for a mono track input.
 //
 // Tooling only: no plugin, DSP or parameter behaviour is changed by this file.
+//
+// CPU measurement (directions/2026-11-28-cpu-measurement.md): --timing records
+// how long each processBlock call takes and whether the pitch detector ran YIN
+// in that block; --pace realtime sleeps between blocks like an audio callback,
+// so CPU clock scaling shows up; --cpu-matrix runs a set of conditions whose
+// differences give the cost breakdown; --compare checks two output folders.
+// Timing only observes: the audio and the per-block trace are unchanged.
 
 #include "../Source/PluginProcessor.h"
+#include "ReplayPlatform.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -41,6 +50,9 @@ constexpr double trailingSilenceSeconds = 0.5;
 constexpr double levelWindowSeconds = 0.050;
 constexpr double activeRangeDb = 30.0;
 constexpr int detectorHopSize = 512;          // SPEC "Pitch Detector"
+constexpr float detectorRmsGateDb = -45.0f;   // SimpleChoirEngine.h rmsGateDb: YIN is skipped below this
+constexpr double warmUpSeconds = 2.0;         // untimed run before each timed condition
+constexpr double cpuMatrixDefaultSeconds = 20.0;
 constexpr float gateOnConfidence = 0.75f;     // SimpleChoirEngine.cpp, D4 gate
 constexpr float gateOffConfidence = 0.55f;
 constexpr float runawayLimit = 8.0f;
@@ -94,6 +106,16 @@ struct Options
     float bleedMs = 15.0f;
 
     bool matrix = false;
+
+    // CPU measurement
+    bool timing = false;
+    bool realtimePace = false;
+    double seconds = -1.0; // < 0 = not given (no looping, or the --cpu-matrix default)
+    int repeat = 0;        // 0 = not given (1, or the --cpu-matrix default)
+    bool cpuMatrix = false;
+    bool chordGiven = false;
+    bool compare = false;
+    juce::String compareA, compareB;
 };
 
 const char* const characterNames[] = { "warm", "bright", "vowel", "digital" };
@@ -125,7 +147,18 @@ void printUsage()
         "  --bleed-db <dB>            feed Stolon's own output back into its input (<= -3 dB)\n"
         "  --bleed-ms <ms>            feedback delay, at least one block (default 15)\n"
         "\n"
-        "  --matrix                   run the standard set of conditions instead of a single run\n");
+        "  --matrix                   run the standard set of conditions instead of a single run\n"
+        "\n"
+        "CPU measurement\n"
+        "  --timing                   time every processBlock call; adds <name>_timing.csv, cpu_summary.csv\n"
+        "                             and cpu_machine.txt (audio and the per-block trace are unchanged)\n"
+        "  --pace <none|realtime>     realtime: sleep between blocks like an audio callback, at audio-thread\n"
+        "                             priority (Windows only; implies --timing). Default none\n"
+        "  --seconds <1-600>          loop the voice to this length\n"
+        "  --repeat <1-20>            timed repetitions per condition, pooled (default 1)\n"
+        "  --cpu-matrix               run the CPU set (13 conditions, timing only, no WAV); defaults\n"
+        "                             --seconds 20, --repeat 3 (1 with --pace realtime). Chords are fixed\n"
+        "  --compare <dirA> <dirB>    compare two output folders (trace CSVs and WAVs) and exit\n");
 }
 
 bool parseNumber (const juce::String& text, double& value)
@@ -178,6 +211,31 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             continue;
         }
 
+        if (key == "--timing")
+        {
+            options.timing = true;
+            continue;
+        }
+
+        if (key == "--cpu-matrix")
+        {
+            options.cpuMatrix = true;
+            continue;
+        }
+
+        if (key == "--compare")
+        {
+            if (i + 2 >= argc)
+            {
+                error = "--compare needs two folders";
+                return ParseResult::error;
+            }
+            options.compare = true;
+            options.compareA = argv[++i];
+            options.compareB = argv[++i];
+            continue;
+        }
+
         if (! key.startsWith ("--"))
         {
             error = "unexpected argument: " + key;
@@ -209,6 +267,7 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             if (! parseList (value, notes))
                 return bad();
             options.chord.clear();
+            options.chordGiven = true;
             for (const auto note : notes)
             {
                 if (note < 0.0 || note > 127.0 || note != std::floor (note))
@@ -268,6 +327,14 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
         else if (key == "--bg")               options.bgPath = value;
         else if (key == "--bleed-db")         { if (! parseRanged (value, -120.0, -3.0, number)) return bad(); options.bleedDb = static_cast<float> (number); }
         else if (key == "--bleed-ms")         { if (! parseRanged (value, 0.001, 1000.0, number)) return bad(); options.bleedMs = static_cast<float> (number); }
+        else if (key == "--pace")
+        {
+            if (value != "none" && value != "realtime")
+                return bad();
+            options.realtimePace = value == "realtime";
+        }
+        else if (key == "--seconds")          { if (! parseRanged (value, 1.0, 600.0, number)) return bad(); options.seconds = number; }
+        else if (key == "--repeat")           { if (! parseRanged (value, 1.0, 20.0, number) || number != std::floor (number)) return bad(); options.repeat = static_cast<int> (number); }
         else
         {
             error = "unknown option: " + key;
@@ -797,6 +864,38 @@ struct RunOutput
     int runawaySamples = 0;
 };
 
+// What the pitch detector did in a block. It analyses whenever the running
+// sample count reaches a multiple of the hop, and skips YIN when that frame is
+// below the RMS gate (SimpleChoirEngine::SimplePitchDetector::analyseFrame).
+enum class BlockCategory { yin, gated, plain };
+
+const char* categoryName (BlockCategory category)
+{
+    switch (category)
+    {
+        case BlockCategory::yin:   return "yin";
+        case BlockCategory::gated: return "gated";
+        case BlockCategory::plain: return "plain";
+    }
+    return "plain";
+}
+
+struct BlockTiming
+{
+    int repeat = 1;
+    size_t block = 0;
+    double timeSeconds = 0.0;
+    BlockCategory category = BlockCategory::plain;
+    double us = 0.0;
+};
+
+struct TimingContext
+{
+    bool realtime = false;                  // sleep to the block deadline after each block
+    int repeat = 1;
+    std::vector<BlockTiming>* sink = nullptr; // nullptr = pace only (warm-up)
+};
+
 void setParameter (VoxChordAudioProcessor& processor, const char* id, float value)
 {
     auto* parameter = processor.getValueTreeState().getParameter (id);
@@ -823,11 +922,19 @@ std::unique_ptr<VoxChordAudioProcessor> makeProcessor (const Options& options, d
 
 RunOutput runOnce (const Options& options, const RunConfig& config, const std::vector<float>& voice,
                    const std::vector<float>& interferer, const std::vector<bool>& blockActive,
-                   const std::vector<TimedMidi>& midi, double sampleRate)
+                   const std::vector<TimedMidi>& midi, double sampleRate,
+                   const TimingContext* timing = nullptr,
+                   size_t maxSamples = std::numeric_limits<size_t>::max())
 {
+    using Clock = std::chrono::steady_clock;
+
     const auto block = options.blockSize;
-    const auto length = voice.size();
+    auto length = voice.size();
+    if (maxSamples < length)
+        length = std::max (static_cast<size_t> (block), (maxSamples / static_cast<size_t> (block)) * static_cast<size_t> (block));
     auto processor = makeProcessor (options, sampleRate);
+    const auto blockPeriod = std::chrono::duration_cast<Clock::duration> (
+        std::chrono::duration<double> (static_cast<double> (block) / sampleRate));
 
     RunOutput run;
     run.input.assign (length, 0.0f);
@@ -845,6 +952,7 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
 
     for (size_t start = 0, blockIndex = 0; start < length; start += static_cast<size_t> (block), ++blockIndex)
     {
+        const auto blockStart = timing != nullptr ? Clock::now() : Clock::time_point {};
         auto sumIn = 0.0;
 
         for (auto i = 0; i < block; ++i)
@@ -881,7 +989,10 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
             ++nextMidi;
         }
 
+        // Only the plugin call is timed; the harness's own work is not.
+        const auto callStart = timing != nullptr ? Clock::now() : Clock::time_point {};
         processor->processBlock (buffer, midiBuffer);
+        const auto callEnd = timing != nullptr ? Clock::now() : Clock::time_point {};
 
         auto outPeak = 0.0f;
         for (auto i = 0; i < block; ++i)
@@ -908,10 +1019,169 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
         record.voiceActive = blockActive[blockIndex];
         record.gate = gate;
         record.outPeak = outPeak;
+
+        if (timing != nullptr)
+        {
+            if (timing->sink != nullptr)
+            {
+                const auto hop = static_cast<size_t> (detectorHopSize);
+                const auto analysed = (start + static_cast<size_t> (block)) / hop > start / hop;
+
+                BlockTiming entry;
+                entry.repeat = timing->repeat;
+                entry.block = blockIndex;
+                entry.timeSeconds = record.timeSeconds;
+                entry.category = ! analysed ? BlockCategory::plain
+                               : record.state.inputRmsDb >= detectorRmsGateDb ? BlockCategory::yin
+                                                                              : BlockCategory::gated;
+                entry.us = std::chrono::duration<double, std::micro> (callEnd - callStart).count();
+                timing->sink->push_back (entry);
+            }
+
+            if (timing->realtime)
+                replay::sleepUntil (blockStart + blockPeriod);
+        }
+
         run.blocks.push_back (record);
     }
 
     return run;
+}
+
+// ---------------------------------------------------------------------------
+// Timing statistics
+// ---------------------------------------------------------------------------
+struct Distribution
+{
+    size_t count = 0;
+    double mean = 0.0, p50 = 0.0, p95 = 0.0, p99 = 0.0, max = 0.0, sum = 0.0;
+};
+
+Distribution describe (std::vector<double> values)
+{
+    Distribution d;
+    d.count = values.size();
+    if (values.empty())
+        return d;
+
+    std::sort (values.begin(), values.end());
+    for (const auto v : values)
+        d.sum += v;
+
+    // Nearest rank: index = ceil(p / 100 * n) - 1.
+    auto rank = [&values] (double percent)
+    {
+        const auto n = static_cast<double> (values.size());
+        const auto index = static_cast<long long> (std::ceil (percent / 100.0 * n)) - 1;
+        return values[static_cast<size_t> (std::clamp<long long> (index, 0, static_cast<long long> (values.size()) - 1))];
+    };
+
+    d.mean = d.sum / static_cast<double> (values.size());
+    d.p50 = rank (50.0);
+    d.p95 = rank (95.0);
+    d.p99 = rank (99.0);
+    d.max = values.back();
+    return d;
+}
+
+struct TimingSummary
+{
+    std::string name;
+    double sampleRate = 0.0;
+    int block = 0;
+    double budgetUs = 0.0;
+    int repeats = 0;
+    Distribution all, yin, gated, plain;
+    size_t overBudget = 0, overHalfBudget = 0;
+};
+
+TimingSummary summariseTiming (const std::string& name, const std::vector<BlockTiming>& timings,
+                               double sampleRate, int block, int repeats)
+{
+    TimingSummary s;
+    s.name = name;
+    s.sampleRate = sampleRate;
+    s.block = block;
+    s.budgetUs = static_cast<double> (block) / sampleRate * 1.0e6;
+    s.repeats = repeats;
+
+    std::vector<double> all, yin, gated, plain;
+    for (const auto& t : timings)
+    {
+        all.push_back (t.us);
+        (t.category == BlockCategory::yin ? yin : t.category == BlockCategory::gated ? gated : plain).push_back (t.us);
+        s.overBudget += t.us > s.budgetUs ? 1 : 0;
+        s.overHalfBudget += t.us > 0.5 * s.budgetUs ? 1 : 0;
+    }
+
+    s.all = describe (std::move (all));
+    s.yin = describe (std::move (yin));
+    s.gated = describe (std::move (gated));
+    s.plain = describe (std::move (plain));
+    return s;
+}
+
+const char* const cpuSummaryHeader =
+    "name,sample_rate,block,budget_us,repeats,blocks,"
+    "mean_us,p50_us,p95_us,p99_us,max_us,load_pct,over_budget,over_half_budget,"
+    "yin_blocks,yin_mean_us,yin_p99_us,yin_max_us,"
+    "gated_blocks,gated_mean_us,"
+    "plain_blocks,plain_mean_us,plain_p99_us,plain_max_us\n";
+
+std::string formatUs (double value)
+{
+    char text[32];
+    std::snprintf (text, sizeof (text), "%.2f", value);
+    return text;
+}
+
+std::string cpuSummaryRow (const TimingSummary& s)
+{
+    auto stat = [] (const Distribution& d, double value) { return d.count == 0 ? std::string() : formatUs (value); };
+    const auto loadPct = s.all.count == 0 ? 0.0 : 100.0 * s.all.sum / (static_cast<double> (s.all.count) * s.budgetUs);
+
+    std::string row = s.name + "," + std::to_string (static_cast<int> (s.sampleRate)) + "," + std::to_string (s.block) + ","
+                    + formatUs (s.budgetUs) + "," + std::to_string (s.repeats) + "," + std::to_string (s.all.count) + ","
+                    + stat (s.all, s.all.mean) + "," + stat (s.all, s.all.p50) + "," + stat (s.all, s.all.p95) + ","
+                    + stat (s.all, s.all.p99) + "," + stat (s.all, s.all.max) + "," + formatUs (loadPct) + ","
+                    + std::to_string (s.overBudget) + "," + std::to_string (s.overHalfBudget) + ","
+                    + std::to_string (s.yin.count) + "," + stat (s.yin, s.yin.mean) + "," + stat (s.yin, s.yin.p99) + ","
+                    + stat (s.yin, s.yin.max) + ","
+                    + std::to_string (s.gated.count) + "," + stat (s.gated, s.gated.mean) + ","
+                    + std::to_string (s.plain.count) + "," + stat (s.plain, s.plain.mean) + ","
+                    + stat (s.plain, s.plain.p99) + "," + stat (s.plain, s.plain.max) + "\n";
+    return row;
+}
+
+void printTimingHeader (double budgetUs)
+{
+    std::printf ("\nbudget at the base block: %.1f us\n", budgetUs);
+    std::printf ("%-26s %5s %9s %9s %9s %7s %8s %9s %9s %9s\n",
+                 "name", "block", "mean_us", "p99_us", "max_us", "load%", "overBdgt", "yin_mean", "yin_max", "plain_mean");
+}
+
+void printTimingRow (const TimingSummary& s)
+{
+    auto stat = [] (const Distribution& d, double value) { return d.count == 0 ? std::string ("-") : formatUs (value); };
+    const auto loadPct = s.all.count == 0 ? 0.0 : 100.0 * s.all.sum / (static_cast<double> (s.all.count) * s.budgetUs);
+    std::printf ("%-26s %5d %9s %9s %9s %7.1f %8zu %9s %9s %9s\n",
+                 s.name.c_str(), s.block, stat (s.all, s.all.mean).c_str(), stat (s.all, s.all.p99).c_str(),
+                 stat (s.all, s.all.max).c_str(), loadPct, s.overBudget,
+                 stat (s.yin, s.yin.mean).c_str(), stat (s.yin, s.yin.max).c_str(), stat (s.plain, s.plain.mean).c_str());
+}
+
+std::string timingCsv (const std::vector<BlockTiming>& timings)
+{
+    std::string text = "repeat,block,time_s,category,block_us\n";
+    text.reserve (text.size() + timings.size() * 40);
+    char line[128];
+    for (const auto& t : timings)
+    {
+        std::snprintf (line, sizeof (line), "%d,%zu,%.4f,%s,%.2f\n",
+                       t.repeat, t.block, t.timeSeconds, categoryName (t.category), t.us);
+        text += line;
+    }
+    return text;
 }
 
 // ---------------------------------------------------------------------------
@@ -1200,6 +1470,568 @@ std::vector<RunConfig> matrixConfigs (bool withBackground)
 
     return configs;
 }
+
+// ---------------------------------------------------------------------------
+// CPU measurement: machine record, pacing guard
+// ---------------------------------------------------------------------------
+std::string joinCommandLine (int argc, char* argv[])
+{
+    std::string text;
+    for (auto i = 0; i < argc; ++i)
+        text += (i == 0 ? "" : " ") + std::string (argv[i]);
+    return text;
+}
+
+std::string machineText (const Options& options, double sampleRate, double seconds,
+                         const std::string& paceDescription, const std::string& commandLine)
+{
+    const auto power = replay::queryPowerInfo();
+   #if JUCE_DEBUG
+    const char* buildType = "Debug";
+   #else
+    const char* buildType = "Release";
+   #endif
+
+    char settings[256];
+    std::snprintf (settings, sizeof (settings), "sample_rate  : %.0f  block: %d  seconds: %s  repeat: %d\n",
+                   sampleRate, options.blockSize,
+                   seconds > 0.0 ? juce::String (seconds, 1).toRawUTF8() : "voice length", options.repeat);
+
+    std::string text;
+    text += "date         : " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H:%M:%S").toStdString() + "\n";
+    text += "cpu          : " + juce::SystemStats::getCpuModel().toStdString() + "\n";
+    text += "cores        : " + std::to_string (juce::SystemStats::getNumPhysicalCpus()) + " physical / "
+          + std::to_string (juce::SystemStats::getNumCpus()) + " logical\n";
+    text += "cpu_mhz      : " + std::to_string (juce::SystemStats::getCpuSpeedInMegahertz()) + "\n";
+    text += "os           : " + juce::SystemStats::getOperatingSystemName().toStdString() + "\n";
+    text += "power_source : " + power.source + "\n";
+    text += "power_plan   : " + power.plan + "\n";
+    text += std::string ("build        : ") + buildType + "\n";
+    text += "pace         : " + (options.realtimePace ? "realtime (" + paceDescription + ")" : std::string ("offline")) + "\n";
+    text += settings;
+    text += "command      : " + commandLine + "\n";
+    return text;
+}
+
+void announceMachine (const std::string& text)
+{
+    std::printf ("%s", text.c_str());
+   #if JUCE_DEBUG
+    std::printf ("warning: Debug build: timings are not representative\n");
+   #endif
+}
+
+// Ends realtime pacing on every exit path, including errors.
+struct PacingGuard
+{
+    bool active = false;
+    std::string description;
+
+    bool begin()
+    {
+        active = replay::beginRealtimePacing (description);
+        return active;
+    }
+
+    ~PacingGuard()
+    {
+        if (active)
+            replay::endRealtimePacing();
+    }
+};
+
+std::vector<bool> computeBlockActive (const std::vector<float>& samples, int block, double maxWindowDb)
+{
+    std::vector<bool> active;
+    for (size_t start = 0; start < samples.size(); start += static_cast<size_t> (block))
+    {
+        auto sum = 0.0;
+        for (size_t i = start; i < start + static_cast<size_t> (block); ++i)
+            sum += static_cast<double> (samples[i]) * samples[i];
+        active.push_back (meanSquareDb (sum, static_cast<size_t> (block)) >= maxWindowDb - activeRangeDb);
+    }
+    return active;
+}
+
+void padToBlock (std::vector<float>& samples, int block)
+{
+    const auto remainder = samples.size() % static_cast<size_t> (block);
+    if (remainder != 0)
+        samples.resize (samples.size() + static_cast<size_t> (block) - remainder, 0.0f);
+}
+
+void loopTo (std::vector<float>& samples, size_t target)
+{
+    if (samples.empty() || samples.size() >= target)
+    {
+        if (samples.size() > target)
+            samples.resize (target);
+        return;
+    }
+
+    const auto original = samples;
+    samples.reserve (target);
+    while (samples.size() < target)
+    {
+        const auto take = std::min (original.size(), target - samples.size());
+        samples.insert (samples.end(), original.begin(), original.begin() + static_cast<std::ptrdiff_t> (take));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// CPU matrix
+// ---------------------------------------------------------------------------
+struct CpuConfig
+{
+    enum class Input { silence, voice, voiceBand, bandOnly };
+
+    std::string name;
+    Input input = Input::voice;
+    std::vector<int> notes;
+    int voices = -1;        // -1 = keep the base setting
+    int characterType = -1;
+    float character = -1.0f;
+    int highQuality = -1;
+    int leadTune = -1;
+    int block = -1;
+};
+
+std::vector<CpuConfig> cpuMatrixConfigs()
+{
+    using Input = CpuConfig::Input;
+    const std::vector<int> chord4 { 60, 64, 67, 71 };
+    const std::vector<int> chord8 { 55, 60, 62, 64, 67, 69, 71, 74 };
+
+    std::vector<CpuConfig> configs;
+    auto add = [&configs] (const char* name, Input input, const std::vector<int>& notes)
+    {
+        CpuConfig config;
+        config.name = name;
+        config.input = input;
+        config.notes = notes;
+        configs.push_back (config);
+        return configs.size() - 1;
+    };
+
+    add ("c01_silence", Input::silence, {});
+    add ("c02_voice_nonotes", Input::voice, {});
+    add ("c03_voice_4v", Input::voice, chord4);
+    { const auto i = add ("c04_voice_4v_warm100", Input::voice, chord4); configs[i].characterType = 0; configs[i].character = 1.0f; }
+    { const auto i = add ("c05_voice_4v_vowel100", Input::voice, chord4); configs[i].characterType = 2; configs[i].character = 1.0f; }
+    { const auto i = add ("c06_voice_4v_digital100", Input::voice, chord4); configs[i].characterType = 3; configs[i].character = 1.0f; }
+    { const auto i = add ("c07_voice_8v", Input::voice, chord8); configs[i].voices = 8; }
+    { const auto i = add ("c08_voice_4v_classic", Input::voice, chord4); configs[i].highQuality = 0; }
+    { const auto i = add ("c09_voice_4v_leadtune", Input::voice, chord4); configs[i].leadTune = 1; }
+    add ("c10_band6_4v", Input::voiceBand, chord4);
+    add ("c11_bandonly_4v", Input::bandOnly, chord4);
+    { const auto i = add ("c12_voice_4v_b256", Input::voice, chord4); configs[i].block = 256; }
+    { const auto i = add ("c13_voice_4v_b512", Input::voice, chord4); configs[i].block = 512; }
+    return configs;
+}
+
+int runCpuMatrix (const Options& options, const std::vector<float>& baseVoice, double sampleRate,
+                  const juce::String& voiceName, const juce::String& voiceDescription, const std::string& commandLine)
+{
+    constexpr float bandSnrDb = 6.0f;
+
+    const auto level = measureActiveLevel (baseVoice, sampleRate);
+    if (level.maxWindowDb <= -199.0)
+    {
+        std::fprintf (stderr, "error: the voice is silent\n");
+        return exitUsage;
+    }
+
+    const auto outDir = options.outDir.isNotEmpty()
+                            ? resolvePath (options.outDir)
+                            : juce::File::getCurrentWorkingDirectory().getChildFile ("build/replay/cpu")
+                                  .getChildFile (voiceName + (options.realtimePace ? "-realtime" : "-offline"));
+    if (! outDir.createDirectory())
+    {
+        std::fprintf (stderr, "error: cannot create %s\n", outDir.getFullPathName().toRawUTF8());
+        return exitFailure;
+    }
+
+    PacingGuard pacing;
+    if (options.realtimePace)
+        pacing.begin();
+
+    const auto machine = machineText (options, sampleRate, options.seconds, pacing.description, commandLine);
+    std::printf ("Stolon replay harness - CPU matrix (VST3 code path)\n");
+    announceMachine (machine);
+    std::printf ("voice        : %s, %.1f s per run\n", voiceDescription.toRawUTF8(),
+                 static_cast<double> (baseVoice.size()) / sampleRate);
+    std::printf ("output       : %s\n", outDir.getFullPathName().toRawUTF8());
+
+    if (! writeTextFile (outDir.getChildFile ("cpu_machine.txt"), machine))
+    {
+        std::fprintf (stderr, "error: failed to write cpu_machine.txt\n");
+        return exitFailure;
+    }
+
+    std::string summary = cpuSummaryHeader;
+    printTimingHeader (static_cast<double> (options.blockSize) / sampleRate * 1.0e6);
+
+    for (const auto& cpu : cpuMatrixConfigs())
+    {
+        auto o = options;
+        o.chord = cpu.notes;
+        if (cpu.voices > 0)         o.voices = cpu.voices;
+        if (cpu.characterType >= 0) o.characterType = cpu.characterType;
+        if (cpu.character >= 0.0f)  o.character = cpu.character;
+        if (cpu.highQuality >= 0)   o.highQuality = cpu.highQuality == 1;
+        if (cpu.leadTune >= 0)      o.leadTune = cpu.leadTune == 1;
+        if (cpu.block > 0)          o.blockSize = cpu.block;
+
+        const auto silentVoice = cpu.input == CpuConfig::Input::silence || cpu.input == CpuConfig::Input::bandOnly;
+        auto voice = baseVoice;
+        padToBlock (voice, o.blockSize);
+        const auto length = voice.size();
+        const auto blockActive = computeBlockActive (voice, o.blockSize, level.maxWindowDb);
+
+        std::vector<float> interferer (length, 0.0f);
+        if (cpu.input == CpuConfig::Input::voiceBand || cpu.input == CpuConfig::Input::bandOnly)
+        {
+            // Same scaling for c10 and c11: the band sits 6 dB below the voice's active level.
+            interferer = makeInterferer (InterfererType::band, length, sampleRate, o, nullptr);
+            scaleTo (interferer, wholeRms (interferer), level.rms / std::pow (10.0, bandSnrDb / 20.0));
+        }
+
+        if (silentVoice)
+            std::fill (voice.begin(), voice.end(), 0.0f);
+
+        std::vector<TimedMidi> midi;
+        juce::String midiDescription, error;
+        if (! buildMidi (o, sampleRate, static_cast<juce::int64> (length), midi, midiDescription, error))
+        {
+            std::fprintf (stderr, "error: %s\n", error.toRawUTF8());
+            return exitFailure;
+        }
+
+        RunConfig run;
+        run.name = cpu.name;
+
+        const TimingContext warmUp { options.realtimePace, 1, nullptr };
+        runOnce (o, run, voice, interferer, blockActive, midi, sampleRate, &warmUp,
+                 static_cast<size_t> (std::llround (warmUpSeconds * sampleRate)));
+
+        std::vector<BlockTiming> timings;
+        for (auto repeat = 1; repeat <= options.repeat; ++repeat)
+        {
+            const TimingContext context { options.realtimePace, repeat, &timings };
+            runOnce (o, run, voice, interferer, blockActive, midi, sampleRate, &context);
+        }
+
+        const auto result = summariseTiming (cpu.name, timings, sampleRate, o.blockSize, options.repeat);
+        if (! writeTextFile (outDir.getChildFile (cpu.name + "_timing.csv"), timingCsv (timings)))
+        {
+            std::fprintf (stderr, "error: failed to write %s_timing.csv\n", cpu.name.c_str());
+            return exitFailure;
+        }
+
+        summary += cpuSummaryRow (result);
+        printTimingRow (result);
+        std::fflush (stdout);
+    }
+
+    if (! writeTextFile (outDir.getChildFile ("cpu_summary.csv"), summary))
+    {
+        std::fprintf (stderr, "error: failed to write cpu_summary.csv\n");
+        return exitFailure;
+    }
+
+    std::printf ("\ncategories: yin = the detector ran YIN in the block; gated = it analysed a frame below %.0f dBFS;\n"
+                 "plain = no analysis. Budget = block / sample rate. Only the processBlock call is timed.\n",
+                 static_cast<double> (detectorRmsGateDb));
+    std::printf ("done\n");
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// Compare mode
+// ---------------------------------------------------------------------------
+struct CsvTable
+{
+    juce::StringArray header;
+    std::vector<juce::StringArray> rows;
+
+    int column (const char* name) const { return header.indexOf (name); }
+};
+
+bool readCsv (const juce::File& file, CsvTable& table)
+{
+    juce::StringArray lines;
+    file.readLines (lines);
+    if (lines.isEmpty())
+        return false;
+
+    table.header = juce::StringArray::fromTokens (lines[0], ",", "");
+    for (auto i = 1; i < lines.size(); ++i)
+        if (lines[i].trim().isNotEmpty())
+            table.rows.push_back (juce::StringArray::fromTokens (lines[i], ",", ""));
+    return true;
+}
+
+bool readWavBuffer (const juce::File& file, juce::AudioBuffer<float>& buffer)
+{
+    auto stream = file.createInputStream();
+    if (stream == nullptr)
+        return false;
+
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (stream.release(), true));
+    if (reader == nullptr || reader->lengthInSamples > std::numeric_limits<int>::max() / 2)
+        return false;
+
+    const auto length = static_cast<int> (reader->lengthInSamples);
+    buffer.setSize (static_cast<int> (reader->numChannels), length);
+    return reader->read (&buffer, 0, length, 0, true, true);
+}
+
+struct CompareRow
+{
+    std::string name;
+    size_t rows = 0;
+    bool rowsMismatch = false;
+    bool csvIdentical = false;
+    std::optional<size_t> voicedMismatch, gateMismatch, hcMismatch, rawOver1c;
+    std::optional<double> rawMaxCents, drivenMaxCents;
+    std::string inputIdentical = "-";
+    std::string wavIdentical = "-";
+    std::string wavMaxAbs = "-";
+    std::string wavDiffDb = "-";
+};
+
+std::optional<size_t> countMismatch (const CsvTable& a, const CsvTable& b, const char* column, size_t rows)
+{
+    const auto ca = a.column (column);
+    const auto cb = b.column (column);
+    if (ca < 0 || cb < 0)
+        return {};
+
+    size_t count = 0;
+    for (size_t r = 0; r < rows; ++r)
+        count += a.rows[r][ca].getIntValue() != b.rows[r][cb].getIntValue() ? 1 : 0;
+    return count;
+}
+
+// Largest pitch difference in cents over rows where both sides report a pitch;
+// optionally counts rows above one cent.
+std::optional<double> maxCentsDifference (const CsvTable& a, const CsvTable& b, const char* column, size_t rows,
+                                          size_t* rowsOverOneCent)
+{
+    const auto ca = a.column (column);
+    const auto cb = b.column (column);
+    if (ca < 0 || cb < 0)
+        return {};
+
+    auto maximum = 0.0;
+    size_t over = 0;
+    for (size_t r = 0; r < rows; ++r)
+    {
+        const auto x = a.rows[r][ca].getDoubleValue();
+        const auto y = b.rows[r][cb].getDoubleValue();
+        if (x <= 0.0 || y <= 0.0)
+            continue;
+        const auto difference = std::abs (1200.0 * std::log2 (y / x));
+        maximum = std::max (maximum, difference);
+        over += difference > 1.0 ? 1 : 0;
+    }
+
+    if (rowsOverOneCent != nullptr)
+        *rowsOverOneCent = over;
+    return maximum;
+}
+
+CompareRow compareRun (const juce::File& dirA, const juce::File& dirB, const juce::String& name)
+{
+    CompareRow row;
+    row.name = name.toStdString();
+
+    const auto csvA = dirA.getChildFile (name + ".csv");
+    const auto csvB = dirB.getChildFile (name + ".csv");
+    row.csvIdentical = csvA.hasIdenticalContentTo (csvB);
+
+    CsvTable a, b;
+    if (readCsv (csvA, a) && readCsv (csvB, b))
+    {
+        row.rows = std::min (a.rows.size(), b.rows.size());
+        row.rowsMismatch = a.rows.size() != b.rows.size();
+
+        // Guard against short rows before indexing columns.
+        const auto width = std::min (a.header.size(), b.header.size());
+        for (size_t r = 0; r < row.rows; ++r)
+            if (a.rows[r].size() < width || b.rows[r].size() < width)
+                row.rows = r;
+
+        row.voicedMismatch = countMismatch (a, b, "voiced", row.rows);
+        row.gateMismatch = countMismatch (a, b, "gate", row.rows);
+        row.hcMismatch = countMismatch (a, b, "hc_mode", row.rows);
+        size_t over = 0;
+        row.rawMaxCents = maxCentsDifference (a, b, "raw_hz", row.rows, &over);
+        if (row.rawMaxCents.has_value())
+            row.rawOver1c = over;
+        row.drivenMaxCents = maxCentsDifference (a, b, "driven_hz", row.rows, nullptr);
+    }
+
+    const auto inA = dirA.getChildFile (name + "_in.wav");
+    const auto inB = dirB.getChildFile (name + "_in.wav");
+    if (inA.existsAsFile() && inB.existsAsFile())
+        row.inputIdentical = inA.hasIdenticalContentTo (inB) ? "yes" : "INPUT DIFFERS";
+
+    const auto wavA = dirA.getChildFile (name + ".wav");
+    const auto wavB = dirB.getChildFile (name + ".wav");
+    if (wavA.existsAsFile() && wavB.existsAsFile())
+    {
+        if (wavA.hasIdenticalContentTo (wavB))
+        {
+            row.wavIdentical = "yes";
+            row.wavMaxAbs = "0";
+            row.wavDiffDb = "identical";
+        }
+        else
+        {
+            row.wavIdentical = "no";
+            juce::AudioBuffer<float> x, y;
+            if (! readWavBuffer (wavA, x) || ! readWavBuffer (wavB, y))
+            {
+                row.wavDiffDb = "unreadable";
+            }
+            else if (x.getNumChannels() != y.getNumChannels() || x.getNumSamples() != y.getNumSamples())
+            {
+                row.wavDiffDb = "shape differs";
+            }
+            else
+            {
+                auto maxAbs = 0.0;
+                auto diffEnergy = 0.0;
+                auto refEnergy = 0.0;
+                for (auto channel = 0; channel < x.getNumChannels(); ++channel)
+                {
+                    for (auto i = 0; i < x.getNumSamples(); ++i)
+                    {
+                        const double p = x.getSample (channel, i);
+                        const double q = y.getSample (channel, i);
+                        maxAbs = std::max (maxAbs, std::abs (q - p));
+                        diffEnergy += (q - p) * (q - p);
+                        refEnergy += p * p;
+                    }
+                }
+
+                char text[32];
+                std::snprintf (text, sizeof (text), "%.3g", maxAbs);
+                row.wavMaxAbs = text;
+                if (diffEnergy <= 0.0)
+                    row.wavDiffDb = "identical";
+                else if (refEnergy <= 0.0)
+                    row.wavDiffDb = "reference silent";
+                else
+                {
+                    std::snprintf (text, sizeof (text), "%.1f", 10.0 * std::log10 (diffEnergy / refEnergy));
+                    row.wavDiffDb = text;
+                }
+            }
+        }
+    }
+
+    return row;
+}
+
+int runCompare (const Options& options)
+{
+    const auto dirA = resolvePath (options.compareA);
+    const auto dirB = resolvePath (options.compareB);
+
+    for (const auto& dir : { dirA, dirB })
+    {
+        if (! dir.isDirectory())
+        {
+            std::fprintf (stderr, "error: folder not found: %s\n", dir.getFullPathName().toRawUTF8());
+            return exitFailure;
+        }
+    }
+
+    auto files = dirA.findChildFiles (juce::File::findFiles, false, "*.csv");
+    std::sort (files.begin(), files.end(),
+               [] (const juce::File& x, const juce::File& y) { return x.getFileName() < y.getFileName(); });
+
+    auto optionalCount = [] (const std::optional<size_t>& value)
+    {
+        return value.has_value() ? std::to_string (*value) : std::string ("-");
+    };
+    auto optionalCents = [] (const std::optional<double>& value)
+    {
+        if (! value.has_value())
+            return std::string ("-");
+        char text[32];
+        std::snprintf (text, sizeof (text), "%.4f", *value);
+        return std::string (text);
+    };
+
+    std::printf ("compare A: %s\n        B: %s\n", dirA.getFullPathName().toRawUTF8(), dirB.getFullPathName().toRawUTF8());
+    std::printf ("\n%-28s %6s %4s %5s %6s %6s %6s %10s %6s %10s %13s %5s %10s %10s\n",
+                 "name", "rows", "rowN", "csvId", "voicMm", "gateMm", "hcMm", "rawMaxC", "raw>1c", "drvMaxC",
+                 "inputId", "wavId", "wavMaxAbs", "wavDiffDb");
+
+    std::string csv = "name,rows,rows_mismatch,csv_identical,voiced_mismatch,gate_mismatch,hc_mismatch,raw_max_dcents,"
+                      "raw_over1c_rows,driven_max_dcents,input_identical,wav_identical,wav_max_abs_diff,wav_diff_db\n";
+    auto compared = 0;
+    juce::StringArray missing;
+
+    for (const auto& file : files)
+    {
+        const auto fileName = file.getFileName();
+        if (fileName == "summary.csv" || fileName == "cpu_summary.csv"
+            || fileName.startsWith ("compare_") || fileName.endsWith ("_timing.csv"))
+            continue;
+
+        if (! dirB.getChildFile (fileName).existsAsFile())
+        {
+            missing.add (fileName);
+            continue;
+        }
+
+        const auto row = compareRun (dirA, dirB, file.getFileNameWithoutExtension());
+        ++compared;
+
+        std::printf ("%-28s %6zu %4s %5s %6s %6s %6s %10s %6s %10s %13s %5s %10s %10s\n",
+                     row.name.c_str(), row.rows, row.rowsMismatch ? "DIFF" : "ok", row.csvIdentical ? "yes" : "no",
+                     optionalCount (row.voicedMismatch).c_str(), optionalCount (row.gateMismatch).c_str(),
+                     optionalCount (row.hcMismatch).c_str(), optionalCents (row.rawMaxCents).c_str(),
+                     optionalCount (row.rawOver1c).c_str(), optionalCents (row.drivenMaxCents).c_str(),
+                     row.inputIdentical.c_str(), row.wavIdentical.c_str(), row.wavMaxAbs.c_str(), row.wavDiffDb.c_str());
+
+        csv += row.name + "," + std::to_string (row.rows) + "," + (row.rowsMismatch ? "1" : "0") + ","
+             + (row.csvIdentical ? "1" : "0") + "," + optionalCount (row.voicedMismatch) + ","
+             + optionalCount (row.gateMismatch) + "," + optionalCount (row.hcMismatch) + ","
+             + optionalCents (row.rawMaxCents) + "," + optionalCount (row.rawOver1c) + ","
+             + optionalCents (row.drivenMaxCents) + "," + row.inputIdentical + "," + row.wavIdentical + ","
+             + row.wavMaxAbs + "," + row.wavDiffDb + "\n";
+    }
+
+    for (const auto& name : missing)
+        std::printf ("not in B: %s\n", name.toRawUTF8());
+
+    const auto summaryA = dirA.getChildFile ("summary.csv");
+    const auto summaryB = dirB.getChildFile ("summary.csv");
+    if (summaryA.existsAsFile() && summaryB.existsAsFile())
+        std::printf ("summary.csv identical: %s\n", summaryA.hasIdenticalContentTo (summaryB) ? "yes" : "no");
+
+    if (compared == 0)
+    {
+        std::fprintf (stderr, "error: nothing to compare\n");
+        return exitFailure;
+    }
+
+    const auto report = dirB.getChildFile ("compare_vs_" + dirA.getFileName() + ".csv");
+    if (! writeTextFile (report, csv))
+    {
+        std::fprintf (stderr, "error: failed to write %s\n", report.getFullPathName().toRawUTF8());
+        return exitFailure;
+    }
+
+    std::printf ("compared %d run(s); report: %s\n", compared, report.getFullPathName().toRawUTF8());
+    return 0;
+}
 } // namespace
 
 int main (int argc, char* argv[])
@@ -1227,6 +2059,41 @@ int main (int argc, char* argv[])
         std::fprintf (stderr, "error: %s\n", message.toRawUTF8());
         return exitUsage;
     };
+
+    // Mode checks ------------------------------------------------------------
+    if (options.compare)
+    {
+        if (options.matrix || options.cpuMatrix)
+            return usageError ("--compare cannot be combined with --matrix or --cpu-matrix");
+        return runCompare (options);
+    }
+
+    if (options.matrix && options.cpuMatrix)
+        return usageError ("--matrix and --cpu-matrix cannot be used together");
+
+    if (options.cpuMatrix && (options.midiPath.isNotEmpty() || options.chordGiven))
+        return usageError ("--cpu-matrix uses fixed chords; --midi and --chord are not allowed");
+
+    if (options.realtimePace)
+    {
+        if (! replay::isRealtimePacingSupported())
+            return usageError ("--pace realtime is only supported on Windows");
+        options.timing = true;
+    }
+
+    if (options.cpuMatrix)
+    {
+        options.timing = true;
+        if (options.seconds < 0.0)
+            options.seconds = cpuMatrixDefaultSeconds;
+        if (options.repeat == 0)
+            options.repeat = options.realtimePace ? 1 : 3;
+    }
+
+    if (options.repeat == 0)
+        options.repeat = 1;
+
+    const auto commandLine = joinCommandLine (argc, argv);
 
     // Voice ------------------------------------------------------------------
     Signal voice;
@@ -1257,10 +2124,18 @@ int main (int argc, char* argv[])
     const auto sampleRate = voice.sampleRate;
     const auto block = options.blockSize;
 
+    if (options.seconds > 0.0)
+    {
+        loopTo (voice.samples, static_cast<size_t> (std::llround (options.seconds * sampleRate)));
+        voiceDescription << ", looped to " << juce::String (options.seconds, 1) << " s";
+    }
+
     voice.samples.resize (voice.samples.size() + static_cast<size_t> (std::llround (trailingSilenceSeconds * sampleRate)), 0.0f);
-    const auto remainder = voice.samples.size() % static_cast<size_t> (block);
-    if (remainder != 0)
-        voice.samples.resize (voice.samples.size() + static_cast<size_t> (block) - remainder, 0.0f);
+
+    if (options.cpuMatrix)
+        return runCpuMatrix (options, voice.samples, sampleRate, voiceName, voiceDescription, commandLine);
+
+    padToBlock (voice.samples, block);
 
     const auto length = voice.samples.size();
     const auto level = measureActiveLevel (voice.samples, sampleRate);
@@ -1268,14 +2143,7 @@ int main (int argc, char* argv[])
         return usageError ("the voice is silent");
 
     // Per-block voice activity from the clean voice.
-    std::vector<bool> blockActive;
-    for (size_t start = 0; start < length; start += static_cast<size_t> (block))
-    {
-        auto sum = 0.0;
-        for (size_t i = start; i < start + static_cast<size_t> (block); ++i)
-            sum += static_cast<double> (voice.samples[i]) * voice.samples[i];
-        blockActive.push_back (meanSquareDb (sum, static_cast<size_t> (block)) >= level.maxWindowDb - activeRangeDb);
-    }
+    const auto blockActive = computeBlockActive (voice.samples, block, level.maxWindowDb);
 
     // Background -------------------------------------------------------------
     std::optional<Signal> background;
@@ -1363,7 +2231,24 @@ int main (int argc, char* argv[])
         std::printf ("warning: block %d is larger than the detector hop (%d); hop-to-hop changes can be missed\n",
                      block, detectorHopSize);
 
+    PacingGuard pacing;
+    if (options.realtimePace)
+        pacing.begin();
+
+    if (options.timing)
+    {
+        const auto machine = machineText (options, sampleRate, options.seconds, pacing.description, commandLine);
+        announceMachine (machine);
+        if (! writeTextFile (outDir.getChildFile ("cpu_machine.txt"), machine))
+        {
+            std::fprintf (stderr, "error: failed to write cpu_machine.txt\n");
+            return exitFailure;
+        }
+    }
+
     std::string summary = summaryHeader;
+    std::string cpuSummary = cpuSummaryHeader;
+    std::vector<TimingSummary> timingRows;
     std::optional<RunOutput> cleanRun;
     std::vector<std::pair<std::string, Metrics>> rows;
 
@@ -1385,7 +2270,38 @@ int main (int argc, char* argv[])
             scaleTo (interferer, current, level.rms / std::pow (10.0, config.snrDb / 20.0));
         }
 
-        auto run = runOnce (options, config, voice.samples, interferer, blockActive, midi, sampleRate);
+        // Timing never touches the processor that produces the outputs: the
+        // warm-up and the extra repetitions use their own instances.
+        std::vector<BlockTiming> timings;
+        if (options.timing)
+        {
+            const TimingContext warmUp { options.realtimePace, 1, nullptr };
+            runOnce (options, config, voice.samples, interferer, blockActive, midi, sampleRate, &warmUp,
+                     static_cast<size_t> (std::llround (warmUpSeconds * sampleRate)));
+        }
+
+        const TimingContext firstTimed { options.realtimePace, 1, &timings };
+        auto run = runOnce (options, config, voice.samples, interferer, blockActive, midi, sampleRate,
+                            options.timing ? &firstTimed : nullptr);
+
+        if (options.timing)
+        {
+            for (auto repeat = 2; repeat <= options.repeat; ++repeat)
+            {
+                const TimingContext context { options.realtimePace, repeat, &timings };
+                runOnce (options, config, voice.samples, interferer, blockActive, midi, sampleRate, &context);
+            }
+
+            if (! writeTextFile (outDir.getChildFile (config.name + "_timing.csv"), timingCsv (timings)))
+            {
+                std::fprintf (stderr, "error: failed to write %s_timing.csv\n", config.name.c_str());
+                return exitFailure;
+            }
+
+            timingRows.push_back (summariseTiming (config.name, timings, sampleRate, block, options.repeat));
+            cpuSummary += cpuSummaryRow (timingRows.back());
+        }
+
         const auto isClean = config.name == "clean";
         const auto metrics = computeMetrics (run, isClean || ! cleanRun.has_value() ? nullptr : &*cleanRun,
                                              block, sampleRate);
@@ -1421,6 +2337,20 @@ int main (int argc, char* argv[])
         printSummaryRow (name, metrics);
 
     std::printf ("\nmetrics: voiced/jump/flip/hc/dev over voice-active blocks; gap* over blocks without voice\n");
+
+    if (options.timing)
+    {
+        if (! writeTextFile (outDir.getChildFile ("cpu_summary.csv"), cpuSummary))
+        {
+            std::fprintf (stderr, "error: failed to write cpu_summary.csv\n");
+            return exitFailure;
+        }
+
+        printTimingHeader (static_cast<double> (block) / sampleRate * 1.0e6);
+        for (const auto& row : timingRows)
+            printTimingRow (row);
+    }
+
     std::printf ("done\n");
     return 0;
 }

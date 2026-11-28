@@ -26,11 +26,13 @@ Documentation split:
 - CMake project version: `0.6.2`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
-- Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; source `tests/ReplayHarnessMain.cpp`, links `VoxChord` + `juce::juce_audio_utils`).
+- Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).
   - Feeds a WAV or synthetic voice, plus optional noise, tones, a synthetic band, a background WAV or closed-loop bleed of its own output, through `processBlock` on the VST3 code path (ch0, mono input on L and R).
   - MIDI comes from a `.mid` file or a held chord.
   - Writes output and input WAVs, a per-block pitch-state CSV and `summary.csv` with instability metrics.
   - `--matrix` runs the standard condition set.
+  - CPU measurement: `--timing` times each `processBlock` call and classifies the block by what the pitch detector did (YIN ran / frame below the -45 dBFS gate / no analysis). `--pace realtime` sleeps to each block deadline at audio-thread priority (MMCSS "Pro Audio") so CPU clock scaling is included. `--cpu-matrix` runs 13 timing-only conditions. Timing does not change the audio or the trace.
+  - `--compare <dirA> <dirB>` compares two output folders (trace CSVs and WAVs, byte-identical or not, decision mismatches, pitch and output differences).
 - Plugin formats: `VST3`, `Standalone`
 - JUCE path: `../JUCE`
 - Linked JUCE module: `juce::juce_audio_utils`
