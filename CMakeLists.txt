@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.6.2)
+project(VoxChord VERSION 0.6.3)
 
 add_subdirectory(../JUCE JUCE)
 
@@ -50,6 +50,8 @@ target_sources(VoxChord
         Source/VoxChordDebugPluginName.h
         Source/VoxChordParameters.cpp
         Source/VoxChordParameters.h
+        Source/YinDifference.cpp
+        Source/YinDifference.h
         # Shared UI layer: theme, LookAndFeel and reusable parameter controls,
         # kept product-independent so sibling plugins can adopt it as-is.
         Source/UI/Theme/UiColours.h
@@ -101,6 +103,8 @@ endif()
 target_link_libraries(VoxChord
     PRIVATE
         juce::juce_audio_utils
+        # FFT for the selectable fft YIN difference kernel (Source/YinDifference.cpp).
+        juce::juce_dsp
         melatonin_blur
         # Inspector is a development tool: Debug builds only.
         $<$<CONFIG:Debug>:melatonin_inspector>
@@ -123,7 +127,8 @@ target_sources(VoxChordOfflineTest
         Source/PsolaShifter.cpp
         Source/SimpleChoirEngine.cpp
         Source/SimpleChoirDiagnostics.cpp
-        Source/MidiVoiceState.cpp)
+        Source/MidiVoiceState.cpp
+        Source/YinDifference.cpp)
 
 target_compile_definitions(VoxChordOfflineTest
     PRIVATE
@@ -134,6 +139,7 @@ target_compile_definitions(VoxChordOfflineTest
 target_link_libraries(VoxChordOfflineTest
     PRIVATE
         juce::juce_audio_basics
+        juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
@@ -151,7 +157,8 @@ target_sources(VoxChordShifterCompare
         Source/PsolaShifter.cpp
         Source/SimpleChoirEngine.cpp
         Source/SimpleChoirDiagnostics.cpp
-        Source/MidiVoiceState.cpp)
+        Source/MidiVoiceState.cpp
+        Source/YinDifference.cpp)
 
 target_compile_definitions(VoxChordShifterCompare
     PRIVATE
@@ -162,6 +169,7 @@ target_compile_definitions(VoxChordShifterCompare
 target_link_libraries(VoxChordShifterCompare
     PRIVATE
         juce::juce_audio_basics
+        juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)

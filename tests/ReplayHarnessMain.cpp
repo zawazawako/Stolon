@@ -26,6 +26,7 @@
 // Timing only observes: the audio and the per-block trace are unchanged.
 
 #include "../Source/PluginProcessor.h"
+#include "../Source/YinDifference.h"
 #include "ReplayPlatform.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -116,6 +117,10 @@ struct Options
     bool chordGiven = false;
     bool compare = false;
     juce::String compareA, compareB;
+
+    // YIN difference kernel (directions/2026-11-28-yin-kernels.md)
+    std::optional<voxchord::YinKernel> yinKernel; // empty = the plugin default
+    bool benchYin = false;
 };
 
 const char* const characterNames[] = { "warm", "bright", "vowel", "digital" };
@@ -158,7 +163,11 @@ void printUsage()
         "  --repeat <1-20>            timed repetitions per condition, pooled (default 1)\n"
         "  --cpu-matrix               run the CPU set (13 conditions, timing only, no WAV); defaults\n"
         "                             --seconds 20, --repeat 3 (1 with --pace realtime). Chords are fixed\n"
-        "  --compare <dirA> <dirB>    compare two output folders (trace CSVs and WAVs) and exit\n");
+        "  --compare <dirA> <dirB>    compare two output folders (trace CSVs and WAVs) and exit\n"
+        "\n"
+        "pitch detector\n"
+        "  --yin-kernel <reference|simd|fft>   YIN difference-function kernel (default: the plugin's, simd)\n"
+        "  --bench-yin                time the three kernels on one frame and exit\n");
 }
 
 bool parseNumber (const juce::String& text, double& value)
@@ -220,6 +229,12 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
         if (key == "--cpu-matrix")
         {
             options.cpuMatrix = true;
+            continue;
+        }
+
+        if (key == "--bench-yin")
+        {
+            options.benchYin = true;
             continue;
         }
 
@@ -335,6 +350,13 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
         }
         else if (key == "--seconds")          { if (! parseRanged (value, 1.0, 600.0, number)) return bad(); options.seconds = number; }
         else if (key == "--repeat")           { if (! parseRanged (value, 1.0, 20.0, number) || number != std::floor (number)) return bad(); options.repeat = static_cast<int> (number); }
+        else if (key == "--yin-kernel")
+        {
+            if (value == "reference")   options.yinKernel = voxchord::YinKernel::reference;
+            else if (value == "simd")   options.yinKernel = voxchord::YinKernel::simd;
+            else if (value == "fft")    options.yinKernel = voxchord::YinKernel::fft;
+            else                        return bad();
+        }
         else
         {
             error = "unknown option: " + key;
@@ -1508,6 +1530,7 @@ std::string machineText (const Options& options, double sampleRate, double secon
     text += "power_plan   : " + power.plan + "\n";
     text += std::string ("build        : ") + buildType + "\n";
     text += "pace         : " + (options.realtimePace ? "realtime (" + paceDescription + ")" : std::string ("offline")) + "\n";
+    text += std::string ("yin_kernel   : ") + voxchord::getYinKernelName (voxchord::getYinKernel()) + "\n";
     text += settings;
     text += "command      : " + commandLine + "\n";
     return text;
@@ -1743,6 +1766,79 @@ int runCpuMatrix (const Options& options, const std::vector<float>& baseVoice, d
                  "plain = no analysis. Budget = block / sample rate. Only the processBlock call is timed.\n",
                  static_cast<double> (detectorRmsGateDb));
     std::printf ("done\n");
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// YIN kernel benchmark
+// ---------------------------------------------------------------------------
+int runYinBench()
+{
+    using namespace voxchord;
+    using Clock = std::chrono::steady_clock;
+    constexpr int frameLength = 2048;
+    constexpr int maxTau = 553; // 44.1 kHz: ceil(44100 / 80) + 1
+    constexpr int warmUpCalls = 200;
+    constexpr int timedCalls = 2000;
+
+    // Same frame as the processor-regression kernel test ("tone220").
+    std::vector<float> frame (frameLength);
+    for (size_t n = 0; n < frame.size(); ++n)
+    {
+        auto value = 0.0;
+        for (auto h = 1; h <= 8; ++h)
+            value += (0.3 / h) * std::sin (juce::MathConstants<double>::twoPi * 220.0 * h * static_cast<double> (n) / 44100.0);
+        frame[n] = static_cast<float> (value);
+    }
+
+    YinDifferenceFft fft;
+    fft.prepare (frameLength);
+    std::vector<float> difference (frameLength, 0.0f);
+    volatile float sink = 0.0f;
+
+    auto runKernel = [&] (YinKernel kernel)
+    {
+        switch (kernel)
+        {
+            case YinKernel::reference: computeYinDifferenceReference (frame.data(), frameLength, maxTau, difference.data()); break;
+            case YinKernel::simd:      computeYinDifferenceSimd (frame.data(), frameLength, maxTau, difference.data()); break;
+            case YinKernel::fft:       fft.compute (frame.data(), frameLength, maxTau, difference.data()); break;
+        }
+        sink = sink + difference[static_cast<size_t> (maxTau)];
+    };
+
+   #if JUCE_DEBUG
+    std::printf ("warning: Debug build: timings are not representative\n");
+   #endif
+    std::printf ("YIN difference kernels: frame %d, maxTau %d (44.1 kHz), %d timed calls after %d warm-up\n",
+                 frameLength, maxTau, timedCalls, warmUpCalls);
+    std::printf ("cpu: %s\n\n", juce::SystemStats::getCpuModel().toRawUTF8());
+    std::printf ("%-10s %10s %10s %10s %12s\n", "kernel", "median_us", "p99_us", "mean_us", "vs reference");
+
+    auto referenceMean = 0.0;
+    for (const auto kernel : { YinKernel::reference, YinKernel::simd, YinKernel::fft })
+    {
+        for (auto i = 0; i < warmUpCalls; ++i)
+            runKernel (kernel);
+
+        std::vector<double> times;
+        times.reserve (timedCalls);
+        for (auto i = 0; i < timedCalls; ++i)
+        {
+            const auto start = Clock::now();
+            runKernel (kernel);
+            times.push_back (std::chrono::duration<double, std::micro> (Clock::now() - start).count());
+        }
+
+        const auto d = describe (std::move (times));
+        if (kernel == YinKernel::reference)
+            referenceMean = d.mean;
+
+        std::printf ("%-10s %10.2f %10.2f %10.2f %11.1fx\n", getYinKernelName (kernel), d.p50, d.p99, d.mean,
+                     d.mean > 0.0 ? referenceMean / d.mean : 0.0);
+    }
+
+    std::printf ("\n(checksum %g)\n", static_cast<double> (sink));
     return 0;
 }
 
@@ -2061,6 +2157,13 @@ int main (int argc, char* argv[])
     };
 
     // Mode checks ------------------------------------------------------------
+    // The detector reads the kernel in prepare(), so set it before any processor exists.
+    if (options.yinKernel.has_value())
+        voxchord::setYinKernel (*options.yinKernel);
+
+    if (options.benchYin)
+        return runYinBench();
+
     if (options.compare)
     {
         if (options.matrix || options.cpuMatrix)
@@ -2219,6 +2322,8 @@ int main (int argc, char* argv[])
                  static_cast<double> (options.spread), static_cast<double> (options.glide),
                  static_cast<double> (options.inputGainDb), static_cast<double> (options.outputDb),
                  options.leadTune ? "on" : "off");
+    std::printf ("yinKernel  : %s%s\n", voxchord::getYinKernelName (voxchord::getYinKernel()),
+                 options.yinKernel.has_value() ? "" : " (plugin default)");
     std::printf ("voice level: active RMS %.1f dBFS (50 ms windows within %.0f dB of the loudest)\n",
                  20.0 * std::log10 (std::max (level.rms, 1.0e-10)), activeRangeDb);
     std::printf ("gate       : D4 voiced gate re-derived in the harness from the pitch state after each block "

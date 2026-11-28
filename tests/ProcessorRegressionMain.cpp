@@ -1,9 +1,13 @@
 #include "../Source/PluginProcessor.h"
+#include "../Source/YinDifference.h"
 
 #include <cmath>
 #include <cstdio>
 #include <memory>
 #include <limits>
+#include <random>
+#include <string>
+#include <utility>
 #if defined (_MSC_VER) && defined (_DEBUG)
 #include <crtdbg.h>
 #endif
@@ -357,6 +361,113 @@ void midiAllocation()
     check (noNotes (*processor), "SysEx/clock ignored; following Note On/Off still handled");
 }
 
+// YIN difference kernels (directions/2026-11-28-yin-kernels.md): simd and fft
+// must reproduce the reference loop up to rounding, write nothing above maxTau,
+// and the default must be simd.
+std::vector<float> harmonicFrame (double fundamentalHz, float scale)
+{
+    std::vector<float> frame (2048);
+    for (size_t n = 0; n < frame.size(); ++n)
+    {
+        auto value = 0.0;
+        for (int h = 1; h <= 8; ++h)
+            value += (0.3 / h) * std::sin (2.0 * juce::MathConstants<double>::pi * fundamentalHz * h
+                                           * static_cast<double> (n) / 44100.0);
+        frame[n] = static_cast<float> (value) * scale;
+    }
+    return frame;
+}
+
+void yinKernels()
+{
+    using namespace voxchord;
+    constexpr int frameLength = 2048;
+    const int maxTaus[] = { 553, 601, 1201 };
+
+    std::vector<std::pair<const char*, std::vector<float>>> frames;
+    {
+        std::mt19937 rng (1);
+        std::uniform_real_distribution<float> uniform (-0.5f, 0.5f);
+        std::vector<float> noise (frameLength);
+        for (auto& s : noise)
+            s = uniform (rng);
+        frames.emplace_back ("noise", noise);
+    }
+    frames.emplace_back ("tone220", harmonicFrame (220.0, 1.0f));
+    frames.emplace_back ("tone96", harmonicFrame (96.0, 1.0f));
+    frames.emplace_back ("tone880", harmonicFrame (880.0, 1.0f));
+    frames.emplace_back ("quiet", harmonicFrame (220.0, 0.003f));
+    frames.emplace_back ("silence", std::vector<float> (frameLength, 0.0f));
+
+    YinDifferenceFft fft;
+    fft.prepare (frameLength);
+
+    for (const char* kernel : { "simd", "fft" })
+    {
+        auto boundsOk = true;
+
+        for (const auto& [name, frame] : frames)
+        {
+            auto matches = true;
+
+            for (const auto maxTau : maxTaus)
+            {
+                std::vector<float> reference (frameLength, -1.0f), candidate (frameLength, -1.0f);
+                computeYinDifferenceReference (frame.data(), frameLength, maxTau, reference.data());
+
+                if (std::string (kernel) == "simd")
+                    computeYinDifferenceSimd (frame.data(), frameLength, maxTau, candidate.data());
+                else
+                    fft.compute (frame.data(), frameLength, maxTau, candidate.data());
+
+                auto mean = 0.0;
+                for (int tau = 1; tau <= maxTau; ++tau)
+                    mean += reference[static_cast<size_t> (tau)];
+                mean /= maxTau;
+
+                const auto tolerance = 1.0e-4 * mean + 1.0e-12;
+                matches = matches && candidate[0] == 0.0f;
+                for (int tau = 1; tau <= maxTau; ++tau)
+                    matches = matches && std::abs (static_cast<double> (candidate[static_cast<size_t> (tau)])
+                                                   - reference[static_cast<size_t> (tau)]) <= tolerance;
+
+                for (int tau = maxTau + 1; tau < frameLength; ++tau)
+                    boundsOk = boundsOk && candidate[static_cast<size_t> (tau)] == -1.0f;
+            }
+
+            const auto label = std::string ("yin kernel: ") + kernel + " matches reference (" + name + ")";
+            check (matches, label.c_str());
+        }
+
+        const auto label = std::string ("yin kernel: ") + kernel + " writes only up to maxTau";
+        check (boundsOk, label.c_str());
+    }
+
+    check (getYinKernel() == YinKernel::simd, "yin kernel: default is simd");
+
+#if defined (_MSC_VER) && defined (_DEBUG)
+    // The fft kernel allocates in prepare() only; the audio callback must not.
+    setYinKernel (YinKernel::fft);
+    auto processor = makeProcessor (64);
+    setYinKernel (YinKernel::simd);
+    juce::AudioBuffer<float> audio (2, 257);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 64, 0.8f), 0);
+    const auto previousHook = _CrtSetAllocHook (allocationHook);
+    heapOperations = 0;
+    watchHeap = true;
+    for (int callback = 0; callback < 32; ++callback)
+    {
+        fillSine (audio, callback * 257);
+        processor->processBlock (audio, midi);
+        midi.clear();
+    }
+    watchHeap = false;
+    _CrtSetAllocHook (previousHook);
+    check (heapOperations == 0, "yin kernel: fft audio callback makes zero CRT heap operations");
+#endif
+}
+
 std::unique_ptr<VoxChordAudioProcessor> makeProcessorOfType (juce::AudioProcessor::WrapperType type)
 {
     // setTypeOfNextNewPlugin is thread-local and is not reset by JUCE, so put it
@@ -459,6 +570,7 @@ int main (int argc, char* argv[])
     formatMatrix();
     inputRouting();
     midiAllocation();
+    yinKernels();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;
 }

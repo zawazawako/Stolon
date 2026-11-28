@@ -32,10 +32,11 @@ Documentation split:
   - Writes output and input WAVs, a per-block pitch-state CSV and `summary.csv` with instability metrics.
   - `--matrix` runs the standard condition set.
   - CPU measurement: `--timing` times each `processBlock` call and classifies the block by what the pitch detector did (YIN ran / frame below the -45 dBFS gate / no analysis). `--pace realtime` sleeps to each block deadline at audio-thread priority (MMCSS "Pro Audio") so CPU clock scaling is included. `--cpu-matrix` runs 13 timing-only conditions. Timing does not change the audio or the trace.
+  - `--yin-kernel <reference|simd|fft>` selects the pitch detector's difference kernel for the run; `--bench-yin` times the three kernels on one frame.
   - `--compare <dirA> <dirB>` compares two output folders (trace CSVs and WAVs, byte-identical or not, decision mismatches, pitch and output differences).
 - Plugin formats: `VST3`, `Standalone`
 - JUCE path: `../JUCE`
-- Linked JUCE module: `juce::juce_audio_utils`
+- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel. `VoxChordOfflineTest` and `VoxChordShifterCompare` compile `Source/YinDifference.cpp` and link `juce::juce_dsp` as well, because they compile the engine sources directly.
 - MIDI input: enabled via `NEEDS_MIDI_INPUT TRUE`
 - MIDI output: disabled
 - One compatibility program is advertised with the non-empty name `Default`; no preset browser is implemented.
@@ -119,6 +120,11 @@ Documentation split:
 - Harmony selects the TD-PSOLA bank (default) or the Classic input-synced window shifter; tuned lead always uses the window shifter.
 - Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune/gain/delay offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, zero detune).
 - Offline self-test implementations and their spectral-analysis helpers live in `Source/SimpleChoirDiagnostics.cpp`; their public methods remain on `SimpleChoirEngine`. They are not run during normal realtime processing.
+
+`Source/YinDifference.h`, `Source/YinDifference.cpp`
+
+- YIN difference-function kernels used by the pitch detector: `reference` (scalar), `simd` (SSE2, default) and `fft` (JUCE `dsp::FFT`). See Pitch Detector.
+- The process-wide kernel choice (`setYinKernel` / `getYinKernel`) is read by the detector in `prepare()`. Plugin code never changes it; test tools set it before preparing a processor.
 
 `Source/VoxChordParameters.h`, `Source/VoxChordParameters.cpp`
 
@@ -457,6 +463,12 @@ Character diagnostics:
 ## Pitch Detector
 
 - Algorithm: YIN-style difference function with CMNDF.
+- Difference function `d(tau) = sum_{j=0}^{2047-tau} (x[j] - x[j+tau])^2` for `tau = 1 .. maxLag + 1` (553 at 44.1 kHz) is computed by a kernel (`Source/YinDifference.cpp`). All three compute the same formula and differ only in rounding:
+  - `simd` (default): SSE2, four lanes and four accumulators in a fixed order, so results are deterministic. About 7x faster than `reference`.
+  - `reference`: the scalar loop of 0.6.2 and earlier, kept bit-identical; it is the test oracle and the fallback without SSE2.
+  - `fft`: autocorrelation by a zero-padded 4096-point real FFT, combined with double-precision prefix sums of the squared samples; negative results from cancellation are clamped to 0. It allocates in `prepare()` only.
+  - `reference` and `fft` are selectable from test tools only (`VoxChordReplay --yin-kernel`).
+- Everything after the difference function (CMNDF, threshold search, parabolic interpolation, harmonic correction, median, hysteresis) is the same for every kernel.
 - Frame length: `2048 samples`.
 - Hop size: `512 samples`.
 - Intended detection range: approximately `70-900 Hz`. Note: the coded `minFrequencyHz` constant is actually `80 Hz`, not `70 Hz`; this discrepancy is unresolved as of 0.3.0 and affects interpretation of low-frequency self-test results near 70-80 Hz.
@@ -619,6 +631,7 @@ Debug display:
 - Do not lock from the audio thread.
 - GUI must read audio-thread data through atomics or state snapshots.
 - Heavy/debug self tests must not run inside the normal audio callback.
+- The `fft` YIN kernel makes no heap allocation while processing; JUCE's fallback FFT uses about 32 KB of stack (`alloca`) per 4096-point transform.
 - Any future DSP feature that adds latency must explicitly update this spec and the processor latency reporting.
 
 ## Known Current Limitations
@@ -644,7 +657,7 @@ When editing source code:
 
 `VoxChordProcessorTests` links the actual shared plugin processor. Run through CTest (`ctest --test-dir build -C Debug --output-on-failure`, and likewise Release).
 
-Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. Input routing is checked per format: with a signal on ch1 only, a VST3-type processor stays silent for Input 2 and Auto, a Standalone-type processor passes it for Input 2 and Auto, and `inputSource` is the only non-automatable parameter. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. These checks do not replace DAW integration tests or listening with a real microphone.
+Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. Input routing is checked per format: with a signal on ch1 only, a VST3-type processor stays silent for Input 2 and Auto, a Standalone-type processor passes it for Input 2 and Auto, and `inputSource` is the only non-automatable parameter. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. The YIN kernels are checked against `reference` on six frames (noise, harmonic tones at 96/220/880 Hz, a quiet tone, silence) and three lag ranges: each kernel must match within 1e-4 of the mean difference and write nothing above `maxTau`. The default must be `simd`, and in MSVC Debug the `fft` kernel's audio callback must make no CRT heap operations. These checks do not replace DAW integration tests or listening with a real microphone.
 ## 0.6.0 input-loss recovery
 
 The message-thread device poll tracks every enabled, available MIDI input, including keyboards without mapping profiles. A lost or disabled input requests the existing atomic global Panic once on the observed transition (up to the existing one-second poll interval). Other inputs stay enabled. Adding/reconnecting an input, editing selection and unchanged polls do not request Panic. Global Panic releases all held voices; per-device voice ownership is not introduced. DSP, parameter IDs and reported latency are unchanged.

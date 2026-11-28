@@ -524,10 +524,15 @@ float SimpleChoirEngine::getPanForVoice (int activeIndex, int activeCount, float
     return (normalized * 2.0f - 1.0f) * safeSpread;
 }
 
-void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate) noexcept
+void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
 {
     sampleRateHz = juce::jmax (1.0, sampleRate);
     holdSamples = juce::jmax (1, juce::roundToInt (sampleRateHz * holdTimeMs * 0.001));
+
+    yinKernel = getYinKernel();
+    if (yinKernel == YinKernel::fft)
+        yinFft.prepare (frameLength);
+
     reset();
 }
 
@@ -672,19 +677,23 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     difference[0] = 0.0f;
     cmndf[0] = 1.0f;
 
-    for (auto tau = 1; tau <= maxLag + 1; ++tau)
+    // The difference function is the only O(frame x lag) step; it is computed
+    // by the selected kernel (directions/2026-11-28-yin-kernels.md). Everything
+    // after it is unchanged.
+    const auto maxTau = maxLag + 1;
+
+    switch (yinKernel)
     {
-        auto sum = 0.0f;
-        const auto compareSamples = frameLength - tau;
-
-        for (auto index = 0; index < compareSamples; ++index)
-        {
-            const auto delta = analysisFrame[static_cast<size_t> (index)]
-                             - analysisFrame[static_cast<size_t> (index + tau)];
-            sum += delta * delta;
-        }
-
-        difference[static_cast<size_t> (tau)] = sum;
+        case YinKernel::reference:
+            computeYinDifferenceReference (analysisFrame.data(), frameLength, maxTau, difference.data());
+            break;
+        case YinKernel::fft:
+            yinFft.compute (analysisFrame.data(), frameLength, maxTau, difference.data());
+            break;
+        case YinKernel::simd:
+        default:
+            computeYinDifferenceSimd (analysisFrame.data(), frameLength, maxTau, difference.data());
+            break;
     }
 
     auto runningSum = 0.0f;

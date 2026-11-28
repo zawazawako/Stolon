@@ -8,6 +8,7 @@
 
 #include "MidiVoiceState.h"
 #include "PsolaShifter.h"
+#include "YinDifference.h"
 
 namespace voxchord
 {
@@ -152,7 +153,7 @@ private:
     class SimplePitchDetector final
     {
     public:
-        void prepare (double sampleRate) noexcept;
+        void prepare (double sampleRate); // not noexcept: the fft YIN kernel allocates
         void reset() noexcept;
         void setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept;
         PitchState processBlock (const juce::AudioBuffer<float>& input) noexcept;
@@ -208,6 +209,10 @@ private:
         std::array<float, medianWindowSize> medianLogBuffer {};
         int medianWriteIndex = 0;
         int medianCount = 0;
+        // Difference-function kernel, read from getYinKernel() in prepare()
+        // (directions/2026-11-28-yin-kernels.md).
+        YinKernel yinKernel = YinKernel::simd;
+        YinDifferenceFft yinFft;
     };
 
     static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes, int voiceLimit) noexcept;

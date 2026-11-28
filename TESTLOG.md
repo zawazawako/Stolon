@@ -1,5 +1,86 @@
 # VoxChord Test Log
 
+## 0.6.3 Faster YIN difference function (SIMD default, FFT selectable for comparison)
+
+Date: 2026-11-28
+
+Implementation status (follows `directions/2026-11-28-yin-kernels.md`):
+
+- Background: the entry below measured the YIN blocks at 1.6-1.7 ms when paced like an audio callback (up to 97% of the 2.9 ms budget at 44.1 kHz / 128); all other blocks took about 0.13 ms. The difference function is the only O(frame x lag) step.
+- New `Source/YinDifference.{h,cpp}` with three kernels for `d(tau)`, tau = 1..maxLag+1:
+  - `reference`: the 0.6.2 loop, moved without changing the order of operations.
+  - `simd`: SSE2, four lanes and four accumulators, in a fixed summation order. Falls back to `reference` without SSE2.
+  - `fft`: autocorrelation by a zero-padded 4096-point real `juce::dsp::FFT`, plus double prefix sums of the squared samples; values below 0 are clamped. It allocates in `prepare()` only, through a pimpl, so the header does not pull in `juce_dsp`.
+- `SimplePitchDetector::prepare()` reads the process-wide kernel (`getYinKernel()`, default `simd`) and prepares the FFT only when `fft` is selected. It is no longer `noexcept`, because the FFT allocates.
+- `detectPitchYin()` replaces the loop with a switch on the kernel. Everything after the difference function is unchanged.
+- No parameter, latency or audio-path change. The plugin never changes the kernel; `VoxChordReplay --yin-kernel` does, for tests.
+- CMake: `YinDifference.cpp/.h` in `VoxChord`, `juce::juce_dsp` linked PRIVATE. `VoxChordOfflineTest` and `VoxChordShifterCompare` also compile `YinDifference.cpp` and link `juce_dsp`, because they compile the engine directly.
+- `processor-regression` gains `yinKernels()`:
+  - `simd` and `fft` against `reference` on six frames (noise, harmonic 96/220/880 Hz, quiet tone, silence) at maxTau 553/601/1201. Tolerance is 1e-4 of the mean `d`.
+  - No writes above maxTau.
+  - The default is `simd`.
+  - In MSVC Debug, the CRT heap is watched during `fft` audio callbacks. This last check goes beyond the direction: it confirms the realtime-safety claim for `fft`.
+- `VoxChordReplay` gains `--yin-kernel <reference|simd|fft>` and `--bench-yin`. The kernel also appears in the run header and in `cpu_machine.txt`.
+- Version 0.6.3 (CMake, README).
+
+Build status (agent, at the user's request; generator Visual Studio 18 2026):
+
+- Debug and Release: all targets build, 0 errors.
+  - Warnings are the same set as the 0.6.2 build: JUCE C4819 encoding warnings, the FieldDiagnostics C4459, and the existing C4189/C4100 in `SimpleChoirDiagnostics.cpp`. No warning in a new or changed file.
+  - Logs: `build/stolon-063-{debug,release}-build.log`.
+- CTest 2/2 passed in Debug and Release; all 15 (Release) / 16 (Debug) `yin kernel:` checks pass. Logs: `build/stolon-063-{debug,release}-ctest.log`.
+- Staged Release `Stolon.exe` and `VST3\Stolon.vst3` both report ProductName `Stolon`, FileVersion `0.6.3`.
+
+Kernel benchmark (`--bench-yin`, i7-1355U, one 2048 frame, maxTau 553, 2000 calls). Log: `build/stolon-063-bench-yin.log`.
+
+| kernel | median us | p99 us | mean us | vs reference |
+|---|---:|---:|---:|---:|
+| reference | 624.6 | 1144.2 | 666.6 | 1.0x |
+| simd | 90.7 | 176.1 | 97.3 | 6.8x |
+| fft | 99.2 | 216.8 | 106.2 | 6.3x |
+
+Equivalence (standard 23-condition matrix, wet and mix, compared with `build/replay/baseline-0.6.2-{wet,mix}`). Logs: `build/stolon-063-compare-<kernel>-<wet|mix>.log`.
+
+- `reference`: all 46 runs byte-identical to 0.6.2 (CSV, WAVs, `summary.csv`). The move did not change the arithmetic.
+- `simd` and `fft`: 0 voiced, 0 gate and 0 harmonic-correction mismatches in every run; driven pitch within 0.09 cents (fft bleed -6 dB: 0.51 cents).
+- **The direction's criterion "rows with raw pitch > 1 cent apart <= 0.1% of rows" is not met as written:**
+  - `brown_snr12` has 4 rows (0.17%) with both kernels; `fft` `bleed_m6db_15ms` (wet) also has 4 rows.
+  - Each case is one analysis frame, held for 4 blocks. In every case the frame is unvoiced (confidence 0.73 and 0.62, below 0.75), so its raw pitch feeds nothing: voiced, gate and driven pitch are identical.
+  - In `brown_snr12`, `simd` and `fft` agree with each other (248.45 Hz, confidence 0.7385); `reference` is the odd one out (249.86 Hz, 0.7295). The serial float sum has the largest rounding error of the three, and the fallback minimum search (no CMNDF value under the threshold) picks between near-equal minima.
+  - Counted over all 92 runs per kernel, no row where either side is voiced differs by more than 1 cent.
+  - The criterion should have been limited to voiced frames.
+- `INPUT DIFFERS` is reported for every bleed run. In those conditions the input contains the fed-back output, so any output difference changes the input; the criterion should have excluded them.
+- Output difference against 0.6.2:
+  - Range: -38.5 to -93 dB.
+  - Largest: `fft` `bleed_m6db_15ms` at -38.5 dB, a closed loop at -6 dB that amplifies small differences.
+  - Next: `pink_snr20` at -49 dB (both kernels) and `fft` `pink_snr6` at -47 dB.
+  - In `pink_snr20` the differences sit inside one note (4.5-5.2 s). There, `out_peak` differs by about 1% (about 0.1 dB) in 15 of 2343 blocks, with the gate open in both. Likely cause: a slightly different input period moves a PSOLA pitch-mark search window by a sample. `simd` and `fft` produce the same difference here.
+- Default left at `simd`, as the direction specifies. The criterion miss above is reported to the user, who decides the kernel.
+
+CPU (i7-1355U, AC, Balanced, 44.1 kHz, block 128). Logs: `build/stolon-063-cpu-<kernel>-{offline,realtime}.log`. Outputs: `build/replay/cpu/k-<kernel>-{offline,realtime}/`. The `reference` realtime figures are from the entry below; the 0.6.2 binary runs the same arithmetic.
+
+| realtime pacing | reference | simd | fft |
+|---|---:|---:|---:|
+| c03 voice 4v: YIN block mean us | 1603 | 395 | 432 |
+| c03: p99 of all blocks, us | 2100 | 535 | 581 |
+| c03: worst block, us | 2354 | 715 | 849 |
+| c03: load % | 13.4 | 6.3 | 6.6 |
+| c11 band only, chord held: load % | 17.3 | 7.2 | 7.6 |
+| worst block of any block-128 condition, us (% of 2902) | 2826 (97%) | 1023 (35%) | 1114 (38%) |
+
+- Offline, c03: YIN block mean 721 / 159 / 164 us and load 5.8 / 2.4 / 2.5% for reference / simd / fft.
+- With `simd`, the YIN block costs about 4x less when paced (1.60 -> 0.40 ms) and about 4.5x less offline. That is less than the 6.8x kernel ratio, because the rest of the analysis block (about 0.13 ms paced) is unchanged.
+- Every block-128 condition now has its worst block at or below 35% of the budget, inside the 50% margin set in the entry below. Before the change, every YIN block exceeded 50%.
+- `simd` is slightly faster than `fft` when paced (YIN mean 395 vs 432 us; worst 1023 vs 1114 us), and its numerics are simpler (no cancellation path).
+
+User verification pending:
+
+- Test machine: follow `C:\dev\VST_Dev\StolonFieldData\to-test-machine\Stolon-0.6.3\README.txt`. It supersedes the `VoxChordReplay-cpu` procedure of the entry below, since `--yin-kernel reference` reproduces 0.6.2.
+  - Six realtime CPU matrices: reference/simd/fft on Balanced/AC, reference on High performance/AC, reference/simd on Balanced/battery.
+  - Then the 0.6.3 VST3 in Live at the show settings: dropouts, sound compared with 0.6.2, and Live's CPU meter while silent and while singing.
+- Decide the kernel: keep `simd` (recommended: fastest, simplest numerics) or switch to `fft`. Also decide whether the unused kernel is removed later.
+- Listening: whether 0.6.3 harmony sounds the same as 0.6.2. Offline output differences are -38.5 to -93 dB.
+
 ## 0.6.2 CPU measurement in the replay harness (tooling only)
 
 Date: 2026-11-28
