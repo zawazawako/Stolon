@@ -1,5 +1,54 @@
 # VoxChord Test Log
 
+## 0.6.4 FFT YIN kernel becomes the default (chosen by blind listening)
+
+Date: 2026-11-28
+
+Changes:
+
+- The default YIN difference kernel is now `fft` (was `simd`): the process-wide setting in `Source/YinDifference.cpp` and the detector's initial value in `Source/SimpleChoirEngine.h`. `simd` and `reference` stay selectable from test tools (`VoxChordReplay --yin-kernel`).
+- `VoxChordProcessorTests` now requires the default to be `fft` ("yin kernel: default is fft"). The MSVC Debug heap check restores the previous kernel instead of forcing `simd`.
+- Harness usage text, SPEC (kernel list, Pitch Detector, test coverage), README version.
+
+Why:
+
+- Blind listening by the user on the nine pairs in `replay\20261128\blind-simd-fft\` (A/B order random per pair): the user told the kernels apart in almost every pair.
+  - `simd` sounded warm and kept the nuance of the singing; `fft` sounded digital, cold and planar ("面的").
+  - `fft` is closer to the sound the user wants.
+- Cost difference is small: paced YIN analysis block 0.43 ms (`fft`) against 0.40 ms (`simd`), worst block 1.11 against 1.02 ms (44.1 kHz / 128, 0.6.3 entry).
+
+Measurements that did not show the audible difference (recorded as they are; the decision follows listening):
+
+- A/B difference per 100 ms frame, relative to the signal energy:
+  - pairs 01-08 (clean and band_snr12): at most -46 to -70 dB;
+  - pair 09 (`quiet` `white_snr12`): -3 dB, because the PSOLA grain path diverged after one differing frame.
+- Band-wise difference for pair 03, the largest of the eight: -30 to -77 dB relative to the signal in the same octave band. The largest relative difference is in 12.8-22 kHz (-30 dB), a band that holds -50 dB of the total energy.
+- Texture features over all 92 renders per kernel: high-band share above 4 kHz, spectral centroid, spectral flatness (100 Hz-5 kHz), L/R correlation, envelope roughness (20-150 Hz).
+  - `fft` minus `simd` has no consistent sign.
+  - Its size is no larger than `reference` minus `simd`.
+- These metrics do not capture what the listener heard.
+
+Decisions recorded with this entry (user, 2026-11-28):
+
+- The live-show "pitchless noise" matches the pitch misdetection (bass lock-on) more than the simulated dropouts. A 150 Hz high-pass before Stolon improves it, though not completely.
+- No fail-safe ducking or muting of the harmony when detection is doubtful.
+- No work on false detections during rests (keys are usually not held while resting).
+- Voice-band weighting of the detector is acceptable, but it must work for both male and female singers.
+- Next: survey of detection-robustness methods, then a learning page built on the user's takes, then a design.
+
+Observed, not measured:
+
+- The detector frame is fixed at 2048 samples at every sample rate.
+  - At 96 kHz it is 21.3 ms. At the 80 Hz lag (1200 samples) the difference sum covers only 848 samples, less than one period.
+  - At 192 kHz the lag range is clamped, which raises the effective floor to about 94 Hz.
+  - Impact on low voices at high sample rates is not yet measured.
+
+Build status: Debug and Release build succeeded (agent, Visual Studio bundled CMake). `ctest -C Debug`: 2/2 passed. Warnings: 182 Debug / 189 Release. All of them are C4819 (source code page) or come from untouched files (`SimpleChoirDiagnostics.cpp`, JUCE).
+
+User checks pending:
+
+- 0.6.4 Standalone / VST3 in Live. The staged `Stolon-0.6.3-fft` trial build behaves the same apart from the version number.
+
 ## 0.6.3 Real-voice replay and the live recording: the detector locks onto the bass (investigation only)
 
 Date: 2026-11-28

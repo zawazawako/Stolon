@@ -166,7 +166,7 @@ void printUsage()
         "  --compare <dirA> <dirB>    compare two output folders (trace CSVs and WAVs) and exit\n"
         "\n"
         "pitch detector\n"
-        "  --yin-kernel <reference|simd|fft>   YIN difference-function kernel (default: the plugin's, simd)\n"
+        "  --yin-kernel <reference|simd|fft>   YIN difference-function kernel (default: the plugin's, fft)\n"
         "  --bench-yin                time the three kernels on one frame and exit\n");
 }
 

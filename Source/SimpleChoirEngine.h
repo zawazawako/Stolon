@@ -211,7 +211,7 @@ private:
         int medianCount = 0;
         // Difference-function kernel, read from getYinKernel() in prepare()
         // (directions/2026-11-28-yin-kernels.md).
-        YinKernel yinKernel = YinKernel::simd;
+        YinKernel yinKernel = YinKernel::fft;
         YinDifferenceFft yinFft;
     };
 

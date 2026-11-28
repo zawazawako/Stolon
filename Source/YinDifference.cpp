@@ -17,7 +17,7 @@ namespace voxchord
 {
 namespace
 {
-    std::atomic<int> yinKernelSetting { static_cast<int> (YinKernel::simd) };
+    std::atomic<int> yinKernelSetting { static_cast<int> (YinKernel::fft) };
 } // namespace
 
 const char* getYinKernelName (YinKernel kernel) noexcept

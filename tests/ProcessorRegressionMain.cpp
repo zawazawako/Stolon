@@ -443,13 +443,14 @@ void yinKernels()
         check (boundsOk, label.c_str());
     }
 
-    check (getYinKernel() == YinKernel::simd, "yin kernel: default is simd");
+    check (getYinKernel() == YinKernel::fft, "yin kernel: default is fft");
 
 #if defined (_MSC_VER) && defined (_DEBUG)
     // The fft kernel allocates in prepare() only; the audio callback must not.
+    const auto previousKernel = getYinKernel();
     setYinKernel (YinKernel::fft);
     auto processor = makeProcessor (64);
-    setYinKernel (YinKernel::simd);
+    setYinKernel (previousKernel);
     juce::AudioBuffer<float> audio (2, 257);
     juce::MidiBuffer midi;
     midi.addEvent (juce::MidiMessage::noteOn (1, 64, 0.8f), 0);

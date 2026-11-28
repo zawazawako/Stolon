@@ -12,6 +12,7 @@
 //               order differs; deterministic);
 //  - fft:       autocorrelation by a zero-padded real FFT, combined with
 //               prefix sums of the squared samples.
+// The plugin default is fft (0.6.4, chosen by blind listening against simd).
 // The pitch detector reads the process-wide choice once in prepare(). Plugin
 // code never changes it; test tools set it before preparing a processor.
 //

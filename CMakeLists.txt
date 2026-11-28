@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.6.3)
+project(VoxChord VERSION 0.6.4)
 
 add_subdirectory(../JUCE JUCE)
 
