@@ -1,5 +1,80 @@
 # VoxChord Test Log
 
+## 0.6.3 Real-voice replay and the live recording: the detector locks onto the bass (investigation only)
+
+Date: 2026-11-28
+
+No plugin source changed in this entry; version stays 0.6.3. All voice material and outputs are outside the repository (`C:\dev\VST_Dev\StolonFieldData`).
+
+Inputs:
+
+- Four dry takes recorded by the user on the dev machine: `loud`, `normal`, `onchi` (deliberately off-pitch) and `quiet`.
+  - Format: 44.1 kHz, 16-bit, dual mono (L-R at -89 dB), 10.65 s.
+  - Levels: peaks -14 to -21 dBFS; active RMS -27.3 / -32.3 / -29.9 / -32.7 dBFS.
+- One MIDI clip for all four takes (120 BPM, 17 notes, chords such as A-C#-E and G#-B-F#).
+  - Alignment was checked against the source project: the clip starts at 0 and the tempo is 120 BPM.
+  - A chord is held in 92-98% of the voiced blocks.
+- `inbox\20261128\`. Outputs: `replay\20261128\<take>\{simd-wet,simd-mix,reference-wet,fft-wet}` (standard 23-condition matrix with the MIDI clip).
+
+Kernels on real voice (non-bleed conditions, 17 per take, 4 takes):
+
+- 0 voiced, 0 gate and 0 harmonic-correction mismatches between any two kernels.
+- Raw pitch within 3.1 cents, with one exception: the onset frame of `quiet` `white_snr12` (fft 128.48 Hz against simd 130.28 Hz, 24 cents, confidence 0.93 / 0.91).
+- Output waveforms differ by -5.5 to -80 dB of signal energy.
+  - The largest differences follow a single differing frame. In `quiet` `white_snr12` the pitch tracks agree again after that onset frame, but the waveforms stay apart at about -5 dB until the next rest. The PSOLA grain phase is path-dependent, so the shifted output keeps the offset. This is a phase difference, not a pitch difference.
+  - Bleed runs (closed loop) diverge further, from -15 dB up to +1.5 dB, with 0-16 voiced mismatches. Any difference is amplified through the loop, between any pair of kernels.
+  - Neither `simd` nor `fft` is consistently the closer one to `reference`: `simd` is the odd one out in `onchi`, `fft` in `quiet`.
+
+Detector on real voice with the synthetic interferers (simd, per take: voiced %, gate toggles/s, % of blocks > 900 cents off, % of rest blocks voiced):
+
+- clean: 84-94%, 2.0-2.8/s, 0%, 1-3%. The real voice toggles slightly more than the synthetic one (1.67/s).
+- White/pink/brown at 20 dB: same as clean. At 6 dB: 62-80% voiced, up to 22% of blocks > 900 cents off (`loud` `white_snr6`).
+- Tone at 12 dB: 10-12 toggles/s, and 52-91% of the rests are voiced.
+- Synthetic band: at 20 dB like clean (synthetic voice: 9.8 toggles/s); at 12 dB 4.6-6.1 toggles/s; at 6 dB 66-68% voiced.
+- Bleed: no effect up to -6 dB, as with the synthetic voice.
+
+Live recording from the show (audience position, mono, 44.1 kHz, 3:07; kept in the field-data inbox):
+
+- The user marks the Stolon passages and the unstable moments; the clearest failure loses almost all sense of pitch. There, the voice sings B over a G#m7 chord, which the user confirms was entered correctly.
+- Overrun fingerprint, inconclusive:
+  - A YIN-block overrun at 128/44.1 kHz would put clicks every 512 samples, which shows as an 86.13 Hz line in the spectrum of the 3-10 kHz envelope. None appears at the failure (-8.7 dB against the local median).
+  - Injecting simulated overruns shows that the probe only detects them when the harmony is about as loud as the whole recording (+11.7 dB at 0 dB, nothing at -10 dB). The recording therefore neither shows nor excludes dropouts.
+- Real band as the interferer. Two 11.2 s segments of the recording were looped behind the four takes (simd, wet, `replay\20261128\<take>\livebg-<seg>\snr<dB>`):
+  - `0040` (0:40-0:51, no Stolon): a loud synth bass around E2-F#2, then sustained lead lines.
+  - `0128` (1:28-1:39): the passage with the failure.
+
+  | background | SNR | voiced % | gate toggles/s | > 900 cents | rests voiced |
+  |---|---:|---:|---:|---:|---:|
+  | none (clean) | - | 84-94 | 1.6-2.0 | 0% | 1-3% |
+  | 0040 | 20 dB | like clean | like clean | 0% | like clean |
+  | 0040 | 12 dB | 78-84 | 5.9-7.8 | 2-7% | 12-43% |
+  | 0040 | 6 dB | 65-69 | 9.8-11.4 | 27-48% | 36-47% |
+  | 0128 | 6 dB | 64-70 | 4.5-5.9 | 1-3% | 5-6% |
+
+  (Metrics against the clean take's voice activity and pitch.) The real band is far more disruptive than the synthetic one (synthetic band at 6 dB: 1.3-6.3% > 900 cents).
+- When the detector is wrong with the `0040` background, it reports E2-G#2 (82-104 Hz) in nearly every wrong block (for example `loud` 6 dB: 468 wrong blocks, mostly G#2, F#2 and E2). That is the synth bass, inside the detector's 80-900 Hz search range. The detector input is full-band, with no high-pass. The G#m7 at the failure has its root, G#2 (104 Hz), in the same range. A harmony ratio computed from a bass fundamental moves the voice by a large wrong factor with a mismatched grain period, which fits "no sense of pitch". Not confirmed for the show itself: the recording cannot isolate Stolon's input.
+- High-pass test: the mixed inputs were filtered (4th-order Butterworth) before Stolon, as an EQ before the plugin would do (`snr<dB>-hpf<fc>`, `clean-hpf<fc>`).
+  - Clean takes: practically unchanged (> 900 cents 0-0.4%).
+  - `0040` at 6 dB, % > 900 cents: 26.5 / 35.0 / 48.2 / 32.7 without the filter, 15.9 / 15.6 / 7.3 / 9.2 with 100 Hz, 3.0 / 0.6 / 2.0 / 1.9 with 150 Hz. Gate toggles also fall, from 10-11/s to 4-5/s.
+  - `0040` at 12 dB: 0-0.4% with 150 Hz.
+  - `0128` at 6 dB: no gain (1-6%), and gate toggles rise from 4.5-5.9/s to 8-14/s.
+  - Rests voiced rises with either filter, to 18-58%: without the bass, the band's mid-range lines are taken as voice while nobody sings.
+- Interpretation:
+  - Low-frequency band sound in the vocal mic is a concrete mechanism for wrong harmony while singing. CPU dropouts remain a separate candidate; 0.6.3 addresses those.
+  - A high-pass in front of the detector removes the bass lock-on, but it does not stop the detector from following the band during rests.
+
+Prepared for listening (outside the repository):
+
+- `replay\20261128\overrun-sim\`: real-voice harmony with every 4th block, or 30% of the 4th blocks, zeroed or repeated, to compare with the show's sound.
+- `replay\20261128\blind-simd-fft\`: nine blind A/B pairs (simd against fft, the same input). The key is in a subfolder.
+- FFT-default trial build: a worktree at `C:\dev\VST_Dev\VoxChord-fft`, one line changed so the default kernel is `fft`, not committed. Release `Stolon.exe` and VST3 are staged in `to-test-machine\Stolon-0.6.3-fft\`. With no `--yin-kernel`, its replay tool reproduces the earlier `--yin-kernel fft` outputs byte for byte (23/23).
+
+User verification pending:
+
+- Compare the show's sound with `overrun-sim` (dropouts) and with `livebg-0040\snr6` / `snr12` (bass lock-on).
+- Blind A/B of `simd` against `fft` before choosing the kernel.
+- For the next show, consider a high-pass (about 150 Hz) on the vocal track before Stolon; check that the lowest sung notes still track.
+
 ## 0.6.3 Faster YIN difference function (SIMD default, FFT selectable for comparison)
 
 Date: 2026-11-28
