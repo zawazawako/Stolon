@@ -529,6 +529,23 @@ void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
     sampleRateHz = juce::jmax (1.0, sampleRate);
     holdSamples = juce::jmax (1, juce::roundToInt (sampleRateHz * holdTimeMs * 0.001));
 
+    // RBJ cookbook high-pass, one biquad per Butterworth Q.
+    const auto w0 = 2.0 * juce::MathConstants<double>::pi
+                    * juce::jmin (static_cast<double> (detectorHighpassHz), 0.45 * sampleRateHz) / sampleRateHz;
+    const auto cosW0 = std::cos (w0);
+
+    for (size_t stage = 0; stage < detectorHighpass.size(); ++stage)
+    {
+        const auto alpha = std::sin (w0) / (2.0 * detectorHighpassQ[stage]);
+        const auto a0 = 1.0 + alpha;
+        auto& biquad = detectorHighpass[stage];
+        biquad.b0 = (1.0 + cosW0) * 0.5 / a0;
+        biquad.b1 = -(1.0 + cosW0) / a0;
+        biquad.b2 = biquad.b0;
+        biquad.a1 = -2.0 * cosW0 / a0;
+        biquad.a2 = (1.0 - alpha) / a0;
+    }
+
     yinKernel = getYinKernel();
     if (yinKernel == YinKernel::fft)
         yinFft.prepare (frameLength);
@@ -547,6 +564,11 @@ void SimpleChoirEngine::SimplePitchDetector::reset() noexcept
     highConfidenceRawFrames = 0;
     previousRawPitchHz = 0.0f;
     state = {};
+
+    for (auto& biquad : detectorHighpass)
+        biquad.z1 = biquad.z2 = 0.0;
+
+    rawRingBuffer.fill (0.0f);
     ringBuffer.fill (0.0f);
     analysisFrame.fill (0.0f);
     difference.fill (0.0f);
@@ -570,7 +592,14 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
 
     for (auto sample = 0; sample < samples; ++sample)
     {
-        ringBuffer[static_cast<size_t> (writeIndex)] = SimpleChoirEngine::readMonoInput (input, sample);
+        const auto mono = SimpleChoirEngine::readMonoInput (input, sample);
+        auto filtered = mono;
+
+        for (auto& biquad : detectorHighpass)
+            filtered = biquad.process (filtered);
+
+        rawRingBuffer[static_cast<size_t> (writeIndex)] = mono;
+        ringBuffer[static_cast<size_t> (writeIndex)] = filtered;
         writeIndex = (writeIndex + 1) % frameLength;
         if (samplesSinceAccepted <= holdSamples)
             ++samplesSinceAccepted;
@@ -601,7 +630,8 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
     for (auto index = 0; index < frameLength; ++index)
         analysisFrame[static_cast<size_t> (index)] = ringBuffer[static_cast<size_t> ((writeIndex + index) % frameLength)];
 
-    state.inputRmsDb = computeRmsDb (analysisFrame);
+    // The gate reads the unfiltered input (sample order does not matter for RMS).
+    state.inputRmsDb = computeRmsDb (rawRingBuffer);
 
     if (state.inputRmsDb < rmsGateDb)
     {
@@ -706,13 +736,20 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
                                                : 1.0f;
     }
 
+    // Voicing: the deepest dip in range (same decision as before 0.6.5).
+    // Period: the first dip below candidateThreshold, descended to its minimum.
+    auto deepestValue = 1.0f;
+
+    for (auto tau = minLag; tau <= maxLag; ++tau)
+        deepestValue = juce::jmin (deepestValue, cmndf[static_cast<size_t> (tau)]);
+
     auto thresholdTau = -1;
 
     for (auto tau = minLag; tau <= maxLag; ++tau)
     {
         const auto value = cmndf[static_cast<size_t> (tau)];
 
-        if (value < yinThreshold)
+        if (value < candidateThreshold)
         {
             thresholdTau = tau;
 
@@ -754,7 +791,7 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     const auto next = cmndf[static_cast<size_t> (juce::jmin (maxLag + 1, bestTau + 1))];
     const auto interpolatedTau = static_cast<float> (bestTau) + getParabolicOffset (previous, current, next);
 
-    state.confidence = juce::jlimit (0.0f, 1.0f, 1.0f - bestValue);
+    state.confidence = juce::jlimit (0.0f, 1.0f, 1.0f - deepestValue);
 
     if (interpolatedTau <= 0.0f)
         return 0.0f;

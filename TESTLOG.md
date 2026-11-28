@@ -1,5 +1,70 @@
 # VoxChord Test Log
 
+## 0.6.5 Detector-only high-pass (120 Hz) and a separate candidate threshold (0.30)
+
+Date: 2026-11-29
+
+Direction: `directions/2026-11-29-detector-highpass-candidate-threshold.md`.
+
+Changes (detector only; the PSOLA, Classic, dry, Lead Tune and output paths are unchanged):
+
+- The detector's input copy passes through a 4th-order Butterworth high-pass at 120 Hz: two RBJ biquads, Q 0.5411961 / 1.3065630, double-precision state. Coefficients are set in `prepare()`.
+- The RMS gate (-45 dBFS) reads a new unfiltered ring buffer, so the high-pass cannot gate a low voice. Memory: +8 KB, allocated before playback.
+- Voicing and candidate choice are separate decisions:
+  - `confidence = 1 - min d'` over the search range, and voiced needs `confidence >= 0.75`. This is the same voicing decision as before: a dip below 0.25 existed exactly when the old rule voiced.
+  - The period is the first dip below `candidateThreshold = 0.30`, descended to its local minimum. The fallback and parabolic interpolation are unchanged.
+- `yinThreshold` is removed. Version 0.6.5 (CMakeLists, README).
+
+Basis for the constants (raw YIN, mean of the 4 takes, scratchpad scripts; the full survey is in the untracked `reports/`):
+
+| configuration | 0040 snr6 octave-down | 0128 snr6 | clean too-high | synthetic low male vowels E2-E3 (a/i/u/e/o, vibrato) |
+|---|---|---|---|---|
+| 0.6.4 (no HPF, 0.25) | 29.4% | 4.1% | 0.0% | all correct |
+| HPF 120 + 0.25 | 4.4% | 3.5% | 0.1% | all correct |
+| **HPF 120 + 0.30 (chosen)** | **1.6%** | **2.4%** | 0.1% | **all correct** |
+| HPF 120 + 0.35 | 0.5% | 1.2% | 0.2% | u at G2 and D3 fail |
+| HPF 150 + 0.25 | 3.1% | 3.6% | 0.1% | i at C3, u at D3: 20% octave-up |
+| HPF 150 + sub-multiple 0.5 | 0.6% | - | 0.2% | 40-82% correct per note |
+| no HPF + 0.45 / 0.55 | 11.3% / 6.6% | 0.1% / 0.0% | 0.1% | 40-96% / 29-83% correct per note |
+
+- Higher thresholds and 150 Hz fail where a vowel's first formant (i/u, about 270-300 Hz) sits on the second harmonic (C3-D3, G2). The odd harmonics then carry too little power, and the T/2 dip passes the threshold.
+- Synthetic C2/D2 vowels (below the 80 Hz floor) are reported unvoiced with or without the high-pass.
+
+Regression tests (`detectorRobustness()` in `tests/ProcessorRegressionMain.cpp`, 7 new checks, all pass):
+
+- Low male vowels i at C3, u at D3 and a at E2 are detected within 50 cents, voiced.
+- A voice at 196 Hz (and at 174.6 Hz) over a sawtooth bass one octave below, at equal RMS, is reported as the voice. A temporary build with the old settings (threshold 0.25, high-pass at 1 Hz) fails both checks and reports the bass octave, so the checks cover the fix.
+- An 85 Hz sine at -40 dBFS RMS stays voiced, which checks that the gate reads the unfiltered input.
+- Sines at 100-880 Hz (the 0.1.11 self-test set) are within 20 cents.
+
+Replay harness, final pitch after post-processing. Setup: 4 takes, the MIDI clip, wet, fft kernel, live band segments looped from the field-data inbox. Values are means of the 4 takes. dev > 900 is measured against each build's own clean run.
+
+| run | voiced% | gate toggles/s | octave flips/s | harmonic-correction changes/s | dev > 900 cents | rests voiced% |
+|---|---|---|---|---|---|---|
+| clean, 0.6.4 / 0.6.5 | 88.5 / 88.8 | 2.34 / 2.38 | 0.04 / 0.00 | 0 / 0 | - | 2.3 / 2.4 |
+| 0040 snr6 | 67.3 / 79.7 | 12.8 / 4.9 | 3.10 / 1.21 | 2.55 / 0.48 | 35.6% / 1.3% | 42.7 / 49.8 |
+| 0040 snr12 | 81.1 / 87.7 | 6.38 / 2.69 | 1.44 / 0.04 | 0.99 / 0.00 | 3.5% / 0.05% | 30.3 / 35.2 |
+| 0128 snr6 | 67.3 / 70.6 | **6.23 / 8.51** | 1.84 / 1.04 | 1.04 / 0.82 | 2.5% / 1.3% | 5.6 / 18.9 |
+
+- Final-pitch errors fell more than the raw-frame figures. The harmonic correction does not pull the corrected pitch back in aggregate: its changes fell from 2.55 to 0.48 per second on 0040 snr6.
+- **Regression found by the post-processing audit (not changed here, out of scope):** on 0128 snr6 the gate toggles more (6.2 to 8.5 per second).
+  - Gate-off events with confidence >= 0.75 rose from 12 to 55. The raw pitch at those events is mostly the voice.
+  - Reading: after the stable pitch has settled an octave low, the raw pitch returns to the correct T. `shouldAcceptCandidate` then rejects it as a jump above 350 cents and sets voiced = false until two very-high-confidence jumps in a row. Before, the raw pitch stayed at 2T, so there were fewer toggles but the pitch was wrong.
+  - Candidate follow-up: on a rejected jump, keep the previous stable pitch and voiced state instead of dropping to unvoiced. This is a post-processing change, and its effect on sound needs the user's listening.
+- Rests are reported voiced more often (0128: 5.6% to 18.9%). By the user's earlier decision this has low priority, since keys are usually not held during rests.
+- 96 kHz (takes and band resampled to 96 kHz): 0.6.5 also helps there. 0040 snr6 dev > 900 fell from 33.5% to 2.2%, and 0128 from 6.4% to 2.8%. Gate toggles stay far above 44.1 kHz (14-22 per second), which is the separate 96 kHz frame issue (next direction).
+
+Build status:
+
+- Debug and Release builds succeeded (agent, Visual Studio's bundled CMake). Release: 189 warnings, the same count as before, none in the changed files.
+- ctest 2/2 passed in Debug and Release.
+
+User verification pending:
+
+- Listen in Live (Standalone and VST3): sung harmonies with the band, especially passages like 0:40 (synth bass) and 1:28.
+- Listen for the gate switching between harmony and dry on weak or band-heavy passages (the 0128 toggles above).
+- A low male voice (E2-D3), if one is available, for octave-up errors.
+
 ## 0.6.4 Re-analysis: band bleed mostly causes octave-down errors of the voice (investigation only)
 
 Date: 2026-11-28

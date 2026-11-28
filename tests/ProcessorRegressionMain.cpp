@@ -1,8 +1,10 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/YinDifference.h"
 
+#include <array>
 #include <cmath>
 #include <cstdio>
+#include <tuple>
 #include <memory>
 #include <limits>
 #include <random>
@@ -469,6 +471,142 @@ void yinKernels()
 #endif
 }
 
+// --- Detector robustness (directions/2026-11-29-detector-highpass-candidate-threshold.md)
+
+struct Formant
+{
+    double hz, bandwidthHz;
+};
+using Vowel = std::array<Formant, 3>;
+constexpr Vowel vowelA {{ { 730.0, 90.0 }, { 1090.0, 110.0 }, { 2440.0, 170.0 } }};
+constexpr Vowel vowelI {{ { 270.0, 60.0 }, { 2290.0, 100.0 }, { 3010.0, 120.0 } }};
+constexpr Vowel vowelU {{ { 300.0, 60.0 }, { 870.0, 90.0 }, { 2240.0, 120.0 } }};
+
+std::vector<float> normalisedRms (std::vector<double> signal, double targetRms)
+{
+    auto energy = 0.0;
+    for (const auto s : signal)
+        energy += s * s;
+    const auto gain = targetRms / std::sqrt (energy / static_cast<double> (signal.size()));
+    std::vector<float> result (signal.size());
+    for (size_t i = 0; i < signal.size(); ++i)
+        result[i] = static_cast<float> (signal[i] * gain);
+    return result;
+}
+
+// Harmonic series (amplitude 1/k up to 5 kHz) shaped by three two-pole formant resonances.
+std::vector<float> makeVowel (double f0, const Vowel& vowel, int length, double sampleRate, double rms)
+{
+    std::vector<double> signal (static_cast<size_t> (length), 0.0);
+    for (int k = 1; k * f0 < 5000.0; ++k)
+    {
+        const auto f = k * f0;
+        auto gain = 1.0 / k;
+        for (const auto& formant : vowel)
+        {
+            const auto x = f / formant.hz;
+            gain /= std::sqrt ((1.0 - x * x) * (1.0 - x * x)
+                               + std::pow (f * formant.bandwidthHz / (formant.hz * formant.hz), 2.0));
+        }
+        for (int i = 0; i < length; ++i)
+            signal[static_cast<size_t> (i)] += gain * std::sin (2.0 * juce::MathConstants<double>::pi * f * i / sampleRate);
+    }
+    return normalisedRms (std::move (signal), rms);
+}
+
+// Sawtooth-like bass: harmonics 1..count with amplitude 1/k.
+std::vector<float> makeBass (double f0, int harmonics, int length, double sampleRate, double rms)
+{
+    std::vector<double> signal (static_cast<size_t> (length), 0.0);
+    for (int k = 1; k <= harmonics; ++k)
+        for (int i = 0; i < length; ++i)
+            signal[static_cast<size_t> (i)] += std::sin (2.0 * juce::MathConstants<double>::pi * k * f0 * i / sampleRate) / k;
+    return normalisedRms (std::move (signal), rms);
+}
+
+std::vector<float> makeSine (double f0, int length, double sampleRate, double rms)
+{
+    std::vector<double> signal (static_cast<size_t> (length));
+    for (int i = 0; i < length; ++i)
+        signal[static_cast<size_t> (i)] = std::sin (2.0 * juce::MathConstants<double>::pi * f0 * i / sampleRate);
+    return normalisedRms (std::move (signal), rms);
+}
+
+voxchord::PitchState runDetector (const std::vector<float>& signal, double sampleRate)
+{
+    constexpr int blockSize = 128;
+    auto processor = makeProcessor (blockSize, true, sampleRate);
+    juce::AudioBuffer<float> audio (2, blockSize);
+    juce::MidiBuffer midi;
+    for (size_t offset = 0; offset + blockSize <= signal.size(); offset += blockSize)
+    {
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < blockSize; ++i)
+                audio.setSample (c, i, signal[offset + static_cast<size_t> (i)]);
+        processor->processBlock (audio, midi);
+    }
+    return processor->getPitchState();
+}
+
+bool pitchWithin (float measuredHz, double trueHz, double cents)
+{
+    return measuredHz > 0.0f && std::abs (1200.0 * std::log2 (measuredHz / trueHz)) <= cents;
+}
+
+void detectorRobustness()
+{
+    constexpr double rate = 44100.0;
+    const auto length = static_cast<int> (0.7 * rate);
+
+    // Low male vowels must not jump an octave (or a twelfth) up.
+    const std::tuple<const char*, double, const Vowel*> lowVoices[] = {
+        { "i at C3 130.81 Hz", 130.81, &vowelI },
+        { "u at D3 146.83 Hz", 146.83, &vowelU },
+        { "a at E2 82.41 Hz", 82.41, &vowelA },
+    };
+    for (const auto& [name, f0, vowel] : lowVoices)
+    {
+        const auto state = runDetector (makeVowel (f0, *vowel, length, rate, 0.1), rate);
+        const auto label = std::string ("detector: low male vowel ") + name + " detected, voiced";
+        check (state.voiced && pitchWithin (state.rawPitchHz, f0, 50.0), label.c_str());
+    }
+
+    // A bass one octave below at the voice's RMS makes the mixture truly periodic at 2T.
+    // Before 0.6.5 (no detector high-pass, threshold 0.25) these returned the bass/octave-down pitch.
+    const std::pair<double, double> voiceAndBass[] = { { 196.0, 98.0 }, { 174.61, 87.31 } };
+    for (const auto& [voiceHz, bassHz] : voiceAndBass)
+    {
+        auto mix = makeVowel (voiceHz, vowelA, length, rate, 0.1);
+        const auto bass = makeBass (bassHz, 8, length, rate, 0.1);
+        for (size_t i = 0; i < mix.size(); ++i)
+            mix[i] += bass[i];
+        const auto state = runDetector (mix, rate);
+        const auto label = "detector: voice " + std::to_string (static_cast<int> (voiceHz)) + " Hz over a bass an octave below is the voice";
+        check (pitchWithin (state.rawPitchHz, voiceHz, 50.0), label.c_str());
+    }
+
+    // The RMS gate reads the unfiltered input: an 85 Hz tone at -40 dBFS RMS (about -52 dB after
+    // the high-pass) stays above the -45 dB gate.
+    {
+        const auto state = runDetector (makeSine (85.0, length, rate, 0.01), rate);
+        check (state.voiced && pitchWithin (state.rawPitchHz, 85.0, 50.0),
+               "detector: RMS gate uses the unfiltered input (85 Hz at -40 dBFS stays voiced)");
+    }
+
+    // The 0.1.11 self-test frequencies.
+    auto sinesOk = true;
+    for (const auto f0 : { 100.0, 150.0, 220.0, 261.63, 329.63, 440.0, 523.25, 600.0, 659.25, 700.0, 800.0, 880.0 })
+    {
+        const auto state = runDetector (makeSine (f0, length, rate, 0.14), rate);
+        if (! pitchWithin (state.rawPitchHz, f0, 20.0))
+        {
+            std::printf ("  sine %.2f Hz -> raw %.2f Hz\n", f0, static_cast<double> (state.rawPitchHz));
+            sinesOk = false;
+        }
+    }
+    check (sinesOk, "detector: sines 100-880 Hz within 20 cents");
+}
+
 std::unique_ptr<VoxChordAudioProcessor> makeProcessorOfType (juce::AudioProcessor::WrapperType type)
 {
     // setTypeOfNextNewPlugin is thread-local and is not reset by JUCE, so put it
@@ -572,6 +710,7 @@ int main (int argc, char* argv[])
     inputRouting();
     midiAllocation();
     yinKernels();
+    detectorRobustness();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;
 }

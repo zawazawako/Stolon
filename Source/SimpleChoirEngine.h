@@ -181,7 +181,22 @@ private:
         static constexpr float smoothingAlpha = 0.2f;
         static constexpr float correctionFastAttackAlpha = 0.7f;
         static constexpr float holdTimeMs = 100.0f;
-        static constexpr float yinThreshold = 1.0f - confidenceThreshold;
+        // Voicing and candidate choice are separate decisions
+        // (directions/2026-11-29-detector-highpass-candidate-threshold.md).
+        // Voiced = the deepest CMNDF dip in range is below 1 - confidenceThreshold
+        // (0.25), which is the same voicing decision as before 0.6.5.
+        // The period is the first dip below candidateThreshold. 0.30 is the largest
+        // value that kept synthetic low male vowels (E2-E3, a/i/u/e/o) free of
+        // too-high errors; it cut octave-down errors with band bleed from 29.4% to
+        // 1.6% (0040 snr6, with the detector high-pass).
+        static constexpr float candidateThreshold = 0.30f;
+        // Detector-only high-pass (the PSOLA, dry and output paths never see it).
+        // 4th-order Butterworth, two biquads. 120 Hz removes most of a synth bass
+        // fundamental in E2-G#2 while keeping C3-D3 voices' fundamentals; 150 Hz
+        // produced octave-up errors on synthetic i/u vowels at C3-D3. Precedent:
+        // Melodia's pre-filter (about 150 Hz, 2nd order) against bass energy.
+        static constexpr float detectorHighpassHz = 120.0f;
+        static constexpr std::array<double, 2> detectorHighpassQ { 0.5411961, 1.3065630 };
         static constexpr float maxJumpCents = 350.0f;
         static constexpr float fallbackMinimumTolerance = 0.02f;
         static constexpr float correctionNearCents = 120.0f;
@@ -202,7 +217,27 @@ private:
         bool harmonicCorrectionEnabled = true;
         float previousRawPitchHz = 0.0f;
         PitchState state;
-        std::array<float, frameLength> ringBuffer {};
+        // Transposed direct form II biquad in double precision (the 120 Hz pole
+        // sits close to z = 1 at high sample rates).
+        struct DetectorBiquad
+        {
+            double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
+            double z1 = 0.0, z2 = 0.0;
+
+            float process (float input) noexcept
+            {
+                const auto x = static_cast<double> (input);
+                const auto y = b0 * x + z1;
+                z1 = b1 * x - a1 * y + z2;
+                z2 = b2 * x - a2 * y;
+                return static_cast<float> (y);
+            }
+        };
+        std::array<DetectorBiquad, 2> detectorHighpass {};
+        // Unfiltered input, for the RMS gate only: the gate keeps its pre-0.6.5
+        // behaviour, so a low voice is not gated because the high-pass thinned it.
+        std::array<float, frameLength> rawRingBuffer {};
+        std::array<float, frameLength> ringBuffer {}; // high-passed, for YIN
         std::array<float, frameLength> analysisFrame {};
         std::array<float, frameLength> difference {};
         std::array<float, frameLength> cmndf {};

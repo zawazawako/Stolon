@@ -463,15 +463,21 @@ Character diagnostics:
 ## Pitch Detector
 
 - Algorithm: YIN-style difference function with CMNDF.
+- Detector input: the mono input passes through a detector-only high-pass before the YIN ring buffer: 4th-order Butterworth at `120 Hz` (two biquads, Q `0.5411961` and `1.3065630`, double-precision state). The PSOLA, Classic, dry, Lead Tune and output paths never see this filter. It thins a bass fundamental (E2-G#2 lies at -6 to -14 dB), which otherwise makes the mixture periodic at twice the voice period.
+- RMS gate: `-45 dBFS`, computed on an unfiltered copy of the same 2048 samples, so the high-pass does not gate low voices.
+- Decision rule (CMNDF `d'`, search lags `floor(fs/900) .. ceil(fs/80)`):
+  - Voiced/confidence: `confidence = 1 - min d'` over the search range; voiced needs `confidence >= 0.75` (deepest dip below `0.25`).
+  - Period: the first dip below `candidateThreshold = 0.30`, descended to its local minimum. Without one, the fallback is the global minimum, preferring the shorter lag within `0.02`. Parabolic interpolation refines the chosen lag.
+  - The two thresholds are separate since 0.6.5. `0.30` is the largest value that kept synthetic low male vowels (E2-E3) free of too-high errors.
 - Difference function `d(tau) = sum_{j=0}^{2047-tau} (x[j] - x[j+tau])^2` for `tau = 1 .. maxLag + 1` (553 at 44.1 kHz) is computed by a kernel (`Source/YinDifference.cpp`). All three compute the same formula and differ only in rounding:
   - `simd`: SSE2, four lanes and four accumulators in a fixed order, so results are deterministic. About 7x faster than `reference`.
   - `reference`: the scalar loop of 0.6.2 and earlier, kept bit-identical; it is the test oracle and the fallback without SSE2.
   - `fft` (default since 0.6.4, chosen by blind listening against `simd`): autocorrelation by a zero-padded 4096-point real FFT, combined with double-precision prefix sums of the squared samples; negative results from cancellation are clamped to 0. It allocates in `prepare()` only.
   - `reference` and `simd` are selectable from test tools only (`VoxChordReplay --yin-kernel`). The `fft` YIN analysis block costs about 1.1x the `simd` one (0.43 against 0.40 ms paced at 44.1 kHz / 128).
-- Everything after the difference function (CMNDF, threshold search, parabolic interpolation, harmonic correction, median, hysteresis) is the same for every kernel.
+- Everything after the difference function (CMNDF, decision rule, parabolic interpolation, harmonic correction, median, hysteresis) is the same for every kernel.
 - Frame length: `2048 samples`.
 - Hop size: `512 samples`.
-- Intended detection range: approximately `70-900 Hz`. Note: the coded `minFrequencyHz` constant is actually `80 Hz`, not `70 Hz`; this discrepancy is unresolved as of 0.3.0 and affects interpretation of low-frequency self-test results near 70-80 Hz.
+- Detection range: `80-900 Hz` (`minFrequencyHz` / `maxFrequencyHz`). Voices below E2 are outside it; synthetic vowels at C2-D2 were reported unvoiced in the 0.6.5 tests (harmony passes the latency-matched dry voice), but a voice with a dominant second harmonic could be reported an octave high.
 - Uses RMS and confidence checks for voiced/unvoiced decisions.
 - Low-RMS or low-confidence input becomes invalid rather than blindly reusing raw pitch.
 - A short hold is used to keep display and ratio input stable through brief dropouts.
