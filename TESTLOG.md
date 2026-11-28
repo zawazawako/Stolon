@@ -1,5 +1,60 @@
 # VoxChord Test Log
 
+## 0.6.4 Re-analysis: band bleed mostly causes octave-down errors of the voice (investigation only)
+
+Date: 2026-11-28
+
+No plugin source changed; version stays 0.6.4. This corrects the reading in the 0.6.3 investigation entry ("wrong detections are E2-G#2, the synth bass"). The values there are right; the cause is different.
+
+Method:
+
+- A replica of `detectPitchYin` was written twice, in C# and in JavaScript (the learning page). Neither includes post-processing.
+- The C# replica reproduces the harness raw pitch exactly at the checked blocks, for example `normal` 0040 snr6 block 563: 82.80 Hz, confidence 0.904.
+- For each analysis frame (hop 512) four signals were analysed: the clean take, the replay input (clean + live band at SNR 6/12), the input after a 4th-order 150 Hz HPF, and the band alone (input minus clean).
+- Reference: the clean take's frames with confidence >= 0.75 and RMS >= -45 dBFS.
+
+Where the wrong frames land (>900 cents from the clean take, SNR 6):
+
+| Segment | At voice/2 (+-50 c) | At the band's own f0 (+-50 c) |
+|---|---|---|
+| 0040 (4 takes) | 87-96% | 10-24% (mostly also at voice/2) |
+| 0128 (4 takes) | 67-77% | 28-36% |
+
+- Only 2 frames in all takes, at SNR 6 and 12, followed the band's own f0 with confidence >= 0.75 and away from voice/2.
+- The detected value follows the voice's own drift, for example voice 201.2 Hz → 100.5 Hz, voice 204.7 Hz → 102.1 Hz. These takes sit at 145-210 Hz, so voice/2 falls at 72-105 Hz, which is the same range as the bass.
+
+Mechanism:
+
+- Each component adds about 2P(1 - cos 2*pi*f*tau) to d(tau).
+- With the bass about an octave below the voice, tau = T_v sits near half a bass period, where the bass term is close to its maximum. tau = 2T_v sits near one bass period, where it is small.
+- The 2T_v dip therefore passes the 0.25 threshold on the normal path, without the fallback. Frame `normal` 0040 t = 1.637 s: d'(T_v) = 0.41, d'(2T_v) = 0.10, result 82.8 Hz at confidence 0.90.
+
+Decision-rule experiment (raw YIN, % of reference frames > 900 cents, mean of 4 takes):
+
+| Condition | As is | Shortest dip within 0.1 of the minimum (fallback only) | d * W/(W - tau) | Sub-multiple check | As is + HPF 150 | Sub-multiple check + HPF 150 |
+|---|---|---|---|---|---|---|
+| clean | 0.0 | 0.0 | 0.0 | 0.1 | 0.1 | 0.2 |
+| 0040 snr12 | 5.2 | 5.2 | 5.8 | 0.2 | 0.1 | 0.2 |
+| 0040 snr6 | 29.5 | 29.5 | 27.7 | 8.4 | 3.2 | 0.6 |
+| 0128 snr6 | 4.1 | 4.1 | 3.6 | 0.2 | 3.6 | 0.6 |
+
+- The sub-multiple check: if a local minimum within +-4% of tau/3 or tau/2 has d' < 0.5, take it. Confidence stays with the original dip.
+- With 0.6 instead of 0.5, 0040 snr6 drops to 4.7%, and clean octave-up errors rise from 0.1% to 0.3%.
+- The "unvoiced" share (confidence < 0.75) is unchanged by the check. As is: 15.1% (0040 snr6), 23.7% (0128 snr6).
+- The C# and JavaScript replicas give identical "as is" values.
+
+Limits:
+
+- Raw-frame metric only. The harness metric uses the post-processed pitch.
+- One singer, 145-210 Hz. Female and low male voices are untested. The check could add octave-up errors for voices with a strong second harmonic.
+
+Artifacts (outside the repository):
+
+- Learning page with the frames and the experiment: https://claude.ai/artifact/TD5EWq3rrGN9bBgMc8bKHk (private).
+- Survey report with an added note: `reports/` (untracked).
+
+Build status: no build (no source change).
+
 ## 0.6.4 FFT YIN kernel becomes the default (chosen by blind listening)
 
 Date: 2026-11-28
