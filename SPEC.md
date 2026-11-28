@@ -463,9 +463,10 @@ Character diagnostics:
 ## Pitch Detector
 
 - Algorithm: YIN-style difference function with CMNDF.
+- Analysis rate: at host rates of 88.2 kHz and above the detector decimates its input copy by the smallest power of two that brings the rate below 80 kHz. The factor is 1 at 44.1/48/64 kHz, 2 at 88.2/96, 4 at 176.4/192 and 8 at 352.8/384. Before decimation an anti-alias low-pass is applied: 4th-order Butterworth at 0.25 x the analysis rate (12 kHz at 96 kHz), double-precision state. The frame, hop, lag range and every detector constant count analysis-rate samples, so they behave as at 44.1/48 kHz; at 96 kHz the frame lasts 42.7 ms and analyses come every 10.7 ms. The 100 ms hold counts host samples. At 44.1/48 kHz nothing is decimated.
 - Detector input: the mono input passes through a detector-only high-pass before the YIN ring buffer: 4th-order Butterworth at `120 Hz` (two biquads, Q `0.5411961` and `1.3065630`, double-precision state). The PSOLA, Classic, dry, Lead Tune and output paths never see this filter. It thins a bass fundamental (E2-G#2 lies at -6 to -14 dB), which otherwise makes the mixture periodic at twice the voice period.
 - RMS gate: `-45 dBFS`, computed on an unfiltered copy of the same 2048 samples, so the high-pass does not gate low voices.
-- Decision rule (CMNDF `d'`, search lags `floor(fs/900) .. ceil(fs/80)`):
+- Decision rule (CMNDF `d'`, search lags `floor(fa/900) .. ceil(fa/80)` at the analysis rate `fa`):
   - Voiced/confidence: `confidence = 1 - min d'` over the search range; voiced needs `confidence >= 0.75` (deepest dip below `0.25`).
   - Period: the first dip below `candidateThreshold = 0.30`, descended to its local minimum. Without one, the fallback is the global minimum, preferring the shorter lag within `0.02`. Parabolic interpolation refines the chosen lag.
   - The two thresholds are separate since 0.6.5. `0.30` is the largest value that kept synthetic low male vowels (E2-E3) free of too-high errors.
@@ -475,8 +476,8 @@ Character diagnostics:
   - `fft` (default since 0.6.4, chosen by blind listening against `simd`): autocorrelation by a zero-padded 4096-point real FFT, combined with double-precision prefix sums of the squared samples; negative results from cancellation are clamped to 0. It allocates in `prepare()` only.
   - `reference` and `simd` are selectable from test tools only (`VoxChordReplay --yin-kernel`). The `fft` YIN analysis block costs about 1.1x the `simd` one (0.43 against 0.40 ms paced at 44.1 kHz / 128).
 - Everything after the difference function (CMNDF, decision rule, parabolic interpolation, harmonic correction, median, hysteresis) is the same for every kernel.
-- Frame length: `2048 samples`.
-- Hop size: `512 samples`.
+- Frame length: `2048 samples` at the analysis rate (46.4 ms at 44.1 kHz, 42.7 ms at 48/96 kHz).
+- Hop size: `512 samples` at the analysis rate.
 - Detection range: `80-900 Hz` (`minFrequencyHz` / `maxFrequencyHz`). Voices below E2 are outside it; synthetic vowels at C2-D2 were reported unvoiced in the 0.6.5 tests (harmony passes the latency-matched dry voice), but a voice with a dominant second harmonic could be reported an octave high.
 - Uses RMS and confidence checks for voiced/unvoiced decisions.
 - Low-RMS or low-confidence input becomes invalid rather than blindly reusing raw pitch.

@@ -50,8 +50,18 @@ constexpr double syntheticSampleRate = 44100.0; // the live rig's setting
 constexpr double trailingSilenceSeconds = 0.5;
 constexpr double levelWindowSeconds = 0.050;
 constexpr double activeRangeDb = 30.0;
-constexpr int detectorHopSize = 512;          // SPEC "Pitch Detector"
+constexpr int detectorHopSize = 512;          // SPEC "Pitch Detector", in analysis-rate samples
 constexpr float detectorRmsGateDb = -45.0f;   // SimpleChoirEngine.h rmsGateDb: YIN is skipped below this
+
+// The detector decimates from 88.2 kHz (SimpleChoirEngine.h maxAnalysisRateHz), so its
+// hop in host samples is detectorHopSize x the decimation factor.
+int detectorHopHostSamples (double sampleRate)
+{
+    auto factor = 1;
+    while (sampleRate / factor >= 80000.0)
+        factor *= 2;
+    return detectorHopSize * factor;
+}
 constexpr double warmUpSeconds = 2.0;         // untimed run before each timed condition
 constexpr double cpuMatrixDefaultSeconds = 20.0;
 constexpr float gateOnConfidence = 0.75f;     // SimpleChoirEngine.cpp, D4 gate
@@ -1046,7 +1056,7 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
         {
             if (timing->sink != nullptr)
             {
-                const auto hop = static_cast<size_t> (detectorHopSize);
+                const auto hop = static_cast<size_t> (detectorHopHostSamples (sampleRate));
                 const auto analysed = (start + static_cast<size_t> (block)) / hop > start / hop;
 
                 BlockTiming entry;

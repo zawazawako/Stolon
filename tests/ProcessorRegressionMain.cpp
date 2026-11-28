@@ -553,10 +553,13 @@ bool pitchWithin (float measuredHz, double trueHz, double cents)
     return measuredHz > 0.0f && std::abs (1200.0 * std::log2 (measuredHz / trueHz)) <= cents;
 }
 
-void detectorRobustness()
+// Runs the detector checks at one host rate. From 88.2 kHz the detector decimates
+// (directions/2026-11-29-detector-decimation-high-rates.md), so every rate must
+// behave like 44.1 kHz.
+void detectorChecksAtRate (double rate)
 {
-    constexpr double rate = 44100.0;
     const auto length = static_cast<int> (0.7 * rate);
+    const auto rateTag = " @ " + std::to_string (static_cast<int> (rate)) + " Hz";
 
     // Low male vowels must not jump an octave (or a twelfth) up.
     const std::tuple<const char*, double, const Vowel*> lowVoices[] = {
@@ -567,7 +570,7 @@ void detectorRobustness()
     for (const auto& [name, f0, vowel] : lowVoices)
     {
         const auto state = runDetector (makeVowel (f0, *vowel, length, rate, 0.1), rate);
-        const auto label = std::string ("detector: low male vowel ") + name + " detected, voiced";
+        const auto label = std::string ("detector: low male vowel ") + name + " detected, voiced" + rateTag;
         check (state.voiced && pitchWithin (state.rawPitchHz, f0, 50.0), label.c_str());
     }
 
@@ -581,7 +584,7 @@ void detectorRobustness()
         for (size_t i = 0; i < mix.size(); ++i)
             mix[i] += bass[i];
         const auto state = runDetector (mix, rate);
-        const auto label = "detector: voice " + std::to_string (static_cast<int> (voiceHz)) + " Hz over a bass an octave below is the voice";
+        const auto label = "detector: voice " + std::to_string (static_cast<int> (voiceHz)) + " Hz over a bass an octave below is the voice" + rateTag;
         check (pitchWithin (state.rawPitchHz, voiceHz, 50.0), label.c_str());
     }
 
@@ -589,8 +592,8 @@ void detectorRobustness()
     // the high-pass) stays above the -45 dB gate.
     {
         const auto state = runDetector (makeSine (85.0, length, rate, 0.01), rate);
-        check (state.voiced && pitchWithin (state.rawPitchHz, 85.0, 50.0),
-               "detector: RMS gate uses the unfiltered input (85 Hz at -40 dBFS stays voiced)");
+        const auto label = "detector: RMS gate uses the unfiltered input (85 Hz at -40 dBFS stays voiced)" + rateTag;
+        check (state.voiced && pitchWithin (state.rawPitchHz, 85.0, 50.0), label.c_str());
     }
 
     // The 0.1.11 self-test frequencies.
@@ -604,7 +607,14 @@ void detectorRobustness()
             sinesOk = false;
         }
     }
-    check (sinesOk, "detector: sines 100-880 Hz within 20 cents");
+    const auto label = "detector: sines 100-880 Hz within 20 cents" + rateTag;
+    check (sinesOk, label.c_str());
+}
+
+void detectorRobustness()
+{
+    for (const auto rate : { 44100.0, 88200.0, 96000.0, 192000.0 })
+        detectorChecksAtRate (rate);
 }
 
 std::unique_ptr<VoxChordAudioProcessor> makeProcessorOfType (juce::AudioProcessor::WrapperType type)

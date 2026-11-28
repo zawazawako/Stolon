@@ -1,5 +1,64 @@
 # VoxChord Test Log
 
+## 0.6.6 The detector decimates at 88.2 kHz and above
+
+Date: 2026-11-29
+
+Direction: `directions/2026-11-29-detector-decimation-high-rates.md`.
+
+Why: the frame (2048) and hop (512) are fixed in samples. At 96 kHz the frame was 21.3 ms, and the overlap at the 80 Hz lag was 848 samples, shorter than one period. At 192 kHz the maximum lag was clamped at 2046, which put the real floor near 94 Hz. Every 0.6.5 constant was measured at 44.1 kHz.
+
+Changes (detector only):
+
+- Decimation factor: the smallest power of two with host rate / factor < 80 kHz. That gives 1 at 44.1/48/64 kHz, 2 at 88.2/96, 4 at 176.4/192 and 8 at 352.8/384.
+- `analysisRateHz = host rate / factor` sets the lag range, the lag-to-Hz conversion and the 120 Hz high-pass coefficients.
+- When decimating, an anti-alias low-pass is applied first: 4th-order Butterworth at 0.25 x the analysis rate (12 kHz at 96 kHz), double-precision state.
+- The frame and hop count analysis-rate samples: at 96 kHz, 42.7 ms and 10.7 ms, as at 48 kHz. The 100 ms hold still counts host samples, including the ones decimation drops.
+- `VoxChordReplay` (test tool): the YIN-block classification of `--timing` uses the hop in host samples (512 x factor).
+- Version 0.6.6.
+
+Regression tests: `detectorRobustness()` now runs its 7 checks at 44.1, 88.2, 96 and 192 kHz (28 checks, all pass).
+
+- Against the 0.6.5 detector (source temporarily stashed), the 4 checks at 192 kHz fail: the three low male vowels and the 85 Hz tone.
+- At 88.2/96 kHz the steady synthetic signals pass even with 0.6.5. The real-voice replay below shows the difference there.
+
+Replay harness (final pitch). Setup: the 4 takes, the MIDI clip, wet, live band segments. For 96 kHz the takes and band segments were resampled from 44.1 kHz with a windowed-sinc resampler, kept outside the repository. Values are means of the 4 takes.
+
+| run | voiced% | gate toggles/s | octave flips/s | dev > 900 cents |
+|---|---|---|---|---|
+| clean, 44.1 kHz 0.6.5 / 96 kHz 0.6.5 / 96 kHz 0.6.6 | 88.8 / 88.5 / 88.9 | 2.38 / 2.82 / 2.18 | 0.00 / 0.17 / 0.00 | - |
+| 0040 snr6 | 79.7 / 82.3 / 78.4 | 4.93 / 14.09 / 5.90 | 1.21 / 3.46 / 1.07 | 1.3% / 2.2% / 1.3% |
+| 0040 snr12 | 87.7 / 87.9 / 86.9 | 2.69 / 7.73 / 3.66 | 0.04 / 0.42 / 0.10 | 0.05% / 0.18% / 0.04% |
+| 0128 snr6 | 70.6 / 75.9 / 71.4 | 8.51 / 21.61 / 8.44 | 1.04 / 3.17 / 1.07 | 1.3% / 2.8% / 1.2% |
+
+- At 96 kHz the detector now behaves like 44.1 kHz. For reference, 0.6.4 at 96 kHz: 21.6 toggles/s and 33.5% dev > 900 on 0040 snr6.
+- At 44.1 kHz, 0.6.6 is identical to 0.6.5: `VoxChordReplay --compare` reports identical traces and summaries for all 4 takes x 0040/0128 snr6.
+
+CPU (`--timing`, `normal` take, clean, 3 repeats, dev machine, unpaced):
+
+| | mean per block | p99 | load | YIN blocks / mean |
+|---|---|---|---|---|
+| 96 kHz, 0.6.5 | 64.5 us | 234 us | 4.84% | 3657 / 166 us |
+| 96 kHz, 0.6.6 | 57.2 us | 217 us | 4.29% | 1863 / 166 us |
+| 44.1 kHz, 0.6.4 | 64.5 us | 212 us | 2.22% | 1719 / 161 us |
+| 44.1 kHz, 0.6.6 | 65.5 us | 217 us | 2.26% | 1719 / 163 us |
+
+- At 96 kHz YIN runs half as often, at the same cost per analysis. The 0.6.5/0.6.6 high-pass and gate buffer cost nothing measurable at 44.1 kHz.
+
+Latency:
+
+- The wet latency is unchanged.
+- At 88.2 kHz and above, the detector now reacts like at 44.1/48 kHz (42.7 ms frame instead of 21.3 ms at 96 kHz). That earlier speed came from a window shorter than YIN's own rule.
+
+Build status:
+
+- Debug and Release builds succeeded (agent). Release: 189 warnings, unchanged, none in the changed files.
+- ctest 2/2 passed in Debug and Release.
+
+User verification pending:
+
+- If the live rig runs at 88.2/96 kHz: listen for the same behaviour as at 44.1/48 kHz.
+
 ## 0.6.5 Detector-only high-pass (120 Hz) and a separate candidate threshold (0.30)
 
 Date: 2026-11-29

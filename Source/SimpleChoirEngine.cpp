@@ -529,22 +529,32 @@ void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
     sampleRateHz = juce::jmax (1.0, sampleRate);
     holdSamples = juce::jmax (1, juce::roundToInt (sampleRateHz * holdTimeMs * 0.001));
 
-    // RBJ cookbook high-pass, one biquad per Butterworth Q.
-    const auto w0 = 2.0 * juce::MathConstants<double>::pi
-                    * juce::jmin (static_cast<double> (detectorHighpassHz), 0.45 * sampleRateHz) / sampleRateHz;
-    const auto cosW0 = std::cos (w0);
+    decimationFactor = 1;
+    while (sampleRateHz / decimationFactor >= maxAnalysisRateHz)
+        decimationFactor *= 2;
+    analysisRateHz = sampleRateHz / decimationFactor;
 
-    for (size_t stage = 0; stage < detectorHighpass.size(); ++stage)
+    // RBJ cookbook biquads, one per Butterworth Q.
+    const auto setButterworth = [] (std::array<DetectorBiquad, 2>& stages, double cutoffHz, double rateHz, bool highPass)
     {
-        const auto alpha = std::sin (w0) / (2.0 * detectorHighpassQ[stage]);
-        const auto a0 = 1.0 + alpha;
-        auto& biquad = detectorHighpass[stage];
-        biquad.b0 = (1.0 + cosW0) * 0.5 / a0;
-        biquad.b1 = -(1.0 + cosW0) / a0;
-        biquad.b2 = biquad.b0;
-        biquad.a1 = -2.0 * cosW0 / a0;
-        biquad.a2 = (1.0 - alpha) / a0;
-    }
+        const auto w0 = 2.0 * juce::MathConstants<double>::pi * juce::jmin (cutoffHz, 0.45 * rateHz) / rateHz;
+        const auto cosW0 = std::cos (w0);
+
+        for (size_t stage = 0; stage < stages.size(); ++stage)
+        {
+            const auto alpha = std::sin (w0) / (2.0 * detectorHighpassQ[stage]);
+            const auto a0 = 1.0 + alpha;
+            auto& biquad = stages[stage];
+            biquad.b0 = (highPass ? (1.0 + cosW0) : (1.0 - cosW0)) * 0.5 / a0;
+            biquad.b1 = (highPass ? -(1.0 + cosW0) : (1.0 - cosW0)) / a0;
+            biquad.b2 = biquad.b0;
+            biquad.a1 = -2.0 * cosW0 / a0;
+            biquad.a2 = (1.0 - alpha) / a0;
+        }
+    };
+
+    setButterworth (detectorHighpass, detectorHighpassHz, analysisRateHz, true);
+    setButterworth (antiAliasLowpass, antiAliasCutoffRatio * analysisRateHz, sampleRateHz, false);
 
     yinKernel = getYinKernel();
     if (yinKernel == YinKernel::fft)
@@ -567,6 +577,11 @@ void SimpleChoirEngine::SimplePitchDetector::reset() noexcept
 
     for (auto& biquad : detectorHighpass)
         biquad.z1 = biquad.z2 = 0.0;
+
+    for (auto& biquad : antiAliasLowpass)
+        biquad.z1 = biquad.z2 = 0.0;
+
+    decimationPhase = 0;
 
     rawRingBuffer.fill (0.0f);
     ringBuffer.fill (0.0f);
@@ -592,7 +607,23 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
 
     for (auto sample = 0; sample < samples; ++sample)
     {
-        const auto mono = SimpleChoirEngine::readMonoInput (input, sample);
+        // The hold counts host samples, including the ones decimation drops.
+        if (samplesSinceAccepted <= holdSamples)
+            ++samplesSinceAccepted;
+
+        auto mono = SimpleChoirEngine::readMonoInput (input, sample);
+
+        if (decimationFactor > 1)
+        {
+            for (auto& biquad : antiAliasLowpass)
+                mono = biquad.process (mono);
+
+            if (++decimationPhase < decimationFactor)
+                continue;
+
+            decimationPhase = 0;
+        }
+
         auto filtered = mono;
 
         for (auto& biquad : detectorHighpass)
@@ -601,9 +632,8 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
         rawRingBuffer[static_cast<size_t> (writeIndex)] = mono;
         ringBuffer[static_cast<size_t> (writeIndex)] = filtered;
         writeIndex = (writeIndex + 1) % frameLength;
-        if (samplesSinceAccepted <= holdSamples)
-            ++samplesSinceAccepted;
 
+        // Hop and frame count analysis-rate samples.
         if (--samplesUntilAnalysis <= 0)
         {
             analyseFrame();
@@ -699,10 +729,10 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
 {
     const auto minLag = juce::jlimit (2,
                                       frameLength - 2,
-                                      static_cast<int> (std::floor (sampleRateHz / maxFrequencyHz)));
+                                      static_cast<int> (std::floor (analysisRateHz / maxFrequencyHz)));
     const auto maxLag = juce::jlimit (minLag + 1,
                                       frameLength - 2,
-                                      static_cast<int> (std::ceil (sampleRateHz / minFrequencyHz)));
+                                      static_cast<int> (std::ceil (analysisRateHz / minFrequencyHz)));
 
     difference[0] = 0.0f;
     cmndf[0] = 1.0f;
@@ -796,7 +826,7 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     if (interpolatedTau <= 0.0f)
         return 0.0f;
 
-    return static_cast<float> (sampleRateHz) / interpolatedTau;
+    return static_cast<float> (analysisRateHz) / interpolatedTau;
 }
 
 float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept

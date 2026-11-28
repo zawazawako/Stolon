@@ -197,6 +197,16 @@ private:
         // Melodia's pre-filter (about 150 Hz, 2nd order) against bass energy.
         static constexpr float detectorHighpassHz = 120.0f;
         static constexpr std::array<double, 2> detectorHighpassQ { 0.5411961, 1.3065630 };
+        // At 88.2 kHz and above the detector runs on a decimated copy, so the frame,
+        // hop, lag range and every constant above behave as measured at 44.1/48 kHz
+        // (directions/2026-11-29-detector-decimation-high-rates.md). The factor is
+        // the smallest power of two that brings the rate below this limit.
+        static constexpr double maxAnalysisRateHz = 80000.0;
+        // Anti-alias low-pass before decimation: 4th-order Butterworth (same Q pair)
+        // at 0.25 x the analysis rate. About 24 dB down at the analysis Nyquist and
+        // 38 dB at the frequency that folds onto the cutoff; f0 evidence for a voice
+        // sits below 5 kHz.
+        static constexpr double antiAliasCutoffRatio = 0.25;
         static constexpr float maxJumpCents = 350.0f;
         static constexpr float fallbackMinimumTolerance = 0.02f;
         static constexpr float correctionNearCents = 120.0f;
@@ -205,7 +215,10 @@ private:
         static constexpr int highConfidenceRawFramesForUnlock = 3;
         static constexpr int medianWindowSize = 5;
 
-        double sampleRateHz = 44100.0;
+        double sampleRateHz = 44100.0;   // host rate; the hold time counts host samples
+        double analysisRateHz = 44100.0; // sampleRateHz / decimationFactor; lags and Hz use this
+        int decimationFactor = 1;
+        int decimationPhase = 0;
         int writeIndex = 0;
         int samplesUntilAnalysis = hopSize;
         int samplesSinceAccepted = 0;
@@ -234,6 +247,7 @@ private:
             }
         };
         std::array<DetectorBiquad, 2> detectorHighpass {};
+        std::array<DetectorBiquad, 2> antiAliasLowpass {}; // used only when decimationFactor > 1
         // Unfiltered input, for the RMS gate only: the gate keeps its pre-0.6.5
         // behaviour, so a low voice is not gated because the high-pass thinned it.
         std::array<float, frameLength> rawRingBuffer {};
