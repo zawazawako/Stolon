@@ -726,16 +726,22 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
         return;
     }
 
-    // Counter for the harmonic correction's unlock rule (unchanged rule).
+    // Counter for the harmonic correction's unlock rule. A frame with dip evidence
+    // for a longer period is not counted as high confidence (its confidence comes
+    // from the longer period's dip, not from the raw pitch).
+    const auto countsAsHighConfidence = state.confidence >= veryHighConfidenceThreshold
+                                     && ! hasLongerPeriodEvidence (2)
+                                     && ! hasLongerPeriodEvidence (3);
+
     if (previousRawPitchHz > 0.0f
         && centsBetween (rawPitch, previousRawPitchHz) <= repeatedRawCents
-        && state.confidence >= veryHighConfidenceThreshold)
+        && countsAsHighConfidence)
     {
         highConfidenceRawFrames = juce::jmin (highConfidenceRawFrames + 1, highConfidenceRawFramesForUnlock);
     }
     else
     {
-        highConfidenceRawFrames = state.confidence >= veryHighConfidenceThreshold ? 1 : 0;
+        highConfidenceRawFrames = countsAsHighConfidence ? 1 : 0;
     }
 
     previousRawPitchHz = rawPitch;
@@ -840,6 +846,19 @@ float SimpleChoirEngine::SimplePitchDetector::lowestDPrimeNear (float tau, int m
         lowest = juce::jmin (lowest, cmndf[static_cast<size_t> (t)]);
 
     return lowest;
+}
+
+// This frame's dips say the waveform repeats almost perfectly at factor x the
+// chosen lag while the chosen lag itself fits poorly (see evidenceMinSelectedDip).
+bool SimpleChoirEngine::SimplePitchDetector::hasLongerPeriodEvidence (int factor) const noexcept
+{
+    const auto longerDip = factor == 2 ? state.dPrimeAtDouble
+                         : factor == 3 ? state.dPrimeAtTriple
+                                       : -1.0f;
+
+    return state.selectedDipValue >= evidenceMinSelectedDip
+        && longerDip >= 0.0f
+        && longerDip <= evidenceMaxLongerDip;
 }
 
 float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
@@ -1017,11 +1036,16 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
         }
     }
 
+    // Dip evidence that the reference's period (2x or 3x the raw lag) is the real one.
+    const auto evidenceForCandidate = (bestMode == 2 && hasLongerPeriodEvidence (2))
+                                   || (bestMode == 3 && hasLongerPeriodEvidence (3));
+
     if (bestMode != 0)
     {
         const auto rawDistance = centsBetween (rawPitchHz, correctionReferenceHz);
         const auto rawIsLikelyNewPitch = rawDistance > newNoteCents
-                                      && state.confidence >= veryHighConfidenceThreshold;
+                                      && state.confidence >= veryHighConfidenceThreshold
+                                      && ! evidenceForCandidate;
 
         if (bestDistance > correctionNearCents || rawIsLikelyNewPitch)
             bestMode = 0;
@@ -1037,7 +1061,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
             correctionCandidateFrames = 1;
         }
 
-        if (correctionCandidateFrames < correctionConfirmationFrames)
+        if (correctionCandidateFrames < correctionConfirmationFrames && ! evidenceForCandidate)
             bestMode = 0;
     }
     else

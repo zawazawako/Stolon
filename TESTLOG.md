@@ -1,5 +1,94 @@
 # VoxChord Test Log
 
+## 0.6.8 Dip evidence in harmonic correction, from the voice recordings (stage 3)
+
+Date: 2026-11-30
+
+Direction: `directions/2026-11-30-harmonic-dip-evidence.md`.
+
+Recordings (user, dev machine, Waveform stems, SM58, 48 kHz 16-bit; kept outside the repo):
+
+- Low male voice, notes G1 A1 C2 E2 D2 (Live naming; the user's range, E1 was not reachable; order as sung): i and u, each normal / far (15-20 cm) / pressed / breathy, plus a normal. Leaps A1-A2-A1 and C2-G2-C2 on i and u.
+- Falsetto C3 G3 C4 E4 G4 on a/i/u. Register leaps on a and i: C3 (chest) - C4 (falsetto) - C3 and G2 - G3 - G2. The first figure was sung an octave above the plan (C2-C3-C2); the spectrum confirms it (odd harmonics of C2 30 dB or more below the even ones).
+- Consonants sa/ta/ha, four times each on about E2.
+- Not recorded: fry, breathy and vibrato falsetto, falsetto leaps, a free phrase. The room track exported as digital silence.
+- The far takes peak at -41/-44 dBFS and stay below the -45 dBFS RMS gate: unvoiced in the plugin as recorded. They were also run with input gain +24 dB.
+- Truth for scoring: the planned note of each bar (note changes are found from the metronome grid; 0.15 s after onsets and 0.2-0.4 s around leaps are not scored). Errors are octave or twelfth classes (350-cent windows).
+- Band mixes: the live 0:40 and 1:28 segments resampled to 48 kHz (windowed sinc; level and a 1 kHz sine check unchanged), SNR 6 and 12 dB.
+
+0.6.7 results (four settings; harmony = confirmed pitch more than 350 cents off with the gate open):
+
+| material | condition | raw errors | harmony wrong S on / S off / H on | dry while singing S / H | gate toggles/s S / H |
+|---|---|---|---|---|---|
+| low | voice only | 0.26% | 0.27 / 0.27 / 0.27% | 0.44 / 0.32% | 0.12 / 0.06 |
+| low | 0040 snr6 | 0.13% | 0.08 / 0.08 / 0.08% | 27.11 / 16.65% | 4.88 / 1.58 |
+| low | 0128 snr6 | 0.36% | 0.26 / 0.25 / 0.26% | 36.91 / 27.60% | 5.11 / 2.14 |
+| low | 0040 snr12 | 0.18% | 0.24 / 0.23 / 0.24% | 4.64 / 1.77% | 1.73 / 0.44 |
+| low far +24 dB | voice only | 0.19% | 0.18 / 0.18 / 0.18% | 3.88 / 3.74% | 0.24 / 0.17 |
+| leaps | voice only | 0.02% | 0.02 / 0.02 / 0.02% | 0.07 / 0.05% | 0.03 / 0.03 |
+| leaps | 0040 snr6 | 1.35% | 1.81 / 1.43 / 1.81% | 14.32 / 3.85% | 4.92 / 1.10 |
+| leaps | 0128 snr6 | 2.25% | 2.91 / 1.92 / 2.91% | 23.32 / 10.60% | 6.81 / 1.86 |
+| leaps | 0040 snr12 | 0.04% | 0.04 / 0.04 / 0.04% | 0.49 / 0.00% | 0.28 / 0.00 |
+| falsetto | voice only | 0.00% | 0.00 / 0.00 / 0.00% | 0.77 / 0.77% | 0.19 / 0.19 |
+| falsetto | 0040 snr6 | 10.75% | 11.74 / 11.20 / 11.74% | 7.52 / 3.43% | 2.59 / 0.72 |
+| falsetto | 0128 snr6 | 17.60% | 14.73 / 17.62 / 14.73% | 11.07 / 4.35% | 3.88 / 0.98 |
+| falsetto | 0040 snr12 | 0.21% | 0.18 / 0.26 / 0.18% | 1.28 / 1.00% | 0.41 / 0.14 |
+| consonants | voice only | 0.00% | 0.00 / 0.00 / 0.00% | 0.66 / 0.66% | 0.12 / 0.12 |
+| consonants | 0040 snr6 | 6.66% | 3.79 / 5.10 / 4.32% | 4.72 / 0.72% | 2.49 / 0.38 |
+| consonants | 0128 snr6 | 5.91% | 3.41 / 4.51 / 3.57% | 7.32 / 1.35% | 4.16 / 0.23 |
+| consonants | 0040 snr12 | 0.00% | 0.00 / 0.00 / 0.00% | 0.69 / 0.69% | 0.12 / 0.12 |
+
+- Harmonic correction helps on the consonant takes and on falsetto at 0128 with the band, and costs a little on the leaps and on falsetto at 0040 (both with the band). Voice only it never acted.
+- Hysteresis cuts dry drops and gate toggles strongly with the band; harmony errors are the same or slightly higher (consonants 0040: 3.79 -> 4.32%).
+
+- Voice only, one natural-harmonic error: low_u_pressed, first note (G1, about 101 Hz), its last 0.25 s (2.51-2.76 s) detected at 201 Hz; 24 frames, harmony wrong on 25. Harmonic correction did not catch it in either setting.
+  - Spectrum of that part: the 101 Hz fundamental is the strongest component; the 3rd harmonic fell from -5 dB (early in the note) to -14 dB. The detector high-pass lowers 101 Hz by about 7 dB.
+  - CMNDF: 0.22-0.30 at the chosen lag (201 Hz), just below the 0.30 candidate threshold, and 0.0006-0.005 at twice the lag.
+  - Why correction missed it: confidence is 1 - (deepest d' in range), here the 2x dip, so 0.998; the new-note exemption (more than 350 cents at confidence >= 0.9) applied.
+- Everything else voice-only was correct: no errors on the falsetto, consonants, breathy or (with +24 dB) far takes, nor in the steady parts of the leaps.
+- With the band at SNR 6, falsetto has 11-18% raw errors (octave and twelfth below: band-induced, out of scope beyond preprocessing). The male low notes drop to unvoiced in 27-37% of sung frames (hysteresis: 17-28%). At SNR 12 both are below 1.3%.
+
+Stage 3 design (offline replica of the tracker, extended with the rule options; at 48 kHz it matched the C++ runs block for block, apart from one frame where a raw 79.99 Hz is stored as 80.00 in the CSV):
+
+- Feature separation, frames with d' >= 0.15 at the chosen lag: the natural-voice octave-up frames had d' 0.0006-0.005 near twice the lag; correct frames never went below 0.0183 with band bleed (5530 frames) or 0.147 voice-only (228 frames).
+- Tried and rejected:
+  - Selected-dip confidence (1 - d' at the chosen lag) for the new-note exemption and the unlock: fixed the voice-only error (23 of 24 frames) but raised falsetto band errors 11.76 -> 16.08% (0040 snr6) and 14.67 -> 21.59% (0128 snr6).
+  - A history-free period rule (take 2x / 3x the lag when d' there is <= 0.01 and the chosen dip is >= 0.15): no breaks on any recorded or synthetic set, but it failed the existing regression test "voice 196/174 Hz over a bass an octave below" at every rate (built and tested as a first 0.6.8). The synthetic voice and bass are perfectly periodic, so d' at twice the lag is near 0; the live band never got that low only because of drums and noise. From one frame's dips, "voice + bass an octave below" and "low voice with a weak 3rd harmonic" look the same.
+- Adopted: the same dip evidence inside harmonic correction, where the reference (previous agreeing pitch) must already be the longer period. With evidence for the raw/2 (raw/3) candidate, the frame is not treated as a new note, needs no second confirmation frame, and does not count towards the unlock.
+  - Replica: fixes all 24 voice-only error frames; every other set (recordings with the band in 3 conditions, the four 11-28 takes with the band, synthetic stress and vowels) is identical to 0.6.7. Same with looser 0.10/0.02 and 0.10/0.05 (those also fix 5 frames of the far takes at +24 dB). 0.15/0.01 kept as measured.
+  - Not fixed: errors present from a note's start (no reference), such as the synthetic stress cases.
+
+C++ verification (0.6.8 Release harness against the 0.6.7 runs; harmony = confirmed pitch more than 350 cents off with the gate open):
+
+| set | harmony wrong (blocks) 0.6.7 -> 0.6.8 | fixed / broken |
+|---|---|---|
+| recordings, voice only (18 takes + 2 far at +24 dB) | 122 -> 22 | 100 / 0 |
+| recordings + band 0040 snr6 | 2747 -> 2747 | 0 / 0 |
+| recordings + band 0128 snr6 | 3466 -> 3466 | 0 / 0 |
+| recordings + band 0040 snr12 | 131 -> 131 | 0 / 0 |
+| 11-28 takes, voice only | 0 -> 0 | 0 / 0 |
+| 11-28 takes + band 0040 snr6 / 0128 snr6 / 0040 snr12 | 132 / 152 / 8 -> same | 0 / 0 |
+| synthetic stress | 7914 -> 7914 | 0 / 0 |
+| synthetic vowels | 0 -> 0 | 0 / 0 |
+
+- Raw detection is identical to 0.6.7 in every run; only the harmony pitch changes.
+- The replica with the adopted rule matches the 0.6.8 runs block for block, except where a confidence of exactly 0.75 or a raw 80 Hz is rounded in the CSV; the same blocks differ when replaying 0.6.7.
+- Still wrong voice-only:
+  - low_u_far (+24 dB), end of the G1 note, 5 frames (about 50 ms). Same mechanism, but its first two frames had d' 0.015 and 0.012 at twice the lag, so the jump passed as a new note and became the reference. A limit of 0.02 would fix it and changes nothing else in this data. It was not taken because 0.02 is at the lowest correct-band value (0.018).
+  - register_leaps_a: one transient frame.
+- Listening files (harness default chord, voice only): `StolonFieldData/replay/20261130/listen-068/low_u_pressed_0.6.7.wav` and `_0.6.8.wav`, error at 2.51-2.76 s.
+
+Regression tests: all pass in Debug and Release (ctest 2/2).
+
+- New: a low note whose 3rd harmonic falls from -5 to -14 dB mid-note (levels as measured), at 98 / 100.5 / 110 Hz and at 44.1 and 48 kHz. It must keep its confirmed pitch on 95% or more of confident blocks.
+- In 0.6.7 the 98 and 100.5 Hz notes go an octave up after the drop (checked with the 0.6.7 harness on the same signal).
+- The existing "voice over a bass an octave below" checks pass.
+
+Build: Debug and Release succeeded (agent, Visual Studio 18 bundled CMake). Not checked by ear.
+
+- Debug warnings: 182 (same as 0.6.7).
+- Release was incremental. Its 19 warnings are all pre-existing ones (SimpleChoirDiagnostics, JUCE, the em dash in SimpleChoirEngine.cpp); none come from the changed code.
+
 ## 0.6.7 Pitch tracking on two axes: no jump guard, no median
 
 Date: 2026-11-29

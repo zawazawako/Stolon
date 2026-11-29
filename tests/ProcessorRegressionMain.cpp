@@ -761,6 +761,69 @@ void trackerChecks()
            "tracker: defaults are single gate and harmonic correction on");
 }
 
+// Harmonic tone with a slow vibrato and 20 ms fades. levelsDb gives each harmonic's
+// level; the 3rd harmonic moves from thirdStartDb to thirdEndDb between changeStart
+// and changeEnd seconds.
+std::vector<float> makeHarmonicTone (double f0, const std::vector<double>& levelsDb, double thirdStartDb, double thirdEndDb,
+                                     double changeStart, double changeEnd, double seconds, double sampleRate, double rms)
+{
+    const auto length = static_cast<int> (seconds * sampleRate);
+    std::vector<double> signal (static_cast<size_t> (length), 0.0);
+    const auto twoPi = 2.0 * juce::MathConstants<double>::pi;
+    auto phase = 0.0;
+    for (int i = 0; i < length; ++i)
+    {
+        const auto t = i / sampleRate;
+        const auto f = f0 * std::pow (2.0, 20.0 / 1200.0 * std::sin (twoPi * 5.5 * t));
+        phase += twoPi * f / sampleRate;
+        const auto progress = juce::jlimit (0.0, 1.0, (t - changeStart) / (changeEnd - changeStart));
+        auto s = 0.0;
+        for (size_t k = 0; k < levelsDb.size(); ++k)
+        {
+            const auto db = k == 2 ? thirdStartDb + (thirdEndDb - thirdStartDb) * progress : levelsDb[k];
+            s += juce::Decibels::decibelsToGain (db, -200.0) * std::sin (static_cast<double> (k + 1) * phase);
+        }
+        const auto fade = std::min ({ 1.0, i / (0.02 * sampleRate), (length - i) / (0.02 * sampleRate) });
+        signal[static_cast<size_t> (i)] = s * fade;
+    }
+    return normalisedRms (std::move (signal), rms);
+}
+
+// Dip evidence in harmonic correction (directions/2026-11-30-harmonic-dip-evidence.md).
+// The harmonic levels were measured where a pressed low "u" (about 101 Hz) was
+// detected an octave up in 0.6.7: the 3rd harmonic fell from -5 to -14 dB late in
+// the note while the fundamental stayed strongest. In 0.6.7 the confirmed pitch
+// jumps an octave after the drop at 98/100.5 Hz; it must stay on the sung note.
+// 110 Hz was right in 0.6.7 and must stay right.
+void harmonicEvidenceChecks()
+{
+    const std::vector<double> levels { 0.0, -2.0, -5.0, -1.0, -24.0, -27.0, -32.0, -39.0, -45.0, -44.0 };
+
+    for (const auto rate : { 44100.0, 48000.0 })
+        for (const auto f0 : { 98.0, 100.5, 110.0 })
+        {
+            const auto trace = runDetectorTrace (makeHarmonicTone (f0, levels, -5.0, -14.0, 0.6, 0.7, 1.5, rate, 0.05), rate);
+            const auto blockSeconds = 128.0 / rate;
+            auto frames = 0;
+            auto correct = 0;
+            for (size_t b = 0; b < trace.size(); ++b)
+            {
+                const auto t = static_cast<double> (b + 1) * blockSeconds;
+                if (t < 0.2 || t > 1.3 || trace[b].confidence < 0.75f)
+                    continue;
+                ++frames;
+                if (pitchWithin (trace[b].correctionInputPitchHz, f0, 50.0))
+                    ++correct;
+            }
+            const auto passed = frames > 0 && correct >= frames * 95 / 100;
+            const auto label = "detector: low note whose 3rd harmonic fades mid-note at " + juce::String (f0, 1).toStdString()
+                             + " Hz, " + std::to_string (static_cast<int> (rate)) + " Hz keeps its own pitch";
+            if (! passed)
+                std::printf ("  %.1f Hz at %.0f Hz: %d of %d confident blocks within 50 cents\n", f0, rate, correct, frames);
+            check (passed, label.c_str());
+        }
+}
+
 std::unique_ptr<VoxChordAudioProcessor> makeProcessorOfType (juce::AudioProcessor::WrapperType type)
 {
     // setTypeOfNextNewPlugin is thread-local and is not reset by JUCE, so put it
@@ -866,6 +929,7 @@ int main (int argc, char* argv[])
     yinKernels();
     detectorRobustness();
     trackerChecks();
+    harmonicEvidenceChecks();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;
 }
