@@ -1,5 +1,85 @@
 # VoxChord Test Log
 
+## 0.6.7 Pitch tracking on two axes: no jump guard, no median
+
+Date: 2026-11-29
+
+Direction: `directions/2026-11-29-tracker-two-axes.md`.
+
+Changes (detector post-processing and the PSOLA gate only; YIN, high-pass, thresholds, shifters and MIDI unchanged):
+
+- Axis A, periodic state (drives the gate): `single` (default, confidence >= 0.75 and RMS >= -45 dBFS on every frame) or `hysteresis` (on at 0.75, off below 0.55). Process-wide test setting, not a user parameter.
+- Axis B, tracker (drives the pitch): idle / tracking / holding.
+  - The first valid frame of a run sets the confirmed pitch directly; while tracking it is smoothed 0.7.
+  - An invalid frame moves to holding: the pitch is kept, the continuity history is cleared.
+  - 100 ms after the last valid frame everything is cleared.
+- Removed: the jump guard, the 5-frame median, and the stable pitch as a reference. `displayStablePitchHz` is display only.
+- Harmonic correction keeps its rules. Its reference is now the raw pitch of a frame that agreed within 80 cents with the previous frame, both with no correction proposed, within the current run.
+  - Found while testing: the first rule, "the latest frame without correction", let the first error frame (still waiting for its second confirmation frame) become the reference. Correction then never fired; "on" and "off" gave identical runs.
+- The PSOLA gate reads `voiced` (periodic and not idle); the engine-side 0.75/0.55 hysteresis is gone.
+- Diagnostics in `PitchState` and the harness CSV: `periodic`, `track_state`, `selected_dip`, d' near τ/2, 2τ, 3τ and near the confirmed pitch's lag. Harness options `--gate`, `--harmonic-correction`. The harness `gate` column is now `voiced`.
+- Regression tests added: synthetic female vowels (a/i/u, 262/523/784 Hz); leaps 220 -> 330/440 Hz (no gate drop on confident frames, new note within 100 ms); reset after 250 ms of silence (idle, next note starts at its own pitch); defaults.
+- SPEC: Pitch State, Pitch Detector post-processing, PSOLA gate. Fixed the statement that the harmony ratio pitch is median-filtered.
+
+Replay (4 takes; harmony pitch against each build's voice-only run; S = single gate, H = hysteresis; on/off = harmonic correction):
+
+| condition | build | wrong > 350 c, all singing | wrong > 350 c, gate open | gate toggles/s | dry drops while singing (n / ms) | rests with gate on | HC fixed / broke |
+|---|---|---|---|---|---|---|---|
+| voice only | 0.6.6 | 0% | 0% | 1.84 | 0 | 0% | 0/0 |
+| voice only | 0.6.7 S / H | 0% | 0% | 1.61 / 1.57 | 0 | 0% | 0/0 |
+| 0040 snr6 | 0.6.6 | 2.40% | 1.33% | 6.46 | 68 / 3483 | 46.2% | 13/0 |
+| 0040 snr6 | 0.6.7 S on | 2.75% | 1.67% | 4.35 | 65 / 3297 | 52.5% | 10/2 |
+| 0040 snr6 | 0.6.7 S off | 3.37% | 2.03% (replica) | 4.35 | 65 / 3297 | 52.5% | - |
+| 0040 snr6 | 0.6.7 H on | 2.74% | 2.51% | 1.93 | 21 / 1219 | 57.8% | 10/2 |
+| 0040 snr12 | 0.6.6 | 0.13% | - | 4.60 | 29 / 685 | 30.3% | 0/0 |
+| 0040 snr12 | 0.6.7 S on | 0.22% | 0.09% (replica) | 3.30 | 25 / 615 | 35.2% | 0/0 |
+| 0128 snr6 | 0.6.6 | 3.88% | 1.49% | 9.06 | 116 / 5863 | 17.7% | 29/7 |
+| 0128 snr6 | 0.6.7 S on | 4.31% | 2.11% | 6.14 | 71 / 4772 | 21.8% | 20/1 |
+| 0128 snr6 | 0.6.7 S off | 5.45% | 3.25% (replica) | 6.14 | 71 / 4772 | 21.8% | - |
+| 0128 snr6 | 0.6.7 H on | 4.39% | 3.48% | 3.41 | 32 / 2635 | 36.7% | 20/1 |
+
+- Gate toggles and dry drops fall: by a third with `single`, by two thirds with `hysteresis`.
+- With the band, more frames of wrong-pitch harmony play with the gate open (1.33 -> 1.67%, 1.49 -> 2.11%). 0.6.6's guard dropped some wrong frames to dry. `hysteresis` adds errors while holding (gate open on a held wrong pitch), so `single` stays the default.
+- Rests with the gate on rise (the bass during rests). Low priority as before.
+- Onset recovery (median time from a phrase start until the harmony pitch is within 100 cents): 23 ms in both builds on 0040 snr6, 35 -> 23 ms on 0128 snr6.
+- Reference rules for harmonic correction were compared with an offline replica of the tracker. The replica reproduces the C++ runs block for block (driven pitch and gate, 3842/3842 blocks in all checked runs). Gate-open wrong %, 0040 snr6 / 0128 snr6 / 0040 snr12:
+  - latest frame without a proposed correction: 2.18 / 2.33 / 0.18;
+  - two agreeing frames (adopted): 1.67 / 2.11 / 0.09;
+  - median of three: 2.18 / 2.33 / 0.18;
+  - correction off: 2.03 / 3.25 / 0.09.
+  - Keeping the reference across short gaps, or gliding instead of re-initialising after a gap, did not help consistently.
+- Synthetic leaps (fifth, octave, minor third): 0 gate drops on confident frames. In 0.6.6 the gate switched 8 / 12 times on the fifth / octave.
+- CPU, back to back on the same take (Release, 44.1 kHz / 128): 0.6.6 mean 93.4 us per block (3.22%), YIN blocks 235 us; 0.6.7 84.9 us (2.92%), YIN blocks 209 us. Within noise; not slower.
+
+Stage 2, synthetic stress material (formant vowels, male i/u at 98/131/147 Hz, female a/i at 262/392/523 Hz, 0.6 s each; `scratchpad/stress`):
+
+- No errors with:
+  - the fundamental at 0.25x;
+  - period-to-period amplitude alternation of 15% and 30%;
+  - noise at SNR 15 and 10 dB;
+  - vibrato of ±100 cents.
+- Odd harmonics at 0.5x: no octave errors. At 0.3x and below: octave-up errors on male i/u and female a. At 0.1x, all four voices.
+- Harmonics that are not multiples of 3 at 0.5x: no twelfth errors. At 0.3x and below: twelfth-up errors.
+- In every case the error starts with the note and stays. Harmonic correction never fired: it has no correct reference to pull toward.
+
+Stage 3, can the YIN dips separate these errors from correct frames? (Single-frame rule: take raw/2 or raw/3 when the longer period's dip is deeper than the chosen dip by delta.)
+
+- Chosen dip minus the dip at 2τ:
+  - octave-up errors: up to 0.200;
+  - correct frames with the band: up to 0.233 (the bass-an-octave-below case, which has the same shape with the opposite answer).
+- The rule at delta 0.15 fixed 303 octave and 183 twelfth error frames but broke 10 correct band frames. At 0.25 it broke none but fixed only 60 twelfth frames.
+- No rule implemented. The material has no mid-note errors that a previous-pitch hint could use. The rule waits for the user's recordings (low male i/u in several voice types, falsetto, register leaps).
+
+Build status: Debug and Release build succeeded (agent, Visual Studio bundled CMake). Full-build warnings 182 Debug / 189 Release, unchanged; none in the changed files. `ctest -C Debug` and `ctest -C Release`: 2/2 passed.
+
+User verification pending:
+
+- Release VST3/Standalone (`build/VoxChord_artefacts/Release/`):
+  - normal singing, with and without loud music behind;
+  - leaps and phrase starts;
+  - consonants (s, t, h) staying natural.
+- The gate rule and harmonic correction can only be switched in the harness. Their comparison needs a blind test from harness renders.
+
 ## 0.6.6 Blind listening: with heavy band bleed, better detection is not audible (investigation only)
 
 Date: 2026-11-29

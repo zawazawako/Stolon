@@ -341,6 +341,13 @@ voxchord::PitchState VoxChordAudioProcessor::getPitchState() const noexcept
     state.confidence = pitchConfidence.load (std::memory_order_relaxed);
     state.voiced = pitchVoiced.load (std::memory_order_relaxed);
     state.harmonicCorrectionMode = harmonicCorrectionMode.load (std::memory_order_relaxed);
+    state.periodic = pitchPeriodic.load (std::memory_order_relaxed);
+    state.trackState = trackState.load (std::memory_order_relaxed);
+    state.selectedDipValue = selectedDipValue.load (std::memory_order_relaxed);
+    state.dPrimeAtHalf = dPrimeAtHalf.load (std::memory_order_relaxed);
+    state.dPrimeAtDouble = dPrimeAtDouble.load (std::memory_order_relaxed);
+    state.dPrimeAtTriple = dPrimeAtTriple.load (std::memory_order_relaxed);
+    state.dPrimeAtPrevious = dPrimeAtPrevious.load (std::memory_order_relaxed);
     state.characterModeRaw = characterModeRaw.load (std::memory_order_relaxed);
     state.characterModeSanitized = characterModeSanitized.load (std::memory_order_relaxed);
     state.windowPitchHz = windowPitchHz.load (std::memory_order_relaxed);
@@ -566,6 +573,13 @@ void VoxChordAudioProcessor::publishPitchSnapshot() noexcept
     pitchConfidence.store (pitchState.confidence, std::memory_order_relaxed);
     pitchVoiced.store (pitchState.voiced, std::memory_order_relaxed);
     harmonicCorrectionMode.store (pitchState.harmonicCorrectionMode, std::memory_order_relaxed);
+    pitchPeriodic.store (pitchState.periodic, std::memory_order_relaxed);
+    trackState.store (pitchState.trackState, std::memory_order_relaxed);
+    selectedDipValue.store (pitchState.selectedDipValue, std::memory_order_relaxed);
+    dPrimeAtHalf.store (pitchState.dPrimeAtHalf, std::memory_order_relaxed);
+    dPrimeAtDouble.store (pitchState.dPrimeAtDouble, std::memory_order_relaxed);
+    dPrimeAtTriple.store (pitchState.dPrimeAtTriple, std::memory_order_relaxed);
+    dPrimeAtPrevious.store (pitchState.dPrimeAtPrevious, std::memory_order_relaxed);
     characterModeRaw.store (pitchState.characterModeRaw, std::memory_order_relaxed);
     characterModeSanitized.store (pitchState.characterModeSanitized, std::memory_order_relaxed);
     windowPitchHz.store (pitchState.windowPitchHz, std::memory_order_relaxed);

@@ -33,6 +33,15 @@ struct PitchState
     float confidence = 0.0f;
     bool voiced = false;
     int harmonicCorrectionMode = 0;
+    // Tracker state and d' diagnostics (directions/2026-11-29-tracker-two-axes.md).
+    // The d' values are for logging only; -1 means out of range or not available.
+    bool periodic = false;
+    int trackState = 0; // 0 idle, 1 tracking, 2 holding
+    float selectedDipValue = -1.0f;
+    float dPrimeAtHalf = -1.0f;
+    float dPrimeAtDouble = -1.0f;
+    float dPrimeAtTriple = -1.0f;
+    float dPrimeAtPrevious = -1.0f;
     int characterModeRaw = 0;
     int characterModeSanitized = 0;
 
@@ -47,6 +56,21 @@ struct PitchState
     float wetZeroCrossingHz = 0.0f;
     float wetZeroCrossingCentsDeviation = 0.0f;
 };
+
+// Process-wide detector settings used to compare variants in the replay harness
+// and tests (not user-visible). Read in SimplePitchDetector::prepare(), like the
+// YIN kernel. Defaults: single gate, harmonic correction on.
+enum class DetectorGateMode
+{
+    single,     // periodic = RMS >= -45 dBFS and confidence >= 0.75, decided per frame
+    hysteresis  // on at confidence >= 0.75, off below 0.55 (or RMS gate)
+};
+
+const char* getDetectorGateModeName (DetectorGateMode mode) noexcept;
+void setDetectorGateMode (DetectorGateMode mode) noexcept;
+DetectorGateMode getDetectorGateMode() noexcept;
+void setDetectorHarmonicCorrection (bool enabled) noexcept;
+bool getDetectorHarmonicCorrection() noexcept;
 
 struct PitchShifterSelfTestModeSummary
 {
@@ -162,10 +186,12 @@ private:
         void analyseFrame() noexcept;
         float detectPitchYin() noexcept;
         float correctHarmonicPitch (float rawPitchHz) noexcept;
-        float applyMedianFilter (float correctedPitchHz) noexcept;
-        bool shouldAcceptCandidate (float candidatePitchHz) noexcept;
-        void updateStablePitch (float candidatePitchHz) noexcept;
-        void updateCorrectionInputPitch (float targetPitchHz) noexcept;
+        void updatePeriodicState (bool validObservation, float confidence, bool rmsGated) noexcept;
+        void acceptObservation (float candidatePitchHz) noexcept;
+        void enterHolding() noexcept;
+        void clearTracking() noexcept;
+        void clearContinuityHistory() noexcept;
+        float lowestDPrimeNear (float tau, int maxLag) const noexcept;
         static float computeRmsDb (const std::array<float, 2048>& frame) noexcept;
         static float getParabolicOffset (float previous, float current, float next) noexcept;
         static float centsBetween (float a, float b) noexcept;
@@ -178,7 +204,7 @@ private:
         static constexpr float rmsGateDb = -45.0f;
         static constexpr float confidenceThreshold = 0.75f;
         static constexpr float veryHighConfidenceThreshold = 0.9f;
-        static constexpr float smoothingAlpha = 0.2f;
+        static constexpr float smoothingAlpha = 0.2f; // display pitch only
         static constexpr float correctionFastAttackAlpha = 0.7f;
         static constexpr float holdTimeMs = 100.0f;
         // Voicing and candidate choice are separate decisions
@@ -207,13 +233,15 @@ private:
         // 38 dB at the frequency that folds onto the cutoff; f0 evidence for a voice
         // sits below 5 kHz.
         static constexpr double antiAliasCutoffRatio = 0.25;
-        static constexpr float maxJumpCents = 350.0f;
+        // Harmonic correction: a raw pitch this far from the reference at very high
+        // confidence is taken as a new note, not corrected (unchanged since 0.1).
+        static constexpr float newNoteCents = 350.0f;
+        static constexpr float hysteresisOffConfidence = 0.55f;
         static constexpr float fallbackMinimumTolerance = 0.02f;
         static constexpr float correctionNearCents = 120.0f;
         static constexpr float repeatedRawCents = 80.0f;
         static constexpr int correctionConfirmationFrames = 2;
         static constexpr int highConfidenceRawFramesForUnlock = 3;
-        static constexpr int medianWindowSize = 5;
 
         double sampleRateHz = 44100.0;   // host rate; the hold time counts host samples
         double analysisRateHz = 44100.0; // sampleRateHz / decimationFactor; lags and Hz use this
@@ -222,7 +250,16 @@ private:
         int writeIndex = 0;
         int samplesUntilAnalysis = hopSize;
         int samplesSinceAccepted = 0;
-        int consecutiveJumpFrames = 0;
+        enum class TrackState { idle = 0, tracking = 1, holding = 2 };
+        TrackState trackState = TrackState::idle;
+        bool periodicOn = false;
+        DetectorGateMode gateMode = DetectorGateMode::single;
+        bool harmonicCorrectionSetting = true;
+        // Reference for harmonic correction: the raw pitch of the latest frame that
+        // agreed (within repeatedRawCents) with the previous frame, both with no
+        // correction proposed, in the current unbroken run of valid frames (0 = none).
+        float correctionReferenceHz = 0.0f;
+        float lastUnproposedRawHz = 0.0f; // previous frame with no correction proposed (0 = none)
         int correctionCandidateMode = 0;
         int correctionCandidateFrames = 0;
         int highConfidenceRawFrames = 0;
@@ -255,9 +292,6 @@ private:
         std::array<float, frameLength> analysisFrame {};
         std::array<float, frameLength> difference {};
         std::array<float, frameLength> cmndf {};
-        std::array<float, medianWindowSize> medianLogBuffer {};
-        int medianWriteIndex = 0;
-        int medianCount = 0;
         // Difference-function kernel, read from getYinKernel() in prepare()
         // (directions/2026-11-28-yin-kernels.md).
         YinKernel yinKernel = YinKernel::fft;

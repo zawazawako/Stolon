@@ -64,8 +64,6 @@ int detectorHopHostSamples (double sampleRate)
 }
 constexpr double warmUpSeconds = 2.0;         // untimed run before each timed condition
 constexpr double cpuMatrixDefaultSeconds = 20.0;
-constexpr float gateOnConfidence = 0.75f;     // SimpleChoirEngine.cpp, D4 gate
-constexpr float gateOffConfidence = 0.55f;
 constexpr float runawayLimit = 8.0f;
 constexpr int exitFailure = 1;
 constexpr int exitUsage = 2;
@@ -130,6 +128,8 @@ struct Options
 
     // YIN difference kernel (directions/2026-11-28-yin-kernels.md)
     std::optional<voxchord::YinKernel> yinKernel; // empty = the plugin default
+    std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
+    std::optional<bool> harmonicCorrection;            // empty = the plugin default
     bool benchYin = false;
 };
 
@@ -177,7 +177,9 @@ void printUsage()
         "\n"
         "pitch detector\n"
         "  --yin-kernel <reference|simd|fft>   YIN difference-function kernel (default: the plugin's, fft)\n"
-        "  --bench-yin                time the three kernels on one frame and exit\n");
+        "  --bench-yin                time the three kernels on one frame and exit\n"
+        "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, single)\n"
+        "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n");
 }
 
 bool parseNumber (const juce::String& text, double& value)
@@ -366,6 +368,18 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             else if (value == "simd")   options.yinKernel = voxchord::YinKernel::simd;
             else if (value == "fft")    options.yinKernel = voxchord::YinKernel::fft;
             else                        return bad();
+        }
+        else if (key == "--gate")
+        {
+            if (value == "single")          options.gateMode = voxchord::DetectorGateMode::single;
+            else if (value == "hysteresis") options.gateMode = voxchord::DetectorGateMode::hysteresis;
+            else                            return bad();
+        }
+        else if (key == "--harmonic-correction")
+        {
+            if (value == "on")       options.harmonicCorrection = true;
+            else if (value == "off") options.harmonicCorrection = false;
+            else                     return bad();
         }
         else
         {
@@ -1035,16 +1049,11 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
             outPeak = std::max ({ outPeak, std::abs (run.outLeft[n]), std::abs (run.outRight[n]) });
         }
 
-        // Approximation of the engine's D4 voiced gate (SimpleChoirEngine.cpp,
-        // "D4 voiced/unvoiced hysteresis"). The engine evaluates it on every
-        // render call; here it is re-derived from the pitch state once the
-        // block has been processed. The plugin does not expose the real gate.
+        // The PSOLA gate follows the detector's voiced state directly since 0.6.7
+        // (directions/2026-11-29-tracker-two-axes.md).
         BlockRecord record;
         record.state = processor->getPitchState();
-        if (! gate && record.state.voiced && record.state.confidence > gateOnConfidence)
-            gate = true;
-        else if (gate && (! record.state.voiced || record.state.confidence < gateOffConfidence))
-            gate = false;
+        gate = record.state.voiced;
 
         record.timeSeconds = static_cast<double> (start) / sampleRate;
         record.inRmsDb = static_cast<float> (meanSquareDb (sumIn, static_cast<size_t> (block)));
@@ -1385,7 +1394,8 @@ bool writeWav (const juce::File& file, const std::vector<const float*>& channels
 std::string traceCsv (const RunOutput& run)
 {
     std::string text = "block,time_s,in_rms_db,voice_active,input_rms_db,raw_hz,corrected_hz,driven_hz,"
-                       "confidence,voiced,hc_mode,gate,ratio_raw,ratio_clamped,clamp_hits,out_peak\n";
+                       "confidence,voiced,hc_mode,gate,ratio_raw,ratio_clamped,clamp_hits,out_peak,"
+                       "periodic,track_state,selected_dip,d_half,d_double,d_triple,d_prev\n";
     text.reserve (text.size() + run.blocks.size() * 120);
 
     char line[512];
@@ -1394,14 +1404,17 @@ std::string traceCsv (const RunOutput& run)
         const auto& b = run.blocks[i];
         const auto& s = b.state;
         std::snprintf (line, sizeof (line),
-                       "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f\n",
+                       "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f\n",
                        i, b.timeSeconds, static_cast<double> (b.inRmsDb), b.voiceActive ? 1 : 0,
                        static_cast<double> (s.inputRmsDb), static_cast<double> (s.rawPitchHz),
                        static_cast<double> (s.correctedPitchHz), static_cast<double> (s.correctionInputPitchHz),
                        static_cast<double> (s.confidence), s.voiced ? 1 : 0, s.harmonicCorrectionMode,
                        b.gate ? 1 : 0, static_cast<double> (s.representativePitchRatioRaw),
                        static_cast<double> (s.representativePitchRatioClamped),
-                       static_cast<unsigned> (s.ratioClampHitCount), static_cast<double> (b.outPeak));
+                       static_cast<unsigned> (s.ratioClampHitCount), static_cast<double> (b.outPeak),
+                       s.periodic ? 1 : 0, s.trackState, static_cast<double> (s.selectedDipValue),
+                       static_cast<double> (s.dPrimeAtHalf), static_cast<double> (s.dPrimeAtDouble),
+                       static_cast<double> (s.dPrimeAtTriple), static_cast<double> (s.dPrimeAtPrevious));
         text += line;
     }
 
@@ -1541,6 +1554,8 @@ std::string machineText (const Options& options, double sampleRate, double secon
     text += std::string ("build        : ") + buildType + "\n";
     text += "pace         : " + (options.realtimePace ? "realtime (" + paceDescription + ")" : std::string ("offline")) + "\n";
     text += std::string ("yin_kernel   : ") + voxchord::getYinKernelName (voxchord::getYinKernel()) + "\n";
+    text += std::string ("detector     : gate ") + voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode())
+          + ", harmonic correction " + (voxchord::getDetectorHarmonicCorrection() ? "on" : "off") + "\n";
     text += settings;
     text += "command      : " + commandLine + "\n";
     return text;
@@ -2170,6 +2185,10 @@ int main (int argc, char* argv[])
     // The detector reads the kernel in prepare(), so set it before any processor exists.
     if (options.yinKernel.has_value())
         voxchord::setYinKernel (*options.yinKernel);
+    if (options.gateMode.has_value())
+        voxchord::setDetectorGateMode (*options.gateMode);
+    if (options.harmonicCorrection.has_value())
+        voxchord::setDetectorHarmonicCorrection (*options.harmonicCorrection);
 
     if (options.benchYin)
         return runYinBench();
@@ -2334,6 +2353,9 @@ int main (int argc, char* argv[])
                  options.leadTune ? "on" : "off");
     std::printf ("yinKernel  : %s%s\n", voxchord::getYinKernelName (voxchord::getYinKernel()),
                  options.yinKernel.has_value() ? "" : " (plugin default)");
+    std::printf ("detector   : gate %s, harmonic correction %s\n",
+                 voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode()),
+                 voxchord::getDetectorHarmonicCorrection() ? "on" : "off");
     std::printf ("voice level: active RMS %.1f dBFS (50 ms windows within %.0f dB of the loudest)\n",
                  20.0 * std::log10 (std::max (level.rms, 1.0e-10)), activeRangeDb);
     std::printf ("gate       : D4 voiced gate re-derived in the harness from the pitch state after each block "

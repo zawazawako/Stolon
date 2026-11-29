@@ -293,7 +293,7 @@ The wet pitch shifter stage exists in two selectable implementations; pitch dete
 - **Classic** (`psolaEnabled = false`): windowed dual-tap delay-line shifter. Pitch ratio clamp `0.25..8`. No added wet-path latency beyond the shifter's own window delay (~9-23 ms depending on input pitch).
 - **High Quality / PSOLA** (`psolaEnabled = true`, **default**): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: pitch-mark peak search on a ~700 Hz lowpassed guide (robust against formant ripple), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
 - The PSOLA bank runs every block in both modes (total CPU cost ~0.7% of one core) so A/B switching is instant and the shifters stay warm. Character per-slot delay offsets are not applied on the PSOLA path; all other Character components apply in both modes.
-- **Voiced/unvoiced split (PSOLA path only)**: unvoiced input (consonants, breath; detector hysteresis on `voiced`/`confidence`, on > 0.75, off < 0.55) is not pitch-shifted — the shifters crossfade (~15 ms) to a latency-matched dry copy, so consonants stay natural in the harmony. The loudness normalization freezes while unvoiced.
+- **Voiced/unvoiced split (PSOLA path only)**: unvoiced input (consonants, breath) is not pitch-shifted — the shifters crossfade (~15 ms) to a latency-matched dry copy, so consonants stay natural in the harmony. The gate follows the detector's `voiced` directly (the periodic state and a confirmed pitch, see Pitch Detector); the engine adds no hysteresis of its own. The loudness normalization freezes while unvoiced.
 - **Wet level differs between the two engines** (Classic sits roughly 7 dB below High Quality at unison, because Classic uses a fixed per-voice gain while PSOLA normalizes to input-RMS parity). This is accepted as specified behaviour, not a defect: switching engines is expected to change the wet balance, and Dry/Wet plus Output compensate.
 - Both engines are retained. High Quality is the default; unchecking it selects Classic.
 
@@ -429,12 +429,14 @@ Primary fields:
 
 - `inputRmsDb`: frame RMS in dBFS.
 - `rawPitchHz`: direct pitch detector result.
-- `correctedPitchHz`: harmonic-corrected pitch result.
-- `displayStablePitchHz`: smoothed GUI/debug pitch.
-- `correctionInputPitchHz`: pitch used for harmony ratio calculation (median + fast-attack smoothed).
-- `tunePitchHz`: harmonic-corrected pitch with no median/smoothing, used only by the Lead Tune (Retune) path so the tuner snaps directly; `0` when unvoiced.
-- `confidence`: pitch confidence derived from CMNDF.
-- `voiced`: voiced/unvoiced state after RMS/confidence filtering and hold handling.
+- `correctedPitchHz`: the candidate of the current valid frame (harmonic-corrected when correction applies); `0` on frames that are not valid observations.
+- `displayStablePitchHz`: GUI/debug pitch only; follows `correctionInputPitchHz` with log smoothing `0.2`, `0` when the tracker is idle. No decision reads it.
+- `correctionInputPitchHz`: the confirmed pitch from the tracker, used for the harmony ratio, the PSOLA period and the Classic window. Set directly on the first valid frame of a run, then log-smoothed `0.7` per valid frame. There is no median.
+- `tunePitchHz`: the candidate of the current valid frame with no smoothing, used only by the Lead Tune (Retune) path so the tuner snaps directly; `0` otherwise.
+- `confidence`: `1 - min d'` over the search range.
+- `voiced`: the periodic state (axis A) and a confirmed pitch (tracker not idle). The PSOLA gate and Lead Tune read it.
+- `periodic`, `trackState`: the axis A state and the tracker state (`0` idle, `1` tracking, `2` holding).
+- `selectedDipValue`, `dPrimeAtHalf`, `dPrimeAtDouble`, `dPrimeAtTriple`, `dPrimeAtPrevious`: diagnostics only. `d'` at the chosen lag, and the lowest `d'` within ±3% of half, twice and three times that lag and of the confirmed pitch's lag (`-1` outside the computed range).
 - `ratioSmoothingCoefficient`: current per-voice pitch-ratio smoothing coefficient.
 
 Compatibility aliases:
@@ -475,15 +477,17 @@ Character diagnostics:
   - `reference`: the scalar loop of 0.6.2 and earlier, kept bit-identical; it is the test oracle and the fallback without SSE2.
   - `fft` (default since 0.6.4, chosen by blind listening against `simd`): autocorrelation by a zero-padded 4096-point real FFT, combined with double-precision prefix sums of the squared samples; negative results from cancellation are clamped to 0. It allocates in `prepare()` only.
   - `reference` and `simd` are selectable from test tools only (`VoxChordReplay --yin-kernel`). The `fft` YIN analysis block costs about 1.1x the `simd` one (0.43 against 0.40 ms paced at 44.1 kHz / 128).
-- Everything after the difference function (CMNDF, decision rule, parabolic interpolation, harmonic correction, median, hysteresis) is the same for every kernel.
+- Everything after the difference function (CMNDF, decision rule, parabolic interpolation, post-processing) is the same for every kernel.
 - Frame length: `2048 samples` at the analysis rate (46.4 ms at 44.1 kHz, 42.7 ms at 48/96 kHz).
 - Hop size: `512 samples` at the analysis rate.
 - Detection range: `80-900 Hz` (`minFrequencyHz` / `maxFrequencyHz`). Voices below E2 are outside it; synthetic vowels at C2-D2 were reported unvoiced in the 0.6.5 tests (harmony passes the latency-matched dry voice), but a voice with a dominant second harmonic could be reported an octave high.
-- Uses RMS and confidence checks for voiced/unvoiced decisions.
-- Low-RMS or low-confidence input becomes invalid rather than blindly reusing raw pitch.
-- A short hold is used to keep display and ratio input stable through brief dropouts.
-- Harmonic correction can test likely octave/fifth-family candidates such as raw/2, raw/3, raw*2, and raw*3.
-- Corrected pitch enters smoothing/median-style stabilization before being exposed for display and harmony ratio use.
+- Post-processing (since 0.6.7, `directions/2026-11-29-tracker-two-axes.md`) has two independent axes. There is no jump guard and no median.
+  - Valid observation: RMS >= `-45 dBFS`, `confidence >= 0.75` and a raw pitch inside `80-900 Hz`.
+  - Axis A, periodic state (drives the gate): `single` (default) makes it equal to "valid observation" on every frame. `hysteresis` turns it on with a valid observation and off when the RMS gate trips or confidence falls below `0.55`, and keeps it in between.
+  - Axis B, tracker (drives the pitch): states idle, tracking and holding. A valid observation from idle or holding sets the confirmed pitch directly to the candidate; while tracking it is log-smoothed `0.7`. A frame that is not a valid observation moves tracking to holding: the confirmed pitch is kept and the continuity history (harmonic-correction reference and counters) is cleared. 100 ms (host samples) after the last valid observation the tracker returns to idle and clears the confirmed pitch, the display pitch and all history.
+  - `voiced` = periodic and not idle. Frames between `0.55` and `0.75` under `hysteresis` keep the gate open on the held pitch; they never update it.
+  - Harmonic correction (default on): candidates raw, raw/2, raw/3, raw*2, raw*3 inside the range; the one nearest to the reference in cents is used if it is not raw, lies within 120 cents of the reference, and the same choice repeats on 2 frames. Not applied when raw is more than 350 cents from the reference at confidence >= 0.9 (a new note), or after 3 frames of raw within 80 cents at confidence >= 0.9. The reference is the raw pitch of the latest frame that agreed within 80 cents with the previous frame, both with no correction proposed, in the current unbroken run of valid frames. Frames with a correction proposed (confirmed or waiting) never update it, so a correction never supports itself and a single wrong frame at the start of a run cannot become the reference; the first two frames of a run are never corrected.
+  - Gate rule and harmonic correction are process-wide settings for comparisons (`setDetectorGateMode`, `setDetectorHarmonicCorrection`; `VoxChordReplay --gate`, `--harmonic-correction`). They are not user parameters.
 - Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (80-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
 
 ## Harmony DSP

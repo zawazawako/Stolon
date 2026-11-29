@@ -617,6 +617,150 @@ void detectorRobustness()
         detectorChecksAtRate (rate);
 }
 
+// --- Two-axis tracker (directions/2026-11-29-tracker-two-axes.md)
+
+constexpr Vowel femaleA {{ { 850.0, 100.0 }, { 1220.0, 120.0 }, { 2810.0, 170.0 } }};
+constexpr Vowel femaleI {{ { 310.0, 70.0 }, { 2790.0, 140.0 }, { 3310.0, 180.0 } }};
+constexpr Vowel femaleU {{ { 370.0, 70.0 }, { 950.0, 100.0 }, { 2670.0, 160.0 } }};
+
+double formantGain (double f, const Vowel& vowel)
+{
+    auto gain = 1.0;
+    for (const auto& formant : vowel)
+    {
+        const auto x = f / formant.hz;
+        gain /= std::sqrt ((1.0 - x * x) * (1.0 - x * x)
+                           + std::pow (f * formant.bandwidthHz / (formant.hz * formant.hz), 2.0));
+    }
+    return gain;
+}
+
+// Phase-continuous vowel segments (f0 = 0 gives silence), so a leap has no click.
+std::vector<float> makeVowelSequence (const std::vector<std::pair<double, double>>& f0AndSeconds,
+                                      const Vowel& vowel, double sampleRate, double rms)
+{
+    std::vector<double> signal;
+    auto phase = 0.0;
+    auto peakSegmentEnergy = 0.0;
+    for (const auto& [f0, seconds] : f0AndSeconds)
+    {
+        const auto length = static_cast<int> (seconds * sampleRate);
+        auto energy = 0.0;
+        for (int i = 0; i < length; ++i)
+        {
+            auto s = 0.0;
+            if (f0 > 0.0)
+            {
+                phase += 2.0 * juce::MathConstants<double>::pi * f0 / sampleRate;
+                for (int k = 1; k * f0 < 5000.0; ++k)
+                    s += formantGain (k * f0, vowel) / k * std::sin (k * phase);
+            }
+            signal.push_back (s);
+            energy += s * s;
+        }
+        if (length > 0)
+            peakSegmentEnergy = std::max (peakSegmentEnergy, energy / length);
+    }
+    // Scale so the loudest segment has the requested RMS (silence stays silent).
+    const auto gain = peakSegmentEnergy > 0.0 ? rms / std::sqrt (peakSegmentEnergy) : 0.0;
+    std::vector<float> result (signal.size());
+    for (size_t i = 0; i < signal.size(); ++i)
+        result[i] = static_cast<float> (signal[i] * gain);
+    return result;
+}
+
+// The detector state after every 128-sample block.
+std::vector<voxchord::PitchState> runDetectorTrace (const std::vector<float>& signal, double sampleRate)
+{
+    constexpr int blockSize = 128;
+    auto processor = makeProcessor (blockSize, true, sampleRate);
+    juce::AudioBuffer<float> audio (2, blockSize);
+    juce::MidiBuffer midi;
+    std::vector<voxchord::PitchState> trace;
+    for (size_t offset = 0; offset + blockSize <= signal.size(); offset += blockSize)
+    {
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < blockSize; ++i)
+                audio.setSample (c, i, signal[offset + static_cast<size_t> (i)]);
+        processor->processBlock (audio, midi);
+        trace.push_back (processor->getPitchState());
+    }
+    return trace;
+}
+
+void trackerChecks()
+{
+    constexpr double rate = 44100.0;
+    const auto blockSeconds = 128.0 / rate;
+
+    // Female vowels: voiced, and the tracked pitch is the sung note.
+    const std::pair<const char*, const Vowel*> femaleVowels[] = { { "a", &femaleA }, { "i", &femaleI }, { "u", &femaleU } };
+    auto femaleOk = true;
+    for (const auto& [name, vowel] : femaleVowels)
+        for (const auto f0 : { 261.63, 523.25, 783.99 })
+        {
+            const auto state = runDetector (makeVowel (f0, *vowel, static_cast<int> (0.7 * rate), rate, 0.1), rate);
+            if (! (state.voiced && pitchWithin (state.correctionInputPitchHz, f0, 50.0)))
+            {
+                std::printf ("  female %s %.2f Hz -> tracked %.2f Hz, voiced %d\n", name, f0,
+                             static_cast<double> (state.correctionInputPitchHz), state.voiced ? 1 : 0);
+                femaleOk = false;
+            }
+        }
+    check (femaleOk, "tracker: synthetic female vowels a/i/u at 262/523/784 Hz are tracked and voiced");
+
+    // A leap must not drop the gate on confident frames, and the new note is reached quickly.
+    for (const auto to : { 330.0, 440.0 })
+    {
+        const auto trace = runDetectorTrace (makeVowelSequence ({ { 220.0, 0.6 }, { to, 0.6 } }, vowelA, rate, 0.1), rate);
+        auto drops = 0;
+        auto reachedAt = -1.0;
+        for (size_t b = 0; b < trace.size(); ++b)
+        {
+            const auto t = static_cast<double> (b + 1) * blockSeconds;
+            if (t <= 0.6 || t > 0.95)
+                continue;
+            if (trace[b].confidence >= 0.75f && ! trace[b].voiced)
+                ++drops;
+            if (reachedAt < 0.0 && pitchWithin (trace[b].correctionInputPitchHz, to, 50.0))
+                reachedAt = t - 0.6;
+        }
+        const auto label = "tracker: leap 220 -> " + std::to_string (static_cast<int> (to))
+                         + " Hz keeps the gate on confident frames and reaches the new note within 100 ms";
+        if (drops != 0 || reachedAt < 0.0 || reachedAt > 0.1)
+            std::printf ("  leap to %.0f Hz: gate drops %d, reached after %.3f s\n", to, drops, reachedAt);
+        check (drops == 0 && reachedAt >= 0.0 && reachedAt <= 0.1, label.c_str());
+    }
+
+    // After a silence longer than the hold, the tracker forgets the old note and the
+    // first tracked value of the next note is that note (no glide from 110 Hz).
+    {
+        const auto trace = runDetectorTrace (makeVowelSequence ({ { 110.0, 0.5 }, { 0.0, 0.25 }, { 220.0, 0.4 } }, vowelA, rate, 0.1), rate);
+        auto wentIdle = false;
+        auto firstTracked = 0.0f;
+        for (size_t b = 0; b < trace.size(); ++b)
+        {
+            const auto t = static_cast<double> (b + 1) * blockSeconds;
+            if (t > 0.5 && t < 0.75 && trace[b].trackState == 0 && trace[b].correctionInputPitchHz <= 0.0f)
+                wentIdle = true;
+            if (t >= 0.75 && trace[b].trackState == 1)
+            {
+                firstTracked = trace[b].correctionInputPitchHz;
+                break;
+            }
+        }
+        if (! wentIdle || ! pitchWithin (firstTracked, 220.0, 50.0))
+        {
+            std::printf ("  reset: went idle %d, first tracked %.2f Hz\n", wentIdle ? 1 : 0, static_cast<double> (firstTracked));
+        }
+        check (wentIdle && pitchWithin (firstTracked, 220.0, 50.0),
+               "tracker: a silence longer than the hold clears the pitch; the next note starts at its own pitch");
+    }
+
+    check (voxchord::getDetectorGateMode() == voxchord::DetectorGateMode::single && voxchord::getDetectorHarmonicCorrection(),
+           "tracker: defaults are single gate and harmonic correction on");
+}
+
 std::unique_ptr<VoxChordAudioProcessor> makeProcessorOfType (juce::AudioProcessor::WrapperType type)
 {
     // setTypeOfNextNewPlugin is thread-local and is not reset by JUCE, so put it
@@ -721,6 +865,7 @@ int main (int argc, char* argv[])
     midiAllocation();
     yinKernels();
     detectorRobustness();
+    trackerChecks();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;
 }

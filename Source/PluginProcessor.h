@@ -167,6 +167,13 @@ private:
     std::atomic<float> pitchConfidence { 0.0f };
     std::atomic<bool> pitchVoiced { false };
     std::atomic<int> harmonicCorrectionMode { 0 };
+    std::atomic<bool> pitchPeriodic { false };
+    std::atomic<int> trackState { 0 };
+    std::atomic<float> selectedDipValue { -1.0f };
+    std::atomic<float> dPrimeAtHalf { -1.0f };
+    std::atomic<float> dPrimeAtDouble { -1.0f };
+    std::atomic<float> dPrimeAtTriple { -1.0f };
+    std::atomic<float> dPrimeAtPrevious { -1.0f };
     std::atomic<int> characterModeRaw { 0 };
     std::atomic<int> characterModeSanitized { 0 };
 

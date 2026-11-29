@@ -7,6 +7,37 @@ namespace voxchord
 {
 namespace
 {
+    std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::single) };
+    std::atomic<bool> detectorHarmonicCorrectionSetting { true };
+}
+
+const char* getDetectorGateModeName (DetectorGateMode mode) noexcept
+{
+    return mode == DetectorGateMode::hysteresis ? "hysteresis" : "single";
+}
+
+void setDetectorGateMode (DetectorGateMode mode) noexcept
+{
+    detectorGateModeSetting.store (static_cast<int> (mode), std::memory_order_relaxed);
+}
+
+DetectorGateMode getDetectorGateMode() noexcept
+{
+    return static_cast<DetectorGateMode> (detectorGateModeSetting.load (std::memory_order_relaxed));
+}
+
+void setDetectorHarmonicCorrection (bool enabled) noexcept
+{
+    detectorHarmonicCorrectionSetting.store (enabled, std::memory_order_relaxed);
+}
+
+bool getDetectorHarmonicCorrection() noexcept
+{
+    return detectorHarmonicCorrectionSetting.load (std::memory_order_relaxed);
+}
+
+namespace
+{
     bool didPhaseWrap (float previous, float current, float phaseDelta) noexcept
     {
         if (phaseDelta > 0.0f)
@@ -319,12 +350,10 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                      : 1.0f - std::pow (1.0f - ratioSmoothingCoefficient,
                                                         static_cast<float> (samples));
 
-    // D4 voiced/unvoiced hysteresis (directions/0708_8.md): consonants and
-    // breath pass through the shifters as latency-matched dry audio.
-    if (! psolaVoicedState && pitchState.voiced && pitchState.confidence > 0.75f)
-        psolaVoicedState = true;
-    else if (psolaVoicedState && (! pitchState.voiced || pitchState.confidence < 0.55f))
-        psolaVoicedState = false;
+    // Voiced/unvoiced split (directions/0708_8.md): consonants and breath pass
+    // through the shifters as latency-matched dry audio. The detector's periodic
+    // state decides it (directions/2026-11-29-tracker-two-axes.md).
+    psolaVoicedState = pitchState.voiced;
 
     const auto psolaVoicedAmount = psolaVoicedState ? 1.0f : 0.0f;
 
@@ -557,6 +586,8 @@ void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
     setButterworth (antiAliasLowpass, antiAliasCutoffRatio * analysisRateHz, sampleRateHz, false);
 
     yinKernel = getYinKernel();
+    gateMode = getDetectorGateMode();
+    harmonicCorrectionSetting = getDetectorHarmonicCorrection();
     if (yinKernel == YinKernel::fft)
         yinFft.prepare (frameLength);
 
@@ -568,11 +599,14 @@ void SimpleChoirEngine::SimplePitchDetector::reset() noexcept
     writeIndex = 0;
     samplesUntilAnalysis = hopSize;
     samplesSinceAccepted = holdSamples + 1;
-    consecutiveJumpFrames = 0;
+    trackState = TrackState::idle;
+    periodicOn = false;
+    correctionReferenceHz = 0.0f;
     correctionCandidateMode = 0;
     correctionCandidateFrames = 0;
     highConfidenceRawFrames = 0;
     previousRawPitchHz = 0.0f;
+    lastUnproposedRawHz = 0.0f;
     state = {};
 
     for (auto& biquad : detectorHighpass)
@@ -588,9 +622,6 @@ void SimpleChoirEngine::SimplePitchDetector::reset() noexcept
     analysisFrame.fill (0.0f);
     difference.fill (0.0f);
     cmndf.fill (0.0f);
-    medianLogBuffer.fill (0.0f);
-    medianWriteIndex = 0;
-    medianCount = 0;
 }
 
 void SimpleChoirEngine::SimplePitchDetector::setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept
@@ -641,17 +672,12 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
         }
     }
 
-    if (samplesSinceAccepted > holdSamples)
-    {
-        state.displayStablePitchHz = 0.0f;
-        state.correctionInputPitchHz = 0.0f;
-        state.stablePitchHz = 0.0f;
-        state.harmonyPitchHz = state.correctionInputPitchHz;
-    }
+    // 100 ms without a valid observation ends the run: forget the pitch and all history.
+    if (samplesSinceAccepted > holdSamples && trackState != TrackState::idle)
+        clearTracking();
 
-    if (state.displayStablePitchHz <= 0.0f)
-        state.voiced = false;
-
+    state.trackState = static_cast<int> (trackState);
+    state.voiced = periodicOn && trackState != TrackState::idle;
     return state;
 }
 
@@ -663,22 +689,45 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
     // The gate reads the unfiltered input (sample order does not matter for RMS).
     state.inputRmsDb = computeRmsDb (rawRingBuffer);
 
-    if (state.inputRmsDb < rmsGateDb)
+    const auto rmsGated = state.inputRmsDb < rmsGateDb;
+    auto rawPitch = 0.0f;
+
+    if (rmsGated)
     {
-        state.rawPitchHz = 0.0f;
+        state.confidence = 0.0f;
+        state.selectedDipValue = -1.0f;
+        state.dPrimeAtHalf = -1.0f;
+        state.dPrimeAtDouble = -1.0f;
+        state.dPrimeAtTriple = -1.0f;
+        state.dPrimeAtPrevious = -1.0f;
+    }
+    else
+    {
+        rawPitch = detectPitchYin();
+    }
+
+    state.rawPitchHz = rawPitch;
+
+    // A valid observation updates the pitch; the periodic state (axis A) is
+    // decided from RMS and confidence only (directions/2026-11-29-tracker-two-axes.md).
+    const auto inRange = rawPitch >= minFrequencyHz && rawPitch <= maxFrequencyHz;
+    const auto valid = ! rmsGated && inRange && state.confidence >= confidenceThreshold;
+    updatePeriodicState (valid, state.confidence, rmsGated);
+
+    if (! valid)
+    {
         state.correctedPitchHz = 0.0f;
         state.tunePitchHz = 0.0f;
-        state.confidence = 0.0f;
-        state.voiced = false;
         state.harmonicCorrectionMode = 0;
+
+        if (trackState == TrackState::tracking)
+            enterHolding();
+
         return;
     }
 
-    const auto rawPitch = detectPitchYin();
-    state.rawPitchHz = rawPitch;
-
-    if (rawPitch > 0.0f
-        && previousRawPitchHz > 0.0f
+    // Counter for the harmonic correction's unlock rule (unchanged rule).
+    if (previousRawPitchHz > 0.0f
         && centsBetween (rawPitch, previousRawPitchHz) <= repeatedRawCents
         && state.confidence >= veryHighConfidenceThreshold)
     {
@@ -691,38 +740,106 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
 
     previousRawPitchHz = rawPitch;
 
-    if (rawPitch <= 0.0f || state.confidence < confidenceThreshold)
+    const auto candidate = correctHarmonicPitch (rawPitch);
+    state.correctedPitchHz = candidate;
+
+    // Only frames for which no correction was even proposed may become the
+    // reference: a frame waiting for confirmation must not move it, or the
+    // first frame of an octave error would become the reference and the
+    // correction could never confirm. A correction never supports itself.
+    // Two agreeing frames are needed, so a single wrong frame at the start of a
+    // run cannot become the reference (replay: open-gate errors 2.18 -> 1.67% on
+    // 0040 snr6, 2.33 -> 2.11% on 0128 snr6).
+    if (correctionCandidateMode == 0)
     {
-        state.tunePitchHz = 0.0f;
-        state.voiced = false;
-        return;
+        if (lastUnproposedRawHz > 0.0f && centsBetween (rawPitch, lastUnproposedRawHz) <= repeatedRawCents)
+            correctionReferenceHz = rawPitch;
+
+        lastUnproposedRawHz = rawPitch;
     }
 
-    const auto correctedPitch = correctHarmonicPitch (rawPitch);
-    state.correctedPitchHz = correctedPitch;
+    // Lead Tune reads the candidate directly (no smoothing).
+    state.tunePitchHz = candidate;
+    acceptObservation (candidate);
+}
 
-    if (correctedPitch <= 0.0f)
+void SimpleChoirEngine::SimplePitchDetector::updatePeriodicState (bool validObservation, float confidence, bool rmsGated) noexcept
+{
+    if (gateMode == DetectorGateMode::hysteresis)
     {
-        state.tunePitchHz = 0.0f;
-        state.voiced = false;
-        return;
+        if (! periodicOn && validObservation)
+            periodicOn = true;
+        else if (periodicOn && (rmsGated || confidence < hysteresisOffConfidence))
+            periodicOn = false;
+    }
+    else
+    {
+        periodicOn = validObservation;
     }
 
-    // Lead Tune (Retune) path: harmonic-corrected pitch, no median/smoothing,
-    // so the tuner tracks the input directly (directions/0708_9.md item 2).
-    // The display/harmony path below (correctionInputPitchHz) is unchanged.
-    state.tunePitchHz = correctedPitch;
+    state.periodic = periodicOn;
+}
 
-    updateCorrectionInputPitch (correctedPitch);
+void SimpleChoirEngine::SimplePitchDetector::acceptObservation (float candidatePitchHz) noexcept
+{
+    // The first frame of a run, or the first after a gap, starts from the new
+    // value instead of gliding from the old pitch.
+    if (trackState == TrackState::tracking)
+        state.correctionInputPitchHz = smoothFrequencyLog (state.correctionInputPitchHz, candidatePitchHz, correctionFastAttackAlpha);
+    else
+        state.correctionInputPitchHz = candidatePitchHz;
 
-    const auto medianPitch = applyMedianFilter (correctedPitch);
-
-    if (! shouldAcceptCandidate (medianPitch))
-        return;
-
-    updateStablePitch (medianPitch);
-    state.voiced = true;
+    state.harmonyPitchHz = state.correctionInputPitchHz;
+    state.displayStablePitchHz = smoothFrequencyLog (state.displayStablePitchHz, state.correctionInputPitchHz, smoothingAlpha);
+    state.stablePitchHz = state.displayStablePitchHz;
+    trackState = TrackState::tracking;
     samplesSinceAccepted = 0;
+}
+
+void SimpleChoirEngine::SimplePitchDetector::enterHolding() noexcept
+{
+    // Keep the pitch for the shifters; drop the history that judges continuity.
+    trackState = TrackState::holding;
+    clearContinuityHistory();
+}
+
+void SimpleChoirEngine::SimplePitchDetector::clearContinuityHistory() noexcept
+{
+    correctionReferenceHz = 0.0f;
+    correctionCandidateMode = 0;
+    correctionCandidateFrames = 0;
+    highConfidenceRawFrames = 0;
+    previousRawPitchHz = 0.0f;
+    lastUnproposedRawHz = 0.0f;
+}
+
+void SimpleChoirEngine::SimplePitchDetector::clearTracking() noexcept
+{
+    trackState = TrackState::idle;
+    clearContinuityHistory();
+    state.correctionInputPitchHz = 0.0f;
+    state.harmonyPitchHz = 0.0f;
+    state.displayStablePitchHz = 0.0f;
+    state.stablePitchHz = 0.0f;
+}
+
+float SimpleChoirEngine::SimplePitchDetector::lowestDPrimeNear (float tau, int maxLag) const noexcept
+{
+    if (tau <= 0.0f)
+        return -1.0f;
+
+    const auto lo = juce::jmax (2, static_cast<int> (std::floor (tau * 0.97f)));
+    const auto hi = juce::jmin (maxLag + 1, static_cast<int> (std::ceil (tau * 1.03f)));
+
+    if (lo > hi)
+        return -1.0f;
+
+    auto lowest = cmndf[static_cast<size_t> (lo)];
+
+    for (auto t = lo + 1; t <= hi; ++t)
+        lowest = juce::jmin (lowest, cmndf[static_cast<size_t> (t)]);
+
+    return lowest;
 }
 
 float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
@@ -813,6 +930,11 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     if (bestTau < minLag)
     {
         state.confidence = 0.0f;
+        state.selectedDipValue = -1.0f;
+        state.dPrimeAtHalf = -1.0f;
+        state.dPrimeAtDouble = -1.0f;
+        state.dPrimeAtTriple = -1.0f;
+        state.dPrimeAtPrevious = -1.0f;
         return 0.0f;
     }
 
@@ -822,6 +944,15 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     const auto interpolatedTau = static_cast<float> (bestTau) + getParabolicOffset (previous, current, next);
 
     state.confidence = juce::jlimit (0.0f, 1.0f, 1.0f - deepestValue);
+
+    // d' around the chosen period's multiples and the current pitch, for logging only.
+    state.selectedDipValue = current;
+    state.dPrimeAtHalf = lowestDPrimeNear (interpolatedTau * 0.5f, maxLag);
+    state.dPrimeAtDouble = lowestDPrimeNear (interpolatedTau * 2.0f, maxLag);
+    state.dPrimeAtTriple = lowestDPrimeNear (interpolatedTau * 3.0f, maxLag);
+    state.dPrimeAtPrevious = state.correctionInputPitchHz > 0.0f
+                                 ? lowestDPrimeNear (static_cast<float> (analysisRateHz) / state.correctionInputPitchHz, maxLag)
+                                 : -1.0f;
 
     if (interpolatedTau <= 0.0f)
         return 0.0f;
@@ -837,7 +968,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
         return 0.0f;
     }
 
-    if (state.displayStablePitchHz <= 0.0f)
+    if (correctionReferenceHz <= 0.0f)
     {
         state.harmonicCorrectionMode = 0;
         correctionCandidateMode = 0;
@@ -845,7 +976,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
         return rawPitchHz;
     }
 
-    if (! harmonicCorrectionEnabled || highConfidenceRawFrames >= highConfidenceRawFramesForUnlock)
+    if (! harmonicCorrectionEnabled || ! harmonicCorrectionSetting || highConfidenceRawFrames >= highConfidenceRawFramesForUnlock)
     {
         state.harmonicCorrectionMode = 0;
         correctionCandidateMode = 0;
@@ -876,7 +1007,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
         if (candidate.pitchHz < minFrequencyHz || candidate.pitchHz > maxFrequencyHz)
             continue;
 
-        const auto distance = centsBetween (candidate.pitchHz, state.displayStablePitchHz);
+        const auto distance = centsBetween (candidate.pitchHz, correctionReferenceHz);
 
         if (distance < bestDistance)
         {
@@ -888,8 +1019,8 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
 
     if (bestMode != 0)
     {
-        const auto rawDistance = centsBetween (rawPitchHz, state.displayStablePitchHz);
-        const auto rawIsLikelyNewPitch = rawDistance > maxJumpCents
+        const auto rawDistance = centsBetween (rawPitchHz, correctionReferenceHz);
+        const auto rawIsLikelyNewPitch = rawDistance > newNoteCents
                                       && state.confidence >= veryHighConfidenceThreshold;
 
         if (bestDistance > correctionNearCents || rawIsLikelyNewPitch)
@@ -920,99 +1051,6 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
 
     state.harmonicCorrectionMode = bestMode;
     return bestCandidate;
-}
-
-float SimpleChoirEngine::SimplePitchDetector::applyMedianFilter (float correctedPitchHz) noexcept
-{
-    if (correctedPitchHz < minFrequencyHz || correctedPitchHz > maxFrequencyHz)
-        return 0.0f;
-
-    medianLogBuffer[static_cast<size_t> (medianWriteIndex)] = std::log2 (correctedPitchHz);
-    medianWriteIndex = (medianWriteIndex + 1) % medianWindowSize;
-    medianCount = juce::jmin (medianCount + 1, medianWindowSize);
-
-    std::array<float, medianWindowSize> values {};
-
-    for (auto index = 0; index < medianCount; ++index)
-        values[static_cast<size_t> (index)] = medianLogBuffer[static_cast<size_t> (index)];
-
-    for (auto outer = 1; outer < medianCount; ++outer)
-    {
-        auto value = values[static_cast<size_t> (outer)];
-        auto inner = outer;
-
-        while (inner > 0 && values[static_cast<size_t> (inner - 1)] > value)
-        {
-            values[static_cast<size_t> (inner)] = values[static_cast<size_t> (inner - 1)];
-            --inner;
-        }
-
-        values[static_cast<size_t> (inner)] = value;
-    }
-
-    return std::exp2 (values[static_cast<size_t> (medianCount / 2)]);
-}
-
-bool SimpleChoirEngine::SimplePitchDetector::shouldAcceptCandidate (float candidatePitchHz) noexcept
-{
-    if (candidatePitchHz < minFrequencyHz || candidatePitchHz > maxFrequencyHz)
-        return false;
-
-    if (state.displayStablePitchHz <= 0.0f)
-    {
-        consecutiveJumpFrames = 0;
-        return true;
-    }
-
-    const auto jumpCents = centsBetween (candidatePitchHz, state.displayStablePitchHz);
-
-    if (jumpCents <= maxJumpCents)
-    {
-        consecutiveJumpFrames = 0;
-        return true;
-    }
-
-    consecutiveJumpFrames = juce::jmin (consecutiveJumpFrames + 1, 2);
-
-    if (state.confidence >= veryHighConfidenceThreshold && consecutiveJumpFrames >= 2)
-    {
-        consecutiveJumpFrames = 0;
-        return true;
-    }
-
-    state.voiced = false;
-    return false;
-}
-
-void SimpleChoirEngine::SimplePitchDetector::updateStablePitch (float candidatePitchHz) noexcept
-{
-    if (state.displayStablePitchHz <= 0.0f)
-    {
-        state.displayStablePitchHz = candidatePitchHz;
-        state.stablePitchHz = state.displayStablePitchHz;
-        return;
-    }
-
-    state.displayStablePitchHz = smoothFrequencyLog (state.displayStablePitchHz, candidatePitchHz, smoothingAlpha);
-    state.stablePitchHz = state.displayStablePitchHz;
-}
-
-void SimpleChoirEngine::SimplePitchDetector::updateCorrectionInputPitch (float targetPitchHz) noexcept
-{
-    if (targetPitchHz <= 0.0f)
-        return;
-
-    if (state.correctionInputPitchHz <= 0.0f)
-    {
-        state.correctionInputPitchHz = targetPitchHz;
-        state.harmonyPitchHz = state.correctionInputPitchHz;
-        return;
-    }
-
-    state.correctionInputPitchHz = smoothFrequencyLog (state.correctionInputPitchHz,
-                                                       targetPitchHz,
-                                                       correctionFastAttackAlpha);
-    state.harmonyPitchHz = state.correctionInputPitchHz;
 }
 
 float SimpleChoirEngine::SimplePitchDetector::computeRmsDb (const std::array<float, frameLength>& frame) noexcept
