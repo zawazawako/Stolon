@@ -1,5 +1,65 @@
 # VoxChord Test Log
 
+## 0.6.6 Blind listening: with heavy band bleed, better detection is not audible (investigation only)
+
+Date: 2026-11-29
+
+No plugin source changed; version stays 0.6.6.
+
+Findings from the replay logs and a synthetic test:
+
+- Synthetic leaps (formant vowel, voice only; 0.6.4 and 0.6.6 give the same result). In the 350 ms after the leap the gate switched:
+  - 8 times on a fifth (46 ms dry in total);
+  - 12 times on an octave (70 ms dry);
+  - 2 times on a minor third (one dip at low confidence).
+  - Cause: the jump guard compares the 5-frame median with the stable pitch, and the stable pitch moves only 20% per accepted frame.
+  - The four real takes contain no such in-phrase leap (0 events in 45 s of voice-only audio).
+- One-frame errors while singing (0.6.6, SNR 6):
+  - 10 in 0040 and 11 in 0128; none on voice only. All were about one octave below the voice.
+  - The guard rejected none of them: a single outlier does not move the 5-frame median, and harmonic correction needs two frames in a row.
+  - The harmony pitch (`correctionInputPitchHz`, updated before both) moved −800 to −900 cents every time.
+- Guard rejections while singing (0.6.6):
+  - of a correct pitch: 13 (0040) and 89 (0128);
+  - of a wrong pitch: 0 and 9.
+  - For comparison, 0.6.4 on 0040: 132 correct, 98 wrong.
+- Dry drops while singing (gate off while the voice-only run is voiced), by cause:
+  - confidence 0.55-0.75: 62 (0040) and 64 (0128). The detector returns unvoiced below 0.75, so the PSOLA gate's 0.55 off threshold never acts.
+  - jump guard: 5 and 50;
+  - confidence below 0.55 or RMS gate: 1 and 2.
+- SPEC says the harmony ratio uses the median-filtered pitch; the code uses the pitch before the median. To be fixed with the next SPEC change.
+
+Prototype A/B:
+
+- Temporary edits to `SimpleChoirEngine` and the harness, reverted afterwards. The rebuilt Debug harness reproduces 0.6.6 exactly.
+- Versions:
+  - (1) 0.6.6;
+  - (2) detector fed the voice-only signal, shifters fed voice + band;
+  - (3) 0.6.6 with the harmony pitch held for one frame on an octave or twelfth jump.
+
+| segment | version | harmony pitch > 350 c off | errors of 1-5 blocks | gate toggles/s |
+|---|---|---|---|---|
+| 0040 | (1) | 2.48% | 14 | 6.46 |
+| 0040 | (2) | 0% | 0 | 2.69 |
+| 0040 | (3) | 0.92% | 4 | 6.46 |
+| 0128 | (1) | 4.12% | 17 | 9.06 |
+| 0128 | (2) | 0% | 0 | 2.69 |
+| 0128 | (3) | 3.02% | 6 | 9.06 |
+
+Blind listening by the user:
+
+- Artifact page with 14 pairs of 4 s wet-only excerpts from the same six spots; A/B random.
+- (1) vs (2): picked (2) 3 times, (1) 3 times, "can't tell" 0.
+- (1) vs (3): picked (3) 0, (1) 1, "can't tell" 5.
+- Identical controls: "can't tell" 1, a difference heard 1.
+
+Reading:
+
+- At SNR 6 dB the shifted band bleed dominates what is heard. Even perfect detection gave no consistent preference, and the one-frame hold was not audible.
+- Detection-side work against band bleed (one-frame hold, mid-band candidate check, HMM) is not pursued for now.
+- The sample is small: 6 pairs per comparison, one listener.
+
+Open: whether the gate flicker on in-phrase leaps and at phrase onsets is audible without heavy bleed. The user will check by singing leaps in the Standalone.
+
 ## 0.6.6 User check on the dev machine, and a corrected reading of the 0128 gate toggles (investigation only)
 
 Date: 2026-11-29
