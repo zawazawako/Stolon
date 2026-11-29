@@ -1,5 +1,47 @@
 # VoxChord Test Log
 
+## 0.6.6 User check on the dev machine, and a corrected reading of the 0128 gate toggles (investigation only)
+
+Date: 2026-11-29
+
+No plugin source changed; version stays 0.6.6. This corrects the "Reading" of the 0128 toggle regression in the 0.6.5 entry. The numbers there are right; the mechanism is different.
+
+User check (Release Standalone 0.6.6, dev machine, user report):
+
+- A loud Bluetooth speaker played music behind the singer to stand in for the band. No breakdown in a short check.
+- Range, sung on purpose, note names as in the plugin keyboard and Ableton Live (middle C = C3): C1 to A4 gave no problem. From B4 the voice no longer seemed to be detected.
+  - B4 is 987.8 Hz, above the 900 Hz ceiling. A4 (880 Hz) is the highest semitone inside the range. The observation matches the spec.
+  - C1 to D#1 (65.4-77.8 Hz) lie below the 80 Hz floor. There the detector can only report unvoiced (the harmony passes the dry voice) or the octave above (the harmony sounds an octave below the key). Which of the two happened was not checked.
+- 96 kHz: no problem. The user notes that live use at 96 kHz is unlikely.
+- The user could not tell from the 0.6.5 entry when the 0128 toggles would happen. That led to the re-analysis below.
+
+Re-analysis of the 0128 toggles (replay logs from the 0.6.5/0.6.6 runs, 4 takes, SNR 6; a gate-off counts when the clean take is voiced at that block):
+
+| condition | build | gate-offs at confidence >= 0.75: within 0.35 s after a rest | same, mid-phrase | gate-offs at low confidence or RMS | rest blocks voiced |
+|---|---|---|---|---|---|
+| 0128 | 0.6.4 | 10 | 1 | 81 | 296 / 6028 (4.9%) |
+| 0128 | 0.6.6 | 52 | 0 | 69 | 1064 / 6024 (17.7%) |
+| 0040 | 0.6.4 | 37 | 84 | 61 | 2340 / 6028 |
+| 0040 | 0.6.6 | 5 | 2 | 65 | 2784 / 6024 |
+
+Mechanism (block logs plus a code reading):
+
+- During a rest the band's bass (about 82 Hz, E2 in scientific naming) passes the voicing test more often than in 0.6.4. It fills the 5-frame median and sets the stable pitch.
+- The median history is not cleared when the 100 ms hold expires. This was already so in 0.6.4.
+- The singer's next note is more than 350 cents away from the bass. `shouldAcceptCandidate` accepts a jump only on the second frame in a row at confidence >= 0.9. Each accepted frame moves the stable pitch only 20% of the way (log domain), so the next frame is again a jump.
+- About 7 to 8 accepts are needed before the stable pitch comes within 350 cents. Meanwhile voiced alternates every hop for about 0.2 s, and the PSOLA gate switches between harmony and dry every 11.6 ms.
+- Examples: `normal` 4.79-4.97 s and `quiet` 5.67-5.87 s of `bg0128-snr6/bg_snr6.wav`. The raw pitch is correct there (confidence 0.81-0.99).
+- The harmony's input pitch (`correctionInputPitchHz`) is updated before the jump guard and already follows the sung note. Only the gate drops.
+- The earlier reading (stable pitch settled an octave low mid-phrase, then the return to T is rejected) does not match: no high-confidence gate-off on 0128 happens mid-phrase.
+
+When to expect it live: the band's bass is loud in the vocal mic during a rest of at least about 0.1 s, keys are held when the next phrase starts, and the first note is more than about a minor third from the bass note. The expected symptom is a fluttering or partly dry harmony for the first 0.2 s of the phrase, not a wrong pitch. Whether it is audible is for listening to decide.
+
+Candidate follow-ups (not implemented, need the user's decision):
+
+- (a) Clear the median history and the jump counter when the hold expires, so a new phrase does not inherit the rest's pitch. Narrowest; covers the two examples above.
+- (b) When a jump is confirmed, set the stable pitch to the new value instead of smoothing 20% per frame. This removes the alternation everywhere, but a confirmed wrong-octave jump would also move the harmonic-correction reference at once.
+- (c) The 0.6.5 proposal: keep voiced on a rejected jump. Not preferred now: it hides the gate drop without fixing the stale state.
+
 ## 0.6.6 The detector decimates at 88.2 kHz and above
 
 Date: 2026-11-29
