@@ -154,6 +154,8 @@ void printUsage()
         "  --voices <1-8> --hq <0|1> --dry-wet <0-1> --character-type <warm|bright|vowel|digital>\n"
         "  --character <0-1> --spread <0-1> --glide <0-1> --input-gain-db <-24..24> --output-db <-24..6>\n"
         "  --lead-tune <0|1>\n"
+        "  (--hq sets psolaEnabled, which the plugin ignores since 0.6.13: the harmony always uses PSOLA;\n"
+        "   the --cpu-matrix row c08_voice_4v_classic therefore measures the same engine as c03)\n"
         "\n"
         "interference\n"
         "  --interferer <none|white|pink|brown|tone|band|bg>   (default none)\n"

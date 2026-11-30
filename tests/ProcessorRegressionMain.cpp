@@ -83,7 +83,7 @@ void variableBlocks (bool highQuality)
         error = std::max (error, difference (a, b));
     }
     std::printf ("  variable-block max error: %.9g\n", error);
-    check (error < 1.0e-6f, highQuality ? "short blocks: PSOLA" : "short blocks: Classic");
+    check (error < 1.0e-6f, highQuality ? "short blocks: PSOLA" : "short blocks: psolaEnabled off (ignored, PSOLA)");
 }
 
 void oversizedDryBlock()
@@ -322,7 +322,7 @@ void formatMatrix()
                     offset += count;
                 }
             }
-    check (finite, "format matrix: 4 rates, mono/stereo, both engines, variable sizes, extreme notes/Character");
+    check (finite, "format matrix: 4 rates, mono/stereo, psolaEnabled on/off (both PSOLA), variable sizes, extreme notes/Character");
 }
 
 #if defined (_MSC_VER) && defined (_DEBUG)
@@ -869,9 +869,10 @@ double outputPitchHz (const std::vector<float>& x, double rate)
 
 // The harmony ratio range end to end (directions/2026-11-30-pitch-ratio-clamp.md):
 // a high voice (C4, 523 Hz, Live naming) and one held key; the wet output's pitch is
-// measured over a steady stretch. High Quality must reach keys more than two octaves
-// below the voice (its clamp is 1/16); Classic stays clamped at 0.25 by design.
-// Until 0.6.10 a Classic-range clamp in getPitchRatioForNote stopped both at 0.25.
+// measured over a steady stretch. The PSOLA engine must reach keys more than two
+// octaves below the voice (its clamp is 1/16). Until 0.6.10 a Classic-range clamp in
+// getPitchRatioForNote stopped it at 0.25. Since 0.6.13 psolaEnabled is ignored, so
+// "off" must also give the PSOLA result (the Classic engine is no longer reachable).
 struct HarmonyResult
 {
     double pitchHz = 0.0;     // measured on the wet output
@@ -926,7 +927,7 @@ void pitchRatioRange()
         { true, 44100.0, 43, "High Quality, key G1 (ratio 0.19), below the Classic clamp" },
         { true, 44100.0, 37, "High Quality, key C#1 (ratio 0.13), below the Classic clamp" },
         { true, 48000.0, 37, "High Quality at 48 kHz, key C#1 (ratio 0.13)" },
-        { false, 44100.0, 61, "Classic, key C#3 (ratio 0.53)" } };
+        { false, 44100.0, 37, "psolaEnabled off (ignored since 0.6.13), key C#1 (ratio 0.13)" } };
 
     for (const auto& c : cases)
     {
@@ -940,14 +941,6 @@ void pitchRatioRange()
         check (pitchOk, (std::string ("harmony ratio: voice C4, ") + c.label + ", output follows the key").c_str());
         check (ratioOk, (std::string ("harmony ratio: voice C4, ") + c.label + ", reported ratio is the one used").c_str());
     }
-
-    // Classic keeps its 0.25 floor (its window shifter breaks below it). Its output
-    // pitch at the floor is not checked: at 0.25 the window shifter's output repeats
-    // every second period, which an autocorrelation reads an octave low (D1, 0.3.0).
-    const auto classic = harmonyPitchFor (false, 44100.0, inputHz, 37);
-    if (std::abs (classic.ratioUsed - 0.25) > 0.001)
-        std::printf ("  Classic, key C#1: ratio used %.4f\n", classic.ratioUsed);
-    check (std::abs (classic.ratioUsed - 0.25) <= 0.001, "harmony ratio: voice C4, Classic, key C#1 is clamped at 0.25 (two octaves below)");
 }
 
 // PSOLA analysis marks (directions/2026-11-30-psola-mark-correlation.md).
@@ -1170,6 +1163,7 @@ void inputRouting()
 
     auto processor = std::make_unique<VoxChordAudioProcessor>();
     auto inputSourceFound = false, inputSourceAutomatable = true, othersAutomatable = true;
+    auto engineFound = false, engineAutomatable = true;
     for (auto* parameter : processor->getParameters())
     {
         auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (parameter);
@@ -1178,13 +1172,18 @@ void inputRouting()
             inputSourceFound = true;
             inputSourceAutomatable = parameter->isAutomatable();
         }
+        else if (withId != nullptr && withId->getParameterID() == "psolaEnabled")
+        {
+            engineFound = true;
+            engineAutomatable = parameter->isAutomatable();
+        }
         else
         {
             othersAutomatable &= parameter->isAutomatable();
         }
     }
-    check (inputSourceFound && ! inputSourceAutomatable && othersAutomatable,
-           "input routing: inputSource is not automatable, every other parameter still is");
+    check (inputSourceFound && ! inputSourceAutomatable && engineFound && ! engineAutomatable && othersAutomatable,
+           "parameters: inputSource and the ignored psolaEnabled are not automatable, every other parameter still is");
 }
 }
 

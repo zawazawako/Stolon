@@ -134,14 +134,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         "Mono Out",
         false));
 
-    // Selects the TD-PSOLA shifter for the wet harmony voices instead of the
-    // classic windowed shifter. Now the default engine and presented as
-    // "High Quality"; unchecking it falls back to the Classic window shifter,
-    // which is kept in the codebase (directions/0709_1.md). ID is unchanged.
+    // Formerly the High Quality (PSOLA) / Classic engine switch. Since 0.6.13
+    // the harmony always uses PSOLA and this value is ignored; the parameter
+    // stays registered, unchanged, so saved states and sessions still load
+    // (directions/2026-12-01-remove-engine-switch.md). Not automatable, so hosts
+    // do not offer a control that does nothing.
     layout.add (std::make_unique<juce::AudioParameterBool> (
         ParameterID { ParameterIDs::psolaEnabled, 1 },
         "High Quality",
-        true));
+        true,
+        juce::AudioParameterBoolAttributes().withAutomatable (false)));
 
     return layout;
 }

@@ -4,14 +4,14 @@ Stolon is a Windows VST3 / Standalone digital choir plugin for live vocal perfor
 
 It takes a monophonic vocal input, listens to incoming MIDI notes, and generates playable harmony voices in real time. The goal is not to be a full vocal production suite, but a lightweight instrument-like effect that can be performed from a MIDI keyboard.
 
-Current version: `0.6.12` beta.
+Current version: `0.6.13` beta.
 
 ## What It Does
 
 - Converts a single vocal input into MIDI-controlled harmony voices.
 - Runs as both VST3 and Standalone.
 - Provides up to 8 harmony voice slots, selected with the `Voices` dropdown.
-- Two selectable harmony engines: **High Quality** (TD-PSOLA, default) and Classic (windowed shifter).
+- Harmony voices are shifted with TD-PSOLA, which keeps the voice's formants (its vowel colour) when the pitch moves.
 - Optional `Auto Tune` lead that snaps the dry vocal to the nearest chromatic note.
 - Offers live controls for Glide, Character, Spread, Dry/Wet, Input Gain, Output, Mono Out, and Panic.
 - Shows MIDI note status and input/output levels on one screen.
@@ -19,14 +19,13 @@ Current version: `0.6.12` beta.
 
 ## Current Status
 
-`0.6.12` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
+`0.6.13` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
 
 Known practical notes:
 
 - Monophonic vocal input is assumed. Polyphonic audio input is not supported.
 - VST3: choose the vocal input in your DAW. The VST3 editor has no `Input` selector, and Stolon always reads the left channel of the track signal. Set the track's input to the mono input your microphone is plugged into (in Ableton Live: `Ext. In`, then `1` or `2`). Live copies a mono input to both left and right, so this works whichever physical input the microphone uses. If the track input is a stereo pair (`1/2`) and the microphone is on input 2 (the right side), Stolon reads only the left side and will not hear the voice.
 - Standalone: the `Input` selector chooses Auto, Input 1, Input 2, or Mix 1+2.
-- The two engines do not match in wet level: Classic sits roughly 7 dB below High Quality. This is expected — rebalance with `Dry/Wet` and `Output` when switching.
 - The `Retune` parameter (Lead Tune snap speed) has no on-screen knob by design. It defaults to instant hard-tune and is reachable through host automation.
 
 ## Basic Use
@@ -49,7 +48,6 @@ Known practical notes:
 - `Input Gain`: Adjusts input level before detection and harmony generation.
 - `Output`: Adjusts final output level.
 - `Auto Tune`: Replaces the dry side with a chromatically tuned lead.
-- `High Quality`: Selects the PSOLA harmony engine (on by default). Turn it off for the lighter Classic shifter.
 - `Mono Out`: Sums final stereo output to mono.
 - `PANIC`: Clears active MIDI voices, stuck notes, and clip indicators.
 
@@ -100,8 +98,8 @@ the mapping window; current-session controls remain usable.
 ## Latency
 
 - The dry path is never delayed.
-- With `High Quality` enabled, the wet harmony voices are delayed by a constant ~23.7 ms at 44.1 kHz. Classic adds only its own window delay (~9-23 ms depending on input pitch).
-- The tuned lead always uses the low-latency windowed shifter, regardless of the engine setting.
+- The wet harmony voices are delayed by a constant ~23.7 ms at 44.1 kHz.
+- The tuned lead uses a lower-latency windowed shifter.
 - No latency is reported to the host: this is a live-first design, and the wet choir layer does not need phase alignment with the dry signal.
 
 ## Dependencies

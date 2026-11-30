@@ -152,11 +152,10 @@ void VoxChordAudioProcessorEditor::buildHeader()
 
     leadTuneButton.attachTo (state, voxchord::ParameterIDs::leadTuneEnabled);
     monoOutputButton.attachTo (state, voxchord::ParameterIDs::monoOutputEnabled);
-    // Engine selector: on = High Quality (PSOLA), off = Classic window shifter.
-    psolaButton.attachTo (state, voxchord::ParameterIDs::psolaEnabled);
+    // No engine selector since 0.6.13: the harmony always uses PSOLA
+    // (directions/2026-12-01-remove-engine-switch.md).
     headerPanel.addAndMakeVisible (leadTuneButton);
     headerPanel.addAndMakeVisible (monoOutputButton);
-    headerPanel.addAndMakeVisible (psolaButton);
 
     inputSourceBox.box().addItem ("Auto", 1);
     inputSourceBox.box().addItem ("Input 1", 2);
@@ -346,8 +345,6 @@ void VoxChordAudioProcessorEditor::layoutHeader (juce::Rectangle<int> panelBound
 
         leadTuneButton.setBounds (top.removeFromLeft (leadTuneButton.intrinsicWidth (Layout::headerRowHeight)));
         monoOutputButton.setBounds (bottom.removeFromLeft (monoOutputButton.intrinsicWidth (Layout::headerRowHeight)));
-        bottom.removeFromLeft (10);
-        psolaButton.setBounds (bottom.removeFromLeft (psolaButton.intrinsicWidth (Layout::headerRowHeight)));
     }
 
     {

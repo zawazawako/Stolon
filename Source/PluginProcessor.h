@@ -203,7 +203,6 @@ private:
     std::atomic<float>* inputSourceParameter = nullptr;
     std::atomic<float>* leadTuneEnabledParameter = nullptr;
     std::atomic<float>* monoOutputEnabledParameter = nullptr;
-    std::atomic<float>* psolaEnabledParameter = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxChordAudioProcessor)
 };

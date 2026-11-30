@@ -285,16 +285,16 @@ Smoothing:
 `psolaEnabled`
 
 - Type: bool
-- GUI label: `High Quality`
-- Default: `true` (TD-PSOLA harmony shifter)
-- Selects the TD-PSOLA shifter bank for the wet harmony voices. Unchecking it falls back to the Classic windowed shifter, which is retained. See "Engine Modes" below. The parameter ID stays `psolaEnabled` for state compatibility.
+- Name: `High Quality` (no GUI control since 0.6.13)
+- Default: `true`
+- Ignored since 0.6.13 (`directions/2026-12-01-remove-engine-switch.md`): the harmony always uses the TD-PSOLA bank. The parameter stays registered with its ID, type and default so saved states and sessions load, and is not automatable (`withAutomatable (false)`). Before 0.6.13 it selected between High Quality (PSOLA) and the Classic windowed shifter.
 
 ## Engine Modes
 
-The wet pitch shifter stage exists in two selectable implementations; pitch detection, MIDI voice management, envelopes, Character tone/gain/pitch offsets, and Spread are shared by both. The tuned **Lead** always uses the window shifter regardless of engine mode (it replaces the dry monitor signal, where the window shifter's lower, pitch-synced latency and snappier retune feel more natural); the PSOLA bank covers the harmony voices only.
+Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is no engine selector; `psolaEnabled` is ignored (see Parameters). The Classic windowed harmony path is still in the code but unreachable, and is removed in the post-beta refactor. Pitch detection, MIDI voice management, envelopes, Character tone/gain/pitch offsets and Spread are unchanged. The tuned **Lead** uses the window shifter (it replaces the dry monitor signal, where the window shifter's lower, pitch-synced latency and snappier retune feel more natural).
 
-- **Classic** (`psolaEnabled = false`): windowed dual-tap delay-line shifter. Pitch ratio clamp `0.25..8`. No added wet-path latency beyond the shifter's own window delay (~9-23 ms depending on input pitch).
-- **High Quality / PSOLA** (`psolaEnabled = true`, **default**): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: analysis marks chosen by period correlation (below), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
+- **Classic** (unreachable since 0.6.13; kept for reference until the refactor): windowed dual-tap delay-line shifter. Pitch ratio clamp `0.25..8`. No added wet-path latency beyond the shifter's own window delay (~9-23 ms depending on input pitch).
+- **High Quality / PSOLA** (the only harmony engine since 0.6.13): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: analysis marks chosen by period correlation (below), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
   - Since 0.6.11 (`directions/2026-11-30-pitch-ratio-clamp.md`), `getPitchRatioForNote` returns the unclamped ratio, and each engine applies its own range once.
   - Until 0.6.10 that helper clamped to the Classic range first, so High Quality also stopped two octaves below the voice.
   - Below ratio 0.5 the PSOLA grains (1 input period wide, for latency) no longer fill the output period. Deep downshifts are therefore pulse-like in timbre, while their pitch follows the key.
@@ -315,10 +315,8 @@ The wet pitch shifter stage exists in two selectable implementations; pitch dete
     - Each shifter counts its marks, the fallbacks to the strongest-peak rule, and slips (more than 0.1 period from the prediction).
     - Voice slot 0's counts are published in `PitchState` (`psolaMarkCount`, `psolaMarkFallbackCount`, `psolaMarkSlipCount`) and in the harness trace and summary.
     - Nothing in the audio path reads them.
-- The PSOLA bank runs every block in both modes (total CPU cost ~0.7% of one core) so A/B switching is instant and the shifters stay warm. Character per-slot delay offsets are not applied on the PSOLA path; all other Character components apply in both modes.
+- The PSOLA bank runs every block (total CPU cost ~0.7% of one core). Character per-slot delay offsets are not applied on the PSOLA path; all other Character components apply.
 - **Voiced/unvoiced split (PSOLA path only)**: unvoiced input (consonants, breath) is not pitch-shifted — the shifters crossfade (~15 ms) to a latency-matched dry copy, so consonants stay natural in the harmony. The gate follows the detector's `voiced` directly (the periodic state and a confirmed pitch, see Pitch Detector); the engine adds no hysteresis of its own. The loudness normalization freezes while unvoiced.
-- **Wet level differs between the two engines** (Classic sits roughly 7 dB below High Quality at unison, because Classic uses a fixed per-voice gain while PSOLA normalizes to input-RMS parity). This is accepted as specified behaviour, not a defect: switching engines is expected to change the wet balance, and Dry/Wet plus Output compensate.
-- Both engines are retained. High Quality is the default; unchecking it selects Classic.
 
 ## Standalone MIDI Mapping
 

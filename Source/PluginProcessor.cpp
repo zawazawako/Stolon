@@ -36,7 +36,6 @@ VoxChordAudioProcessor::VoxChordAudioProcessor()
     inputGainParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::inputGainDb);
     inputSourceParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::inputSource);
     leadTuneEnabledParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::leadTuneEnabled);
-    psolaEnabledParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::psolaEnabled);
     monoOutputEnabledParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::monoOutputEnabled);
 
     for (auto& note : activeMidiNotes)
@@ -483,10 +482,11 @@ bool VoxChordAudioProcessor::getLeadTuneEnabled() const noexcept
 
 bool VoxChordAudioProcessor::getPsolaEnabled() const noexcept
 {
-    if (psolaEnabledParameter == nullptr)
-        return false;
-
-    return psolaEnabledParameter->load (std::memory_order_relaxed) >= 0.5f;
+    // Since 0.6.13 the harmony always uses the PSOLA engine
+    // (directions/2026-12-01-remove-engine-switch.md). The `psolaEnabled`
+    // parameter stays registered only so saved states load; its value is
+    // ignored. The Classic harmony path is removed in the post-beta refactor.
+    return true;
 }
 
 bool VoxChordAudioProcessor::isPsolaEnabledForUi() const noexcept

@@ -76,7 +76,6 @@ private:
     electronica::ParameterSlider outputSlider;
     electronica::ParameterToggle leadTuneButton { "Auto Tune" };
     electronica::ParameterToggle monoOutputButton { "Mono Out" };
-    electronica::ParameterToggle psolaButton { "High Quality" };
     electronica::ParameterComboBox inputSourceBox { "Input", electronica::ParameterComboBox::CaptionPlacement::left };
     juce::TextButton panicButton { "PANIC" };
 

@@ -1,5 +1,48 @@
 # VoxChord Test Log
 
+## 0.6.13 Remove the High Quality switch: the harmony always uses PSOLA
+
+Date: 2026-12-01
+
+Direction: `directions/2026-12-01-remove-engine-switch.md`.
+
+User decision (2026-12-01): option (b). The goal is to add no unneeded user-visible settings.
+
+- The switch comes off the screen.
+- The parameter stays only for state compatibility and is ignored.
+- The Classic harmony code is deleted in the user's post-beta refactor.
+
+Basis: Classic's measured weaknesses (28-30% amplitude modulation on vibrato, formants that move with the ratio, a break near ratio 0.25, a level about 7 dB lower), and PSOLA has been the default since 0.4.0. Classic's shorter latency for high voices was not kept as a reason, given the 0.6.12 decision to release with the current latency.
+
+Changes:
+
+- `VoxChordAudioProcessor::getPsolaEnabled()` always returns `true`; the unused parameter pointer is removed.
+- `psolaEnabled`: ID, type, name and default unchanged; now `withAutomatable (false)`.
+- Editor: the `High Quality` toggle is removed (declaration, attachment, layout). The header's second row holds Mono Out only; no other control moved.
+- The Classic windowed harmony path stays in the code, unreachable. The Auto Tune lead keeps its window shifter.
+- Tests:
+  - The Classic cases of `pitchRatioRange` became "psolaEnabled off still gives the PSOLA result": key C#1 at 69.3 Hz with the reported ratio 0.13.
+  - The automatable check now expects `inputSource` and `psolaEnabled` to be non-automatable.
+  - Labels that said Classic now say psolaEnabled off.
+- Harness usage text: `--hq` is ignored, so `--cpu-matrix` row c08 measures the same engine as c03.
+- SPEC: Parameters (`psolaEnabled`) and Engine Modes. README: the engine switch, the Classic level note and the engine wording in Latency are removed.
+- Version 0.6.13.
+
+Verification:
+
+- Screen: plugin window only, via the device-free `VoxChordProcessorTests --ui-preview` (`scratchpad/ui-check-01-before.png`, `ui-check-02-after.png`).
+  - The toggle is gone, Auto Tune and Mono Out stand aligned in the toggle column, and PANIC and the other panels are unchanged.
+  - No overlap or clipping.
+- Default output: harness on 5 recordings with the band at 0040 snr6 gives output WAVs byte-identical to 0.6.11 (10 of 10).
+- VST3 SDK validator 537 / 0. pluginval strictness 10 SUCCESS (25 sections).
+
+Build status (agent):
+
+- Release: 177 warnings (incremental), all pre-existing. ctest 2/2 (20 s).
+- Debug: 180 warnings (incremental). Apart from C4819 encoding, the only one is the pre-existing JUCE C4459. ctest 2/2 (76 s).
+
+User check: none needed for sound (the default engine is unchanged). Open an older Live Set that had High Quality off; it now plays with PSOLA.
+
 ## 0.6.12 Static MSVC runtime
 
 Date: 2026-12-01
