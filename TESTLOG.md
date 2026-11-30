@@ -1,5 +1,46 @@
 # VoxChord Test Log
 
+## 0.6.10 Test-machine check, and harmony stuck two octaves below a high voice (investigation only)
+
+Date: 2026-11-30
+
+No plugin source changed. The version stays 0.6.10.
+
+User check on the test machine (the show laptop: Ableton Live 12, UR22C ASIO, 44.1 kHz / 128; installed from the USB bundle `Stolon-0.6.10-test`):
+
+- Quiet background: no harmony breakdown.
+- CPU: holding harmony notes while singing used to add about 30% CPU; it now adds about 2%. The show-machine CPU question, open since 0.6.2, is answered by the user's measurement in Live.
+- Loud music from a speaker behind the singer: no problem.
+- With a female singer: when she sang high and the key was very low (for example C#1), the harmony did not reach the key's pitch.
+
+Investigation:
+
+- Cause found in the code: `getPitchRatioForNote` clamps the ratio to `0.25..8` (the Classic range). The PSOLA path is meant to get its wider `1/16..8` clamp.
+  - `psolaTargetRatios = jlimit (psolaMinPitchRatio, psolaMaxPitchRatio, rawTargetRatio)`.
+  - But `rawTargetRatio` is already the clamped result of `getPitchRatioForNote`, so the PSOLA clamp never acts.
+- History:
+  - The D1 diagnostics (0.3.0-0.3.1) found that targets more than two octaves below the input were clamped.
+  - 0.3.6 (bb0e161) added the wider PSOLA clamp "so the D1 low-MIDI failure is actually fixed in PSOLA mode". SPEC still says deep downshifts below 0.25 reach pitch.
+  - The early clamp in `getPitchRatioForNote` (since ac2634f, 2026-05) cancels it. The fix was checked on the shifter alone, never from MIDI note to output pitch.
+- Measurement:
+  - Harness, HQ (PSOLA) default; falsetto take `fal_a`; one held key; wet only; output pitch by autocorrelation over each note.
+
+| key | input | wanted ratio | output |
+|---|---|---|---|
+| C#1 (69.3 Hz) | C3 (262 Hz) | 0.264 | 69.3 Hz (right) |
+| C#1 (69.3 Hz) | G3 (392 Hz) | 0.177 | 99.8 Hz (input x 0.255) |
+| C#1 (69.3 Hz) | C4 (523 Hz) | 0.132 | 129.7 Hz (input x 0.248) |
+| G1 (98.0 Hz) | C4 (523 Hz) | 0.187 | 129.7 Hz (input x 0.248) |
+| C#2 (138.6 Hz) | C3 / G3 / C4 | 0.53 / 0.35 / 0.27 | 138.7 Hz (right) |
+
+- Whenever the key is more than two octaves below the voice, the harmony stops at exactly two octaves below the voice.
+- A singer at C4 (Live naming) with a bass note below C2 hits this at once. It concerns female and high voices more than low male voices.
+- The D1 diagnostics hid it.
+  - `representativePitchRatioClamped` and the clamp-hit counter use the Classic range even in PSOLA mode.
+  - So they report the clamp as expected behaviour rather than as the PSOLA ratio actually used.
+
+Decision pending with the user: how to fix it.
+
 ## 0.6.10 Remove the 0.6.8 dip-evidence correction; support voices from A1 up
 
 Date: 2026-11-30
