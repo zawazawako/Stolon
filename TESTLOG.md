@@ -1,5 +1,63 @@
 # VoxChord Test Log
 
+## 0.6.8 Root-cause check: the low-voice octave-up error comes from the 120 Hz detector high-pass (investigation only)
+
+Date: 2026-11-30
+
+No plugin source changed. The version stays 0.6.8.
+
+Question, from a review of the process with the user: is the natural-voice error that 0.6.8 corrects a side effect of the 0.6.5 high-pass?
+
+Method:
+
+- A raw YIN replica at 48 kHz in JavaScript, without the tracker.
+  - It copies `detectPitchYin`: lag range, CMNDF, candidate rule, fallback and interpolation. The RMS gate reads the unfiltered frame.
+  - At the shipped setting (high-pass 120 Hz, threshold 0.30) it matches the C++ raw pitch within 5 cents on all 24,421 voiced, scored frames of the 2026-11-30 recordings.
+- High-pass cutoffs: none, 80, 100 and 120 Hz (4th-order Butterworth). Candidate thresholds: 0.25 and 0.30.
+- Material: the 2026-11-30 recordings.
+  - Voice only, with the far takes at +24 dB.
+  - With the live band at 0040 snr6, 0128 snr6 and 0040 snr12, using the harness input WAVs.
+  - Truth as in the 0.6.8 entry.
+
+Results:
+
+- low_u_pressed, 2.40-2.80 s (G1): 24 of 37 frames are an octave up with 120 Hz. None are with no filter, 80 Hz or 100 Hz. With 120 Hz the chosen dip is the half period at d' 0.22-0.30. Without the filter the true period is chosen, at d' 0.00-0.06.
+- Voice only, all takes, threshold 0.30:
+  - Too-high frames: 0.12% with 120 Hz (low notes 0.26%, far takes 0.18%), and 0.00% at 100 Hz or below.
+  - Unvoiced: 0.78-0.83% for every cutoff.
+- With the band, threshold 0.30. Each cell is too low / unvoiced, in % of scored frames, all takes:
+
+| condition | no filter | 80 Hz | 100 Hz | 120 Hz (shipped) |
+|---|---|---|---|---|
+| 0040 snr6 | 10.06 / 18.01 | 7.64 / 13.72 | 4.56 / 13.83 | 2.76 / 17.13 |
+| 0128 snr6 | 3.92 / 26.95 | 4.14 / 20.75 | 4.07 / 21.88 | 3.90 / 24.55 |
+| 0040 snr12 | 1.30 / 1.27 | 0.88 / 1.20 | 0.10 / 1.63 | 0.04 / 2.42 |
+
+- 100 Hz against 120 Hz, with the band:
+  - Errors rise. Falsetto too low goes from 9.9 to 15.6% and leaps from 1.1 to 4.3% (0040 snr6).
+  - Dry drops fall. Unvoiced low notes go from 27.1 to 20.9% (0040 snr6) and from 36.9 to 32.4% (0128 snr6).
+- On the 2026-11-28 takes (44.1 kHz, a singer at 145-210 Hz, earlier sweep at threshold 0.30), 0040 snr6 is too low on 7.0% of frames with 100 Hz, against 1.6% with 120 Hz.
+- Threshold 0.25 gives the same picture, with more octave-down errors under the band.
+
+Reading:
+
+- The error that 0.6.8 corrects is caused by the 0.6.5 high-pass. The 4th-order 120 Hz filter lowers a 98-101 Hz fundamental by about 7-8 dB. With the 3rd harmonic weak, the half-period dip then passes 0.30. Without the filter, or with one at 100 Hz or below, the same frames are correct.
+- 0.6.8 therefore repairs a side effect of an earlier fix.
+- The conflict underneath: a fixed high-pass cannot tell the band's bass from a low male voice's own fundamental, because both sit around 80-120 Hz.
+  - A higher cutoff protects against the bass (octave-down errors).
+  - A lower cutoff protects the low voice (octave-up errors and dry drops).
+- Decision pending with the user: keep 0.6.8, revert it, or change the high-pass. Nothing is changed here.
+
+Also opened (user field report, 2026-11-30):
+
+- In the Standalone on the dev machine, a sustained "a" at about E2-G2 distorts, probably through a detection error. Other vowels did not reproduce it.
+- Recordings: 7 of the 8 files in `inbox\20261130-longa` (D#2-A2) exported as digital silence, so a re-export has been requested.
+- The D2 take is clean in the 0.6.8 harness: no pitch jumps, no correction, no clipping.
+- Existing recordings of "a" at E2, D2 and G2 keep d' at the half period at 0.81 or more, far from the 0.30 threshold. Two other causes remain open:
+  - level, because "a" is the loudest vowel;
+  - PSOLA pitch-mark placement.
+- The 120 Hz high-pass barely touches 147-220 Hz, so it is not involved there.
+
 ## 0.6.8 Dip evidence in harmonic correction, from the voice recordings (stage 3)
 
 Date: 2026-11-30
