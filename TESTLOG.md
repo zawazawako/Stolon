@@ -1,5 +1,49 @@
 # VoxChord Test Log
 
+## 0.6.8 PSOLA mark hopping on every recording, and candidate mark rules (investigation only)
+
+Date: 2026-11-30
+
+No plugin source changed. The version stays 0.6.8.
+
+User listening of the A/B renders in the next entry:
+
+- `_current` reproduces the Standalone distortion.
+- `_narrow-search` removes most of it, and a little remains.
+- So the distortion comes from the shifter's analysis marks, not from detection.
+
+Mark-slip map (the replica from the next entry, every 2026-11-29 recording except the far takes, plus the eight sustained "a" takes):
+
+- The material splits into 106 take × note cells.
+- Slip: the mark lies more than 0.1 P from the prediction, counted on steady stretches.
+- With the current rule, 14 cells exceed 2%. Besides "a", the list includes:
+  - register_leaps_i C3 (chest) 12.9%;
+  - low_i_breathy A1 7.0%;
+  - fal_i C4 4.3%;
+  - register_leaps_i C4 3.8%;
+  - low_i_pressed C2 2.5%;
+  - low_i_breathy G1 2.2%;
+  - fal_i G4 2.0%.
+
+| rule | cells > 2% | worst | mean |
+|---|---|---|---|
+| current: highest guide peak within ±P/4 | 14 | 15.4% | 1.00% |
+| A: highest guide peak within ±0.15 P | 4 | 4.7% | 0.30% |
+| B: guide = 2nd-order low-pass at 1.5 f0, ±P/4 | 6 | 13.6% | 0.48% |
+| C: nearest local peak to the prediction, switch only if another is 1.25x higher, ±0.15 P | 0 | 1.9% | 0.14% |
+| D: position maximising normalised correlation with the previous mark's period (raw input), ±0.15 P | 0 | 1.2% | 0.05% |
+
+- B creates new slips where the fundamental is weak (low_i_normal C2 13.6%, register_leaps_i G2 7.0%). After the low-pass, the 2nd harmonic still leaves two peaks.
+- Small jitter (RMS of offsets within 0.1 P) is about 1-2.5 samples in every rule. D lowers the mean over all cells from 3.3 to 2.3 samples.
+- All eight PSOLA shifters receive the same input and pitch (`SimpleChoirEngine.cpp`, the shifter loop), so the analysis marks are computed eight times.
+  - For D, the estimated cost is 27k multiply-adds per mark at 160 Hz and 86k at 90 Hz.
+  - Done once per voice, that could reach 30-40% of the 44.1 kHz / 128 budget in the heaviest block at low pitch.
+  - Shared analysis would cut it to a few percent.
+  - Not measured.
+- Explainer for the user, covering the PSOLA principle, the two abstract causes and these options: https://claude.ai/artifact/JX22YzjdQZcXParWFs8L3L (private).
+
+Decision pending with the user: blind A/B of C and D in temporary builds, then the choice.
+
 ## 0.6.8 A 110 Hz cutoff, the lowest affected note, and the "a" distortion as PSOLA mark hopping (investigation only)
 
 Date: 2026-11-30
