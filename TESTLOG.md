@@ -1,5 +1,37 @@
 # VoxChord Test Log
 
+## 0.6.11 Pre-release checks: plug-in validators, the C++ runtime dependency, and a static-runtime trial (investigation only)
+
+Date: 2026-11-30
+
+No source or build setting changed in the repository.
+
+Plug-in validation (0.6.11 Release VST3, `build/`):
+
+- VST3 SDK validator (extensive): 537 passed, 0 failed (`build/stolon-0611-release-sdkvalidator.log`).
+- pluginval, strictness 10, in process: SUCCESS in all 25 test sections, including parameter fuzzing (`build/stolon-0611-release-pluginval.log`).
+- The last run before this was 0.6.2.
+
+Runtime dependency:
+
+- `dumpbin /dependents` shows that the Release `Stolon.exe` and `Stolon.vst3` import `MSVCP140.dll`, `VCRUNTIME140.dll` and `VCRUNTIME140_1.dll` (the Visual C++ Redistributable), besides Windows DLLs.
+- These are not part of a clean Windows install, so on a PC without the Redistributable neither the Standalone nor the VST3 would load.
+- No clean machine was available: Windows 11 Home has no Windows Sandbox.
+
+Static-runtime trial:
+
+- Setup: a separate folder `build-mt/` configured with `-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded$<$<CONFIG:Debug>:Debug>`; Release build of the VST3, Standalone, both test targets and the replay harness.
+- Dependencies: no C++ runtime DLL remains. 19 imports, all Windows system DLLs, including the UCRT `api-ms-win-crt-*` set.
+- Size: `Stolon.exe` 7.38 -> 7.76 MB, `Stolon.vst3` 7.02 -> 7.59 MB.
+- Tests: ctest 2/2. The processor tests give the same 97 PASS lines, in the same order, as the dynamic build.
+- Validators: VST3 SDK validator 537 / 0; pluginval strictness 10 SUCCESS (25 sections).
+- Sound: the harness on three recordings (`low_u_pressed`, `fal_a`, `cv_sa`) with the band at 0040 snr6 gives byte-identical output WAVs and traces from both builds (12 of 12 files).
+
+Decisions pending with the user:
+
+- Adopt the static runtime in `CMakeLists.txt` (recommended), or ship the dynamic build with instructions to install the Redistributable.
+- Release packaging waits for this decision and for the README / release-notes update.
+
 ## 0.6.11 User check and equivalence at ordinary ratios (investigation only)
 
 Date: 2026-11-30
