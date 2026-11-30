@@ -1,5 +1,16 @@
 # VoxChord Test Log
 
+## 0.6.11 User check and equivalence at ordinary ratios (investigation only)
+
+Date: 2026-11-30
+
+No plugin source changed. The version stays 0.6.11. SPEC Harmony DSP: the outdated line "Pitch ratio is clamped to 0.25-8.0" now names the per-engine clamps.
+
+- User check: Standalone on the dev machine, the user singing falsetto. The two-octave downshift limit is gone.
+- Equivalence: all 2026-11-30 voice-only recordings were run through the 0.6.11 harness with the band at 0040 snr6 and the default chord (D3 G3 B3, so every ratio is above 0.25). That is 17 takes, both the clean and the band output.
+  - All 34 output WAVs are byte-identical to the 0.6.10 runs.
+  - The change only acts on ratios below 0.25.
+
 ## 0.6.11 One ratio clamp per engine: High Quality reaches keys more than two octaves below the voice
 
 Date: 2026-11-30

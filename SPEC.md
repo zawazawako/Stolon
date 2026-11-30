@@ -535,7 +535,7 @@ Wet rendering:
 - Active MIDI notes determine target notes.
 - `pitchRatio = targetMidiHz / correctionInputPitchHz`.
 - If no valid correction input pitch is available, pitch ratio falls back to `1.0`.
-- Pitch ratio is clamped to `0.25-8.0`.
+- Pitch ratio is clamped once per engine: Classic `0.25-8.0`, High Quality `1/16-8.0` (since 0.6.11; see Engine Modes).
 
 Pitch shifter:
 
