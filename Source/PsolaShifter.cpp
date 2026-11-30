@@ -1,6 +1,7 @@
 #include "PsolaShifter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace voxchord
@@ -9,11 +10,33 @@ namespace
 {
     constexpr double kPi = 3.14159265358979323846;
 
+    std::atomic<int> psolaMarkRuleSetting { static_cast<int> (PsolaMarkRule::correlation) };
+
     inline std::int64_t absDistance (std::int64_t a, std::int64_t b) noexcept
     {
         return a > b ? a - b : b - a;
     }
 } // namespace
+
+const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept
+{
+    switch (rule)
+    {
+        case PsolaMarkRule::highestPeak: return "peak";
+        case PsolaMarkRule::correlation: return "correlation";
+    }
+    return "correlation";
+}
+
+void setPsolaMarkRule (PsolaMarkRule rule) noexcept
+{
+    psolaMarkRuleSetting.store (static_cast<int> (rule), std::memory_order_relaxed);
+}
+
+PsolaMarkRule getPsolaMarkRule() noexcept
+{
+    return static_cast<PsolaMarkRule> (psolaMarkRuleSetting.load (std::memory_order_relaxed));
+}
 
 void PsolaShifter::prepare (double sampleRate,
                             float minInputF0Hz,
@@ -59,6 +82,8 @@ void PsolaShifter::prepare (double sampleRate,
     // ~15 ms voiced/unvoiced crossfade (directions/0708_8.md).
     voicedSmoothingCoefficient = 1.0f - std::exp (static_cast<float> (-1.0 / (0.015 * sampleRateHz)));
 
+    markRule = getPsolaMarkRule();
+
     reset();
 }
 
@@ -80,6 +105,8 @@ void PsolaShifter::reset() noexcept
     writePos = 0;
     nextMarkGuess = -1.0;
     nextSynthMark = -1.0;
+    lastAnalysisMark = -1;
+    markStats = {};
 }
 
 void PsolaShifter::setTargetPitchRatio (float ratio) noexcept
@@ -135,25 +162,21 @@ void PsolaShifter::finalizeAnalysisMarksUpTo() noexcept
     while (writePos > static_cast<std::int64_t> (std::llround (nextMarkGuess)) + searchHalf + 1)
     {
         const auto guess = static_cast<std::int64_t> (std::llround (nextMarkGuess));
-        auto best = guess;
-        auto bestValue = -1.0e30f;
+        auto best = markRule == PsolaMarkRule::correlation ? bestCorrelatedPeak (guess, searchHalf)
+                                                           : std::int64_t { -1 };
 
-        // Refine to the strongest positive peak of the lowpassed guide signal
-        // so successive grains are extracted phase-coherently; the guide keeps
-        // formant ripple from splitting the per-period peak into competitors.
-        for (auto p = guess - searchHalf; p <= guess + searchHalf; ++p)
+        if (best < 0)
         {
-            if (p < 0)
-                continue;
+            best = strongestGuidePeak (guess, searchHalf);
 
-            const auto value = guideRing[static_cast<size_t> (p & ringMask)];
-
-            if (value > bestValue)
-            {
-                bestValue = value;
-                best = p;
-            }
+            if (markRule == PsolaMarkRule::correlation)
+                ++markStats.fallbacks;
         }
+
+        ++markStats.marks;
+
+        if (static_cast<double> (absDistance (best, guess)) > markSlipFraction * inputPeriodSamples)
+            ++markStats.slips;
 
         if (storedMarkCount < maxStoredMarks)
         {
@@ -167,8 +190,142 @@ void PsolaShifter::finalizeAnalysisMarksUpTo() noexcept
             storedMarks[maxStoredMarks - 1] = best;
         }
 
+        lastAnalysisMark = best;
         nextMarkGuess = static_cast<double> (best) + inputPeriodSamples;
     }
+}
+
+// The rule before 0.6.9: the strongest positive value of the lowpassed guide
+// in the search window. Still used where no correlation is available.
+std::int64_t PsolaShifter::strongestGuidePeak (std::int64_t guess, int searchHalf) const noexcept
+{
+    auto best = guess;
+    auto bestValue = -1.0e30f;
+
+    for (auto p = guess - searchHalf; p <= guess + searchHalf; ++p)
+    {
+        if (p < 0)
+            continue;
+
+        const auto value = guideRing[static_cast<size_t> (p & ringMask)];
+
+        if (value > bestValue)
+        {
+            bestValue = value;
+            best = p;
+        }
+    }
+
+    return best;
+}
+
+// Among the tallest local maxima of the guide inside the search window, the
+// one whose preceding period of input looks most like the period preceding the
+// previous mark. Restricting the choice to guide peaks keeps marks anchored to
+// the waveform (a free correlation search drifted by up to 0.15 period within a
+// note); comparing whole periods of the raw input decides between near-equal
+// peaks, such as the glottal peak and a strong first-formant peak about 0.2
+// period later in an open "a" (directions/2026-11-30-psola-mark-correlation.md).
+// Only past samples are compared, so the mark is final as early as before.
+// Returns -1 when no correlation is usable.
+std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept
+{
+    const auto length = static_cast<int> (std::lround (inputPeriodSamples));
+
+    if (lastAnalysisMark < 0 || length < 2
+        || lastAnalysisMark - length < 0
+        || guess - searchHalf - length < 0
+        || writePos - (lastAnalysisMark - length) >= static_cast<std::int64_t> (ringSize) / 2)
+        return -1;
+
+    std::int64_t candidates[maxMarkCandidates] = {};
+    float heights[maxMarkCandidates] = {};
+    auto count = 0;
+
+    for (auto p = guess - searchHalf + 1; p < guess + searchHalf; ++p)
+    {
+        const auto value = guideRing[static_cast<size_t> (p & ringMask)];
+
+        if (! (value >= guideRing[static_cast<size_t> ((p - 1) & ringMask)]
+               && value > guideRing[static_cast<size_t> ((p + 1) & ringMask)]))
+            continue;
+
+        // Keep the tallest maxMarkCandidates, sorted by height (descending).
+        if (count < maxMarkCandidates)
+            ++count;
+        else if (value <= heights[maxMarkCandidates - 1])
+            continue;
+
+        auto slot = count - 1;
+
+        while (slot > 0 && heights[slot - 1] < value)
+        {
+            heights[slot] = heights[slot - 1];
+            candidates[slot] = candidates[slot - 1];
+            --slot;
+        }
+
+        heights[slot] = value;
+        candidates[slot] = p;
+    }
+
+    if (count == 0)
+        return -1;
+
+    const auto referenceStart = lastAnalysisMark - length;
+    auto referenceEnergy = 0.0;
+
+    for (auto k = 0; k < length; ++k)
+    {
+        const auto a = static_cast<double> (inputRing[static_cast<size_t> ((referenceStart + k) & ringMask)]);
+        referenceEnergy += a * a;
+    }
+
+    if (referenceEnergy <= 1.0e-12)
+        return -1;
+
+    auto best = std::int64_t { -1 };
+    auto bestHeight = 0.0f;
+    auto bestScore = -2.0;
+
+    for (auto c = 0; c < count; ++c)
+    {
+        const auto candidateStart = candidates[c] - length;
+        auto cross = 0.0;
+        auto energy = 0.0;
+
+        for (auto k = 0; k < length; ++k)
+        {
+            const auto a = static_cast<double> (inputRing[static_cast<size_t> ((referenceStart + k) & ringMask)]);
+            const auto b = static_cast<double> (inputRing[static_cast<size_t> ((candidateStart + k) & ringMask)]);
+            cross += a * b;
+            energy += b * b;
+        }
+
+        if (energy <= 1.0e-12)
+            continue;
+
+        const auto score = cross / std::sqrt (referenceEnergy * energy);
+
+        if (score > bestScore)
+        {
+            bestScore = score;
+            best = candidates[c];
+            bestHeight = heights[c];
+        }
+    }
+
+    if (bestScore < minMarkCorrelation)
+        return -1;
+
+    // Consistency alone can keep marks on a minor peak for a whole note (8 % of
+    // steady marks on the recordings, e.g. after an onset). Move to the tallest
+    // peak when it is clearly dominant; near-equal peaks keep the consistent one.
+    // Once moved, the tallest peak is also the most consistent, so it does not flip back.
+    if (best != candidates[0] && heights[0] >= markReanchorRatio * bestHeight)
+        return candidates[0];
+
+    return best;
 }
 
 // Loudness compensation: downshift gaps (duty < 1) and upshift comb thinning

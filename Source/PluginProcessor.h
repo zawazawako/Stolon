@@ -185,6 +185,9 @@ private:
     std::atomic<float> representativePitchRatioClamped { 0.0f };
     std::atomic<float> outputPeriodToWindowRatio { 0.0f };
     std::atomic<uint32_t> ratioClampHitCount { 0 };
+    std::atomic<uint32_t> psolaMarkCount { 0 };
+    std::atomic<uint32_t> psolaMarkFallbackCount { 0 };
+    std::atomic<uint32_t> psolaMarkSlipCount { 0 };
     std::atomic<float> wetZeroCrossingHz { 0.0f };
     std::atomic<float> wetZeroCrossingCentsDeviation { 0.0f };
 

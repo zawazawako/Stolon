@@ -1,5 +1,98 @@
 # VoxChord Test Log
 
+## 0.6.9 PSOLA analysis marks chosen by period correlation
+
+Date: 2026-11-30
+
+Direction: `directions/2026-11-30-psola-mark-correlation.md`.
+
+User decisions (2026-11-30):
+
+- After the explainer and a comprehension quiz, the user chose option D (consistency with the previous period).
+- Search range ±0.25 period.
+- Handle mark drift on long notes, and add regression tests.
+- Keep the 120 Hz detector high-pass and support from A1 up (see the G1 entries below). The 0.6.8 correction is to be removed in a separate iteration.
+
+Changes (PSOLA analysis marks only; synthesis, grain width, guide, latency, detector and MIDI are unchanged):
+
+- `PsolaShifter::finalizeAnalysisMarksUpTo`:
+  - Candidates: the tallest 4 local maxima of the 700 Hz guide inside (previous mark + P) ± 0.25 P.
+  - Choice: the candidate whose preceding period of raw input (`L = round(P)`) best correlates with the period preceding the previous mark.
+  - Re-anchoring: if the tallest candidate is at least 1.25x taller than that one, the tallest is taken instead.
+  - Fallback: without a previous mark or a candidate, or with a best correlation below 0.5, the strongest guide value is taken (the old rule).
+  - Only past samples are compared, so marks become final at the same time as before.
+- Basis of the constants (replica on the 2026-11-30 recordings, 106 take × note cells):
+  - 4 candidates: same result as no limit, while 2 left two cells above 2% slips. In unvoiced stretches up to 92 guide maxima fell in one window, so the limit also bounds the cost.
+  - 0.5: steady voiced marks had a best correlation of 0.93 or more at the 1st percentile.
+  - 1.25 (added during implementation):
+    - Correlation alone kept 7.9% of steady marks more than 0.15 P away from the strongest-peak marks, where that rule was stable. Several notes sat on a minor peak throughout.
+    - 1.25 cut this to 2.4% (near-equal peaks only); 1.5 left 3.6%.
+    - Slips stayed under 2% in every cell either way.
+  - A free correlation search over every position (the first form of D) also gave no slips. But its marks wandered up to 0.15 P within a note and had no fixed reference, so the choice is restricted to guide peaks.
+- Test setting `setPsolaMarkRule` (`correlation` default, `highestPeak` = the 0.6.8 rule), read in `PsolaShifter::prepare()`; `VoxChordReplay --psola-marks <peak|correlation>`.
+- Diagnostics:
+  - Per-shifter counts of marks, fallbacks and slips (more than 0.1 P from the prediction).
+  - Voice slot 0's counts are copied to `PitchState` and the processor atomics.
+  - The harness trace gains the columns `psola_marks,psola_fallbacks,psola_slips`, and `summary.csv` gains `psolaMarks,psolaFallbackPct,psolaSlipPct`.
+- Version 0.6.9. SPEC: Engine Modes (PSOLA analysis marks) and Processor Regression Tests.
+
+Regression test (`psolaMarkChecks`, 44.1 and 48 kHz):
+
+- Synthetic voices: a glottal pulse train with vibrato, jitter, shimmer and breath noise through three formant resonators.
+  - 5 standard vowels at G1-G4, every 3 semitones.
+  - 48 "hard a" variants at G1-G3: first formant 750/850 Hz, bandwidth 40/60/90 Hz, two pulse shapes, both polarities. These reproduce the near-equal peaks of the recorded "a".
+- Results (Release):
+  - Correlation rule: 0 of 497 signals above 2% (worst 1.4% / 1.0%).
+  - Strongest-peak rule on the same hard-a signals: 54 / 51 above 2%. The test therefore sees the fault.
+  - The default is `correlation`.
+
+Recordings (C++ harness, Release, voice only, wet, harness default chord; take × note cells; marks on steady blocks, meaning gate open and pitch within 100 cents of the note median):
+
+| rule | cells > 2% slips | worst | mean |
+|---|---|---|---|
+| peak (0.6.8) | 11 | 15.4% (sustained a F2) | 1.04% |
+| correlation (0.6.9) | 0 | 1.6% | 0.11% |
+
+- `--psola-marks peak` reproduces 0.6.8 exactly: the wet renders of the sustained a E2 / F2 / F#2 / A2 are sample-identical to the 0.6.8 harness renders in `listen-longa`.
+- The C++ peak-rule values match the JavaScript replica cell for cell. Examples: sustained a F2 15.4%, F#2 10.3%, D2 7.3%, E2 6.3%; low_i_breathy A1 7.0%; fal_i C4 4.3%.
+- Counting all blocks of each note, correlation has 4 cells above 2% (worst 3.0%). Those slips are fallbacks in unvoiced or transitional blocks, where both rules behave the same.
+
+CPU (`--timing`, low_u_normal G1-E2, 48 kHz / 128, dev machine):
+
+| run | peak | correlation |
+|---|---|---|
+| offline, 3 repeats × 3 alternated runs: mean per block | 73.5-76.0 us | 77.0-80.1 us |
+| offline: load | 2.76-2.85% | 2.89-3.00% |
+| realtime pacing × 2 each: mean per block | 309-312 us | 327-328 us |
+| realtime pacing: load | 11.6-11.7% | 12.3% |
+| realtime pacing: max block | 1371-2009 us | 1507-1991 us |
+
+- The max block varies more between runs of the same rule than between rules (OS preemption).
+- The cost (about +17 us per block when paced, all 8 shifters) is small enough that sharing the analysis across voices was not needed.
+
+Latency: unchanged (the mark finalization condition and the latency formula are untouched).
+
+Build status (agent, Visual Studio 18 bundled CMake):
+
+- Release: full build 189 warnings, and an incremental rebuild 19 warnings. All are pre-existing (SimpleChoirDiagnostics, JUCE, C4819); none come from the changed files.
+- Debug:
+  - Full build: 182 warnings (unchanged).
+  - Incremental rebuild after re-anchoring: 12 warnings, all pre-existing (C4819 encoding, JUCE C4459).
+- ctest 2/2 in Release (44 s) and Debug (202 s). The new mark test adds about 100 s to the Debug run.
+
+Listening (user, pending):
+
+- `StolonFieldData\replay\20261130\listen-069\`: 9 blind pairs plus 1 identical control, wet only. The key is in `key\`.
+  - Material: sustained a E2 / F2 / F#2, a E2 (low_a_normal), i chest C3, breathy i A1, falsetto i C4.
+  - Controls: i and u at E2, which have no slips under either rule but whose output waveforms differ (difference +3.6 / −4.9 dB), because the marks sit on a different but consistent peak.
+- Release Standalone / VST3 0.6.9 in `build\VoxChord_artefacts\Release\`: sustained "a" at E2-G2 in the Standalone.
+
+Not done here:
+
+- Sharing the analysis across the 8 voices (not needed for cost).
+- Checking the slight residue the user heard in the narrow-search render with a chord close to the voice.
+- The 0.6.8 correction removal.
+
 ## 0.6.8 PSOLA mark hopping on every recording, and candidate mark rules (investigation only)
 
 Date: 2026-11-30

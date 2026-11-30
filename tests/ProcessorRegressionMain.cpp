@@ -1,4 +1,5 @@
 #include "../Source/PluginProcessor.h"
+#include "../Source/PsolaShifter.h"
 #include "../Source/YinDifference.h"
 
 #include <array>
@@ -824,6 +825,172 @@ void harmonicEvidenceChecks()
         }
 }
 
+// PSOLA analysis marks (directions/2026-11-30-psola-mark-correlation.md).
+// Synthetic voice: a smooth glottal pulse train (open quotient oq, closing part
+// closeFraction of it, differentiated for lip radiation) with +-30 cent / 5.5 Hz
+// vibrato, 0.4 % period jitter and 6 % shimmer, through three formant resonators,
+// plus breath noise 35 dB down. The "hard a" family puts a strong, narrow first
+// formant near 750-850 Hz, which gives the glottal peak and the next formant peak
+// almost the same height, as measured on the recorded sustained "a".
+struct SyntheticVowel
+{
+    std::array<std::array<double, 2>, 3> formants; // { frequency Hz, bandwidth Hz }
+    double openQuotient = 0.6;
+    double closeFraction = 0.4;
+    bool invert = false;
+};
+
+std::vector<float> makeSyntheticVowel (double f0, const SyntheticVowel& v, double seconds, double rate, uint32_t seed)
+{
+    const auto n = static_cast<size_t> (seconds * rate);
+    std::vector<double> source (n, 0.0);
+    std::mt19937 random (seed);
+    std::uniform_real_distribution<double> uniform (-0.5, 0.5);
+    double phase = 0.0, amplitude = 1.0, jitter = 0.0;
+
+    for (size_t i = 0; i < n; ++i)
+    {
+        const auto t = static_cast<double> (i) / rate;
+        const auto f = f0 * std::pow (2.0, (30.0 / 1200.0) * std::sin (2.0 * juce::MathConstants<double>::pi * 5.5 * t)) * (1.0 + jitter);
+        const auto previous = phase;
+        phase += f / rate;
+        if (std::floor (phase) != std::floor (previous))
+        {
+            jitter = 0.004 * uniform (random);
+            amplitude = 1.0 + 0.06 * uniform (random);
+        }
+        const auto u = phase - std::floor (phase);
+        const auto rise = v.openQuotient * (1.0 - v.closeFraction);
+        source[i] = amplitude * (u < rise ? 0.5 * (1.0 - std::cos (juce::MathConstants<double>::pi * u / rise))
+                               : u < v.openQuotient ? std::cos (juce::MathConstants<double>::halfPi * (u - rise) / (v.openQuotient - rise))
+                               : 0.0);
+    }
+
+    for (size_t i = n - 1; i > 0; --i)
+        source[i] -= source[i - 1];
+
+    for (const auto& formant : v.formants)
+    {
+        const auto r = std::exp (-juce::MathConstants<double>::pi * formant[1] / rate);
+        const auto a1 = 2.0 * r * std::cos (2.0 * juce::MathConstants<double>::pi * formant[0] / rate);
+        const auto a2 = -r * r;
+        double y1 = 0.0, y2 = 0.0;
+        for (size_t i = 0; i < n; ++i)
+        {
+            const auto y = source[i] + a1 * y1 + a2 * y2;
+            y2 = y1;
+            y1 = y;
+            source[i] = y;
+        }
+    }
+
+    double peak = 0.0;
+    for (const auto s : source)
+        peak = std::max (peak, std::abs (s));
+
+    std::vector<float> out (n);
+    const auto sign = v.invert ? -1.0 : 1.0;
+    for (size_t i = 0; i < n; ++i)
+        out[i] = static_cast<float> (sign * 0.3 * source[i] / peak + 0.3 * 0.018 * uniform (random));
+    return out;
+}
+
+// Runs one shifter (the plugin's PSOLA settings) with the true pitch per block and
+// returns the share of marks after 0.3 s that lie more than 0.1 period from the prediction.
+double markSlipPercent (const std::vector<float>& input, double f0, double rate)
+{
+    voxchord::PsolaShifter shifter;
+    shifter.prepare (rate, 90.0f, 1.0f / 16.0f, 1.0f, 0.5f); // SimpleChoirEngine psolaMinF0Hz, psolaMinPitchRatio, psolaGrainCapPeriods, psolaRightHalfFactor
+    shifter.setTargetPitchRatio (1.5f);
+    shifter.setVoicedAmount (1.0f);
+
+    constexpr int block = 128;
+    std::vector<float> output (block);
+    const auto warmUp = static_cast<size_t> (0.3 * rate);
+    bool counting = false;
+
+    for (size_t start = 0; start + block <= input.size(); start += block)
+    {
+        const auto t = static_cast<double> (start) / rate;
+        shifter.setInputPitchHz (static_cast<float> (f0 * std::pow (2.0, (30.0 / 1200.0) * std::sin (2.0 * juce::MathConstants<double>::pi * 5.5 * t))));
+        if (! counting && start >= warmUp)
+        {
+            shifter.resetMarkStats();
+            counting = true;
+        }
+        shifter.processBlock (input.data() + start, output.data(), block);
+    }
+
+    const auto& stats = shifter.getMarkStats();
+    return stats.marks > 0 ? 100.0 * static_cast<double> (stats.slips) / static_cast<double> (stats.marks) : 100.0;
+}
+
+void psolaMarkChecks()
+{
+    using voxchord::PsolaMarkRule;
+    check (voxchord::getPsolaMarkRule() == PsolaMarkRule::correlation, "psola marks: default is correlation");
+
+    std::vector<std::pair<std::string, SyntheticVowel>> standard {
+        { "a", { { { { 730, 90 }, { 1090, 110 }, { 2440, 170 } } } } },
+        { "i", { { { { 270, 60 }, { 2290, 100 }, { 3010, 120 } } } } },
+        { "u", { { { { 300, 60 }, { 870, 90 }, { 2240, 120 } } } } },
+        { "e", { { { { 530, 70 }, { 1840, 100 }, { 2480, 140 } } } } },
+        { "o", { { { { 570, 80 }, { 840, 90 }, { 2410, 140 } } } } } };
+
+    std::vector<std::pair<std::string, SyntheticVowel>> hardA;
+    for (const auto f1 : { 750.0, 850.0 })
+        for (const auto b1 : { 40.0, 60.0, 90.0 })
+            for (const auto oq : { 0.5, 0.7 })
+                for (const auto close : { 0.2, 0.4 })
+                    for (const auto invert : { false, true })
+                        hardA.push_back ({ "hard a " + std::to_string (static_cast<int> (f1)) + "/" + std::to_string (static_cast<int> (b1)),
+                                           { { { { f1, b1 }, { 1150, 110 }, { 2500, 170 } } }, oq, close, invert } });
+
+    for (const auto rate : { 44100.0, 48000.0 })
+    {
+        int signals = 0, newOver = 0, oldOver = 0;
+        double worst = 0.0;
+        std::string worstLabel;
+
+        // The strongest-peak rule only runs on the hard-a family (enough to show the
+        // test sees the fault, and it keeps the Debug run short).
+        const auto run = [&] (const std::string& label, const SyntheticVowel& vowel, int midiNote, bool alsoOldRule)
+        {
+            const auto f0 = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
+            const auto input = makeSyntheticVowel (f0, vowel, 1.0, rate, static_cast<uint32_t> (midiNote * 31 + label.size()));
+            voxchord::setPsolaMarkRule (PsolaMarkRule::correlation);
+            const auto slipNew = markSlipPercent (input, f0, rate);
+            if (alsoOldRule)
+            {
+                voxchord::setPsolaMarkRule (PsolaMarkRule::highestPeak);
+                oldOver += markSlipPercent (input, f0, rate) > 2.0 ? 1 : 0;
+                voxchord::setPsolaMarkRule (PsolaMarkRule::correlation);
+            }
+            ++signals;
+            newOver += slipNew > 2.0 ? 1 : 0;
+            if (slipNew > worst)
+            {
+                worst = slipNew;
+                worstLabel = label + " at " + std::to_string (static_cast<int> (std::lround (f0))) + " Hz";
+            }
+        };
+
+        for (const auto& [label, vowel] : standard)
+            for (int note = 43; note <= 79; note += 3) // G1 .. G4 (Live naming), every 3 semitones
+                run (label, vowel, note, false);
+
+        for (const auto& [label, vowel] : hardA)
+            for (int note = 43; note <= 67; note += 3) // G1 .. G3
+                run (label, vowel, note, true);
+
+        const auto rateText = std::to_string (static_cast<int> (rate)) + " Hz";
+        std::printf ("  %s: %d signals; correlation rule over 2 %%: %d (worst %.1f %% at %s); strongest-peak rule over 2 %%: %d\n",
+                     rateText.c_str(), signals, newOver, worst, worstLabel.c_str(), oldOver);
+        check (newOver == 0, ("psola marks: correlation keeps every synthetic vowel under 2 % slips, " + rateText).c_str());
+        check (oldOver >= 10, ("psola marks: the strongest-peak rule slips on the hard-a vowels (the test sees the fault), " + rateText).c_str());
+    }
+}
+
 std::unique_ptr<VoxChordAudioProcessor> makeProcessorOfType (juce::AudioProcessor::WrapperType type)
 {
     // setTypeOfNextNewPlugin is thread-local and is not reset by JUCE, so put it
@@ -930,6 +1097,7 @@ int main (int argc, char* argv[])
     detectorRobustness();
     trackerChecks();
     harmonicEvidenceChecks();
+    psolaMarkChecks();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;
 }

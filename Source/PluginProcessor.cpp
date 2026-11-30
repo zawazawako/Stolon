@@ -357,6 +357,9 @@ voxchord::PitchState VoxChordAudioProcessor::getPitchState() const noexcept
     state.representativePitchRatioClamped = representativePitchRatioClamped.load (std::memory_order_relaxed);
     state.outputPeriodToWindowRatio = outputPeriodToWindowRatio.load (std::memory_order_relaxed);
     state.ratioClampHitCount = ratioClampHitCount.load (std::memory_order_relaxed);
+    state.psolaMarkCount = psolaMarkCount.load (std::memory_order_relaxed);
+    state.psolaMarkFallbackCount = psolaMarkFallbackCount.load (std::memory_order_relaxed);
+    state.psolaMarkSlipCount = psolaMarkSlipCount.load (std::memory_order_relaxed);
     state.wetZeroCrossingHz = wetZeroCrossingHz.load (std::memory_order_relaxed);
     state.wetZeroCrossingCentsDeviation = wetZeroCrossingCentsDeviation.load (std::memory_order_relaxed);
     return state;
@@ -589,6 +592,9 @@ void VoxChordAudioProcessor::publishPitchSnapshot() noexcept
     representativePitchRatioClamped.store (pitchState.representativePitchRatioClamped, std::memory_order_relaxed);
     outputPeriodToWindowRatio.store (pitchState.outputPeriodToWindowRatio, std::memory_order_relaxed);
     ratioClampHitCount.store (pitchState.ratioClampHitCount, std::memory_order_relaxed);
+    psolaMarkCount.store (pitchState.psolaMarkCount, std::memory_order_relaxed);
+    psolaMarkFallbackCount.store (pitchState.psolaMarkFallbackCount, std::memory_order_relaxed);
+    psolaMarkSlipCount.store (pitchState.psolaMarkSlipCount, std::memory_order_relaxed);
     wetZeroCrossingHz.store (pitchState.wetZeroCrossingHz, std::memory_order_relaxed);
     wetZeroCrossingCentsDeviation.store (pitchState.wetZeroCrossingCentsDeviation, std::memory_order_relaxed);
 }

@@ -53,6 +53,11 @@ struct PitchState
     float representativePitchRatioClamped = 0.0f;
     float outputPeriodToWindowRatio = 0.0f;
     uint32_t ratioClampHitCount = 0;
+    // PSOLA analysis marks of voice slot 0 since the last reset (diagnostics
+    // only; directions/2026-11-30-psola-mark-correlation.md).
+    uint32_t psolaMarkCount = 0;
+    uint32_t psolaMarkFallbackCount = 0;
+    uint32_t psolaMarkSlipCount = 0;
     float wetZeroCrossingHz = 0.0f;
     float wetZeroCrossingCentsDeviation = 0.0f;
 };

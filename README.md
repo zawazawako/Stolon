@@ -4,7 +4,7 @@ Stolon is a Windows VST3 / Standalone digital choir plugin for live vocal perfor
 
 It takes a monophonic vocal input, listens to incoming MIDI notes, and generates playable harmony voices in real time. The goal is not to be a full vocal production suite, but a lightweight instrument-like effect that can be performed from a MIDI keyboard.
 
-Current version: `0.6.8` beta.
+Current version: `0.6.9` beta.
 
 ## What It Does
 
@@ -19,7 +19,7 @@ Current version: `0.6.8` beta.
 
 ## Current Status
 
-`0.6.8` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
+`0.6.9` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
 
 Known practical notes:
 

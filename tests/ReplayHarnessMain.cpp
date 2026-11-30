@@ -130,6 +130,7 @@ struct Options
     std::optional<voxchord::YinKernel> yinKernel; // empty = the plugin default
     std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
+    std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
     bool benchYin = false;
 };
 
@@ -179,7 +180,10 @@ void printUsage()
         "  --yin-kernel <reference|simd|fft>   YIN difference-function kernel (default: the plugin's, fft)\n"
         "  --bench-yin                time the three kernels on one frame and exit\n"
         "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, single)\n"
-        "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n");
+        "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
+        "\n"
+        "pitch shifter\n"
+        "  --psola-marks <peak|correlation>     PSOLA analysis-mark rule (default: the plugin's, correlation)\n");
 }
 
 bool parseNumber (const juce::String& text, double& value)
@@ -368,6 +372,12 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             else if (value == "simd")   options.yinKernel = voxchord::YinKernel::simd;
             else if (value == "fft")    options.yinKernel = voxchord::YinKernel::fft;
             else                        return bad();
+        }
+        else if (key == "--psola-marks")
+        {
+            if (value == "peak")              options.psolaMarks = voxchord::PsolaMarkRule::highestPeak;
+            else if (value == "correlation")  options.psolaMarks = voxchord::PsolaMarkRule::correlation;
+            else                              return bad();
         }
         else if (key == "--gate")
         {
@@ -1242,6 +1252,9 @@ struct Metrics
     std::optional<double> gapVoicedPct;
     std::optional<double> gapGatePct;
     unsigned clampHits = 0;
+    unsigned psolaMarks = 0;
+    unsigned psolaMarkFallbacks = 0;
+    unsigned psolaMarkSlips = 0;
     float inPeak = 0.0f;
     float outPeak = 0.0f;
     juce::int64 outClipSamples = 0;
@@ -1341,7 +1354,12 @@ Metrics computeMetrics (const RunOutput& run, const RunOutput* clean, int blockS
     }
 
     if (! blocks.empty())
+    {
         m.clampHits = blocks.back().state.ratioClampHitCount;
+        m.psolaMarks = blocks.back().state.psolaMarkCount;
+        m.psolaMarkFallbacks = blocks.back().state.psolaMarkFallbackCount;
+        m.psolaMarkSlips = blocks.back().state.psolaMarkSlipCount;
+    }
 
     for (const auto s : run.input)
         m.inPeak = std::max (m.inPeak, std::abs (s));
@@ -1395,7 +1413,8 @@ std::string traceCsv (const RunOutput& run)
 {
     std::string text = "block,time_s,in_rms_db,voice_active,input_rms_db,raw_hz,corrected_hz,driven_hz,"
                        "confidence,voiced,hc_mode,gate,ratio_raw,ratio_clamped,clamp_hits,out_peak,"
-                       "periodic,track_state,selected_dip,d_half,d_double,d_triple,d_prev\n";
+                       "periodic,track_state,selected_dip,d_half,d_double,d_triple,d_prev,"
+                       "psola_marks,psola_fallbacks,psola_slips\n";
     text.reserve (text.size() + run.blocks.size() * 120);
 
     char line[512];
@@ -1404,7 +1423,7 @@ std::string traceCsv (const RunOutput& run)
         const auto& b = run.blocks[i];
         const auto& s = b.state;
         std::snprintf (line, sizeof (line),
-                       "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f\n",
+                       "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%u,%u\n",
                        i, b.timeSeconds, static_cast<double> (b.inRmsDb), b.voiceActive ? 1 : 0,
                        static_cast<double> (s.inputRmsDb), static_cast<double> (s.rawPitchHz),
                        static_cast<double> (s.correctedPitchHz), static_cast<double> (s.correctionInputPitchHz),
@@ -1414,7 +1433,9 @@ std::string traceCsv (const RunOutput& run)
                        static_cast<unsigned> (s.ratioClampHitCount), static_cast<double> (b.outPeak),
                        s.periodic ? 1 : 0, s.trackState, static_cast<double> (s.selectedDipValue),
                        static_cast<double> (s.dPrimeAtHalf), static_cast<double> (s.dPrimeAtDouble),
-                       static_cast<double> (s.dPrimeAtTriple), static_cast<double> (s.dPrimeAtPrevious));
+                       static_cast<double> (s.dPrimeAtTriple), static_cast<double> (s.dPrimeAtPrevious),
+                       static_cast<unsigned> (s.psolaMarkCount), static_cast<unsigned> (s.psolaMarkFallbackCount),
+                       static_cast<unsigned> (s.psolaMarkSlipCount));
         text += line;
     }
 
@@ -1433,7 +1454,7 @@ std::string optionalText (const std::optional<double>& value, const char* format
 const char* const summaryHeader =
     "run,voicedPct,gateTogglesPerSec,rawJumpsPerSec,octaveFlipsPerSec,drivenJumpsPerSec,hcChangesPerSec,"
     "devMedianCents,devOver50Pct,devOver900Pct,gapVoicedPct,gapGatePct,clampHits,inPeak,outPeak,"
-    "outClipSamples,runawaySamples\n";
+    "outClipSamples,runawaySamples,psolaMarks,psolaFallbackPct,psolaSlipPct\n";
 
 std::string summaryCsvRow (const std::string& name, const Metrics& m)
 {
@@ -1451,10 +1472,16 @@ std::string summaryCsvRow (const std::string& name, const Metrics& m)
                    name.c_str(), m.voicedPct, m.gateTogglesPerSec, m.rawJumpsPerSec,
                    m.octaveFlipsPerSec, m.drivenJumpsPerSec, m.hcChangesPerSec);
 
-    char tail[160];
-    std::snprintf (tail, sizeof (tail), ",%u,%.4f,%.4f,%lld,%d\n",
+    const auto markPct = [&m] (unsigned count)
+    {
+        return m.psolaMarks > 0 ? 100.0 * static_cast<double> (count) / static_cast<double> (m.psolaMarks) : 0.0;
+    };
+
+    char tail[200];
+    std::snprintf (tail, sizeof (tail), ",%u,%.4f,%.4f,%lld,%d,%u,%.3f,%.3f\n",
                    m.clampHits, static_cast<double> (m.inPeak), static_cast<double> (m.outPeak),
-                   static_cast<long long> (m.outClipSamples), m.runawaySamples);
+                   static_cast<long long> (m.outClipSamples), m.runawaySamples,
+                   m.psolaMarks, markPct (m.psolaMarkFallbacks), markPct (m.psolaMarkSlips));
 
     return std::string (head) + csvOptional (m.devMedianCents) + "," + csvOptional (m.devOver50Pct) + ","
          + csvOptional (m.devOver900Pct) + "," + csvOptional (m.gapVoicedPct) + ","
@@ -1556,6 +1583,7 @@ std::string machineText (const Options& options, double sampleRate, double secon
     text += std::string ("yin_kernel   : ") + voxchord::getYinKernelName (voxchord::getYinKernel()) + "\n";
     text += std::string ("detector     : gate ") + voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode())
           + ", harmonic correction " + (voxchord::getDetectorHarmonicCorrection() ? "on" : "off") + "\n";
+    text += std::string ("psola_marks  : ") + voxchord::getPsolaMarkRuleName (voxchord::getPsolaMarkRule()) + "\n";
     text += settings;
     text += "command      : " + commandLine + "\n";
     return text;
@@ -2189,6 +2217,8 @@ int main (int argc, char* argv[])
         voxchord::setDetectorGateMode (*options.gateMode);
     if (options.harmonicCorrection.has_value())
         voxchord::setDetectorHarmonicCorrection (*options.harmonicCorrection);
+    if (options.psolaMarks.has_value())
+        voxchord::setPsolaMarkRule (*options.psolaMarks); // read by PsolaShifter::prepare()
 
     if (options.benchYin)
         return runYinBench();
@@ -2356,6 +2386,8 @@ int main (int argc, char* argv[])
     std::printf ("detector   : gate %s, harmonic correction %s\n",
                  voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode()),
                  voxchord::getDetectorHarmonicCorrection() ? "on" : "off");
+    std::printf ("psolaMarks : %s%s\n", voxchord::getPsolaMarkRuleName (voxchord::getPsolaMarkRule()),
+                 options.psolaMarks.has_value() ? "" : " (plugin default)");
     std::printf ("voice level: active RMS %.1f dBFS (50 ms windows within %.0f dB of the loudest)\n",
                  20.0 * std::log10 (std::max (level.rms, 1.0e-10)), activeRangeDb);
     std::printf ("gate       : D4 voiced gate re-derived in the harness from the pitch state after each block "

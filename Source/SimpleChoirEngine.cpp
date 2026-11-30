@@ -389,6 +389,13 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             voiceOut[sample] = highpass.process (voiceOut[sample]);
     }
 
+    {
+        const auto& markStats = psolaVoiceShifters[0].getMarkStats();
+        pitchState.psolaMarkCount = markStats.marks;
+        pitchState.psolaMarkFallbackCount = markStats.fallbacks;
+        pitchState.psolaMarkSlipCount = markStats.slips;
+    }
+
     std::array<const float*, MidiVoiceState::maxVoices> psolaVoiceOut {};
 
     for (auto slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
