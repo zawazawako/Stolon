@@ -1,5 +1,69 @@
 # VoxChord Test Log
 
+## 0.6.8 A 110 Hz cutoff, the lowest affected note, and the "a" distortion as PSOLA mark hopping (investigation only)
+
+Date: 2026-11-30
+
+No plugin source changed. One line was edited temporarily for an A/B render and then reverted. The rebuilt harness reproduces the earlier output byte for byte.
+
+High-pass at 110 Hz (same replica and material as the next entry; threshold 0.30):
+
+- low_u_pressed G1: 0 of 37 frames are an octave up (24 with 120 Hz).
+- Voice only, octave-up frames by note:
+  - 120 Hz: G1 29 (low_u_pressed 24, low_u_far 5) and G2 1.
+  - 110 Hz: G1 2 (low_u_far) and G2 1.
+  - 100 Hz: G2 1.
+  - The G2 frame is one transient in register_leaps_a, present at every cutoff.
+  - No octave-up frame at A1 (110 Hz) or above, at any cutoff.
+- With the band. Each cell is too low / unvoiced, all takes:
+
+| condition | 100 Hz | 110 Hz | 120 Hz (shipped) |
+|---|---|---|---|
+| 0040 snr6 | 4.56 / 13.83 | 3.69 / 15.33 | 2.76 / 17.13 |
+| 0128 snr6 | 4.07 / 21.88 | 4.02 / 23.01 | 3.90 / 24.55 |
+| 0040 snr12 | 0.10 / 1.63 | 0.05 / 1.95 | 0.04 / 2.42 |
+
+- Falsetto too low at 0040 snr6: 15.57 / 13.07 / 9.92%. The 2026-11-28 takes (44.1 kHz) at 0040 snr6: 7.0 / 3.6 / 1.6%.
+
+Sustained "a" (user report: Standalone on the dev machine, distortion at about E2-G2, not with other vowels):
+
+- Re-exported takes, one note each from D2 to A2, about 7 s, 48 kHz.
+- In the 0.6.8 harness every take is detected correctly throughout:
+  - no gate drop, no harmonic correction and no pitch jump;
+  - d' at the half period 0.70 or more;
+  - no output clipping.
+- So the distortion does not come from detection.
+- PSOLA analysis marks, from a replica of `finalizeAnalysisMarksUpTo`:
+  - The guide signal is a one-pole 700 Hz low-pass. The peak is searched within ±P/4 around the previous mark + P.
+  - Only steady stretches are counted (gate open, pitch within 100 cents of the note median).
+  - A slip means the chosen peak lies more than 0.1 P from the predicted position.
+
+| take | slips | | take | slips |
+|---|---|---|---|---|
+| a D2 | 7.3% | | a G2 | 0.6% |
+| a D#2 | 4.4% | | a G#2 | 0% |
+| a E2 | 6.3% | | a A2 | 0% |
+| a F2 | 15.4% | | low_a_normal C2 / D2 / E2 | 0.6 / 0.5 / 4.8% |
+| a F#2 | 10.3% | | low_i_normal, low_u_normal C2-E2 | 0.3-1.3% |
+| register_leaps_a G2 | 10.3% | | register_leaps_i G2 | 0% |
+
+- The slips alternate by about ±0.2 P. For example, F2 gives +55, −56, +58, −56 samples at P = 282. This is one cycle of the first formant (about 850 Hz). Two peaks of nearly equal height lie inside the search window, and the mark hops between them.
+- Reading (a hypothesis, to be confirmed by listening):
+  - In "a" the first formant (700-900 Hz) sits near the guide's 700 Hz cutoff. A one-pole filter lowers it by only about 3-4 dB, so the guide keeps a second peak about 0.2 P from the glottal one.
+  - In i and u the first formant is near 300 Hz (about 2 f0), so its other peak lies outside ±P/4.
+  - Grains taken at hopping marks are misaligned by about 1 ms, which would be heard as roughness.
+- Replica variants:
+  - A search of ±0.15 P removes every slip in the "a" takes; i and u are unchanged.
+  - A guide at 400 or 250 Hz only moves the slips to other notes.
+- A/B render from a temporary build with a ±0.15 P search (reverted):
+  - Files: `listen-longa\a_<note>_current.wav` and `a_<note>_narrow-search.wav`, wet only, harness default chord, for E2, F2, F#2 and A2.
+  - A2, which has no slips, is identical in both (difference −109 dB). The others differ.
+
+User check pending:
+
+- Does `_current` reproduce the Standalone distortion?
+- Does `_narrow-search` remove it?
+
 ## 0.6.8 Root-cause check: the low-voice octave-up error comes from the 120 Hz detector high-pass (investigation only)
 
 Date: 2026-11-30
