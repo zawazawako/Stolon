@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.6.11)
+project(VoxChord VERSION 0.6.12)
+
+# Link the MSVC C/C++ runtime statically (/MT, /MTd), so Stolon.exe and
+# Stolon.vst3 run on PCs without the Visual C++ Redistributable. Set before any
+# target (JUCE included) is created. Verified in 0.6.11 with a separate build:
+# same tests, byte-identical audio, both validators pass (TESTLOG 1d4884b).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 add_subdirectory(../JUCE JUCE)
 

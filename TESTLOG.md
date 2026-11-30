@@ -1,5 +1,35 @@
 # VoxChord Test Log
 
+## 0.6.12 Static MSVC runtime
+
+Date: 2026-12-01
+
+User decisions (2026-12-01):
+
+- Adopt the static runtime.
+- Release as a public beta with the current harmony latency (23.7 ms at 44.1 kHz). Shortening it towards about 10 ms needs a new synthesis approach and is a research topic after the beta.
+- Not taken: a live/recording checkbox (it adds a user-visible setting, and the need is not shown; the user recorded in Waveform and heard no offset between dry and harmony), and the small floor/right-half changes (16-20 ms at best). The README will explain how to align the harmony with a track delay in a DAW.
+
+Changes:
+
+- `CMakeLists.txt`: `set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")` before any target is created.
+- SPEC Build Configuration describes it.
+- Version 0.6.12.
+
+Verification:
+
+- `dumpbin /dependents`: `Stolon.exe` and `Stolon.vst3` import 19 DLLs, all Windows system DLLs. No `MSVCP140` / `VCRUNTIME140` remain.
+- Sizes: 7.76 MB and 7.59 MB.
+- VST3 SDK validator: 537 passed / 0 failed (`build/stolon-0612-release-sdkvalidator.log`).
+- pluginval, strictness 10: SUCCESS in all 25 sections (`build/stolon-0612-release-pluginval.log`).
+- Audio: the 0.6.11 trial build with the same setting gave byte-identical harness output (entry below).
+
+Build status (agent, Visual Studio 18 bundled CMake, full rebuild after reconfigure):
+
+- Release: 191 warnings. Debug: 184.
+- The 2 extra in each are C4819 encoding warnings in JUCE's `juce_CharacterFunctions.cpp`. None come from Stolon's sources.
+- ctest 2/2 in Release (21 s) and Debug (75 s). Tests are faster with the static runtime.
+
 ## 0.6.11 Pre-release checks: plug-in validators, the C++ runtime dependency, and a static-runtime trial (investigation only)
 
 Date: 2026-11-30

@@ -45,6 +45,9 @@ Documentation split:
 - Windows resource generation explicitly depends on JUCE Info.txt so incremental builds refresh the product name and file version.
 - Web browser and curl: disabled
 - Reported processing latency: `0 samples`
+- MSVC runtime: linked statically (`CMAKE_MSVC_RUNTIME_LIBRARY = MultiThreaded$<$<CONFIG:Debug>:Debug>`, since 0.6.12).
+  - The binaries import only Windows system DLLs, including the UCRT `api-ms-win-crt-*` set.
+  - They need no Visual C++ Redistributable.
 
 ## Source File Structure
 
