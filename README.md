@@ -4,7 +4,7 @@ Stolon is a Windows VST3 / Standalone digital choir plugin for live vocal perfor
 
 It takes a monophonic vocal input, listens to incoming MIDI notes, and generates playable harmony voices in real time. The goal is not to be a full vocal production suite, but a lightweight instrument-like effect that can be performed from a MIDI keyboard.
 
-Current version: `0.6.9` beta.
+Current version: `0.6.10` beta.
 
 ## What It Does
 
@@ -19,7 +19,7 @@ Current version: `0.6.9` beta.
 
 ## Current Status
 
-`0.6.9` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
+`0.6.10` is a beta. The plugin is usable for testing and performance experiments, but pitch detection and pitch shifting are still lightweight/experimental and should not be treated as finished studio-grade processing.
 
 Known practical notes:
 
@@ -142,6 +142,7 @@ Debug VST3 builds identify as `Stolon_dbg`, while Release builds identify as `St
 ## Limitations
 
 - Pitch detection is still experimental for real vocal material.
+- Supported vocal range: A1 (110 Hz) to A4 (880 Hz), using the note names of the plugin keyboard and Ableton Live (middle C = C3). Below A1, a very low sustained note (around G1) can occasionally be detected an octave too high, which drops the harmony an octave for a moment. Above A4 the voice is not detected and the harmony is silent.
 - The pitch shifter is designed for low latency, not offline/studio-grade transparency.
 - Retune-to-a-new-note is floored at roughly 27 ms by the pitch detector's own analysis latency.
 - No internal reverb, delay, preset browser, chord detection, scale engine, or AI voice conversion is implemented.

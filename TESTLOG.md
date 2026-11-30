@@ -1,5 +1,41 @@
 # VoxChord Test Log
 
+## 0.6.10 Remove the 0.6.8 dip-evidence correction; support voices from A1 up
+
+Date: 2026-11-30
+
+User decisions (2026-11-30):
+
+- Keep the 120 Hz detector high-pass.
+- Support low voices from A1 (110 Hz, Live naming) up. G1 is a known limitation.
+- Remove the 0.6.8 correction, which compensated a side effect of the high-pass after the fact (root-cause check and margins in the 0.6.8 entries below).
+- The user's Standalone check of 0.6.9 (sustained "a") found no problem.
+
+Changes:
+
+- `SimpleChoirEngine`: harmonic correction is back to the 0.6.7 rule.
+  - Removed: `hasLongerPeriodEvidence`, `evidenceMinSelectedDip`, `evidenceMaxLongerDip`, the evidence bypass of the new-note exemption and of the confirmation frame, and the change to the unlock counter.
+  - Against 0.6.7 (ca8ae02), the engine differs only by the 0.6.9 PSOLA mark diagnostics.
+- Regression test: the fading-3rd-harmonic note now runs at 110 Hz only (A1 must keep its pitch). The 98 / 100.5 Hz cases, which go an octave up without the correction, were removed.
+- SPEC, Pitch Detector:
+  - The dip-evidence sentence was removed.
+  - A "Supported low range" item was added: the mechanism (d'(T/2) is about 2 × the odd-harmonic share), the high-pass attenuation, the measured margins, the 0.40 margin rule and the trade-off with band bleed.
+- README Limitations: the supported vocal range A1-A4, with the G1 note.
+- Version 0.6.10.
+
+Verification:
+
+- The C++ harness ran all 2026-11-30 recordings: voice only (far takes at +24 dB) and the band at 0040 snr6, 0128 snr6 and 0040 snr12. That is 104 trace files and 1,011,318 blocks.
+- raw, corrected and driven pitch, confidence, voiced, harmonic-correction mode, gate, periodic and tracker state are identical to the 0.6.7 runs in every block.
+- So the low_u_pressed G1 note again goes an octave up for its last 0.25 s, as documented.
+
+Build status (agent, Visual Studio 18 bundled CMake):
+
+- Release: 189 warnings, Debug: 182, both unchanged. Apart from C4819 encoding, all are pre-existing (SimpleChoirDiagnostics, JUCE).
+- ctest 2/2 in Release (43 s) and Debug (194 s).
+
+User check: none needed beyond normal use. Sound changes only at G1, where the 0.6.8 behaviour is gone.
+
 ## 0.6.9 Blind listening: the correlation mark rule is preferred on every affected voice (investigation only)
 
 Date: 2026-11-30

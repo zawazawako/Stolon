@@ -197,7 +197,6 @@ private:
         void clearTracking() noexcept;
         void clearContinuityHistory() noexcept;
         float lowestDPrimeNear (float tau, int maxLag) const noexcept;
-        bool hasLongerPeriodEvidence (int factor) const noexcept;
         static float computeRmsDb (const std::array<float, 2048>& frame) noexcept;
         static float getParabolicOffset (float previous, float current, float next) noexcept;
         static float centsBetween (float a, float b) noexcept;
@@ -248,18 +247,6 @@ private:
         static constexpr float repeatedRawCents = 80.0f;
         static constexpr int correctionConfirmationFrames = 2;
         static constexpr int highConfidenceRawFramesForUnlock = 3;
-        // Dip evidence for harmonic correction (directions/2026-11-30-harmonic-dip-evidence.md).
-        // A shallow chosen dip with a nearly perfect repeat at 2x (3x) the lag means
-        // the raw pitch is an octave (twelfth) above the voice. Such a frame never
-        // counts as a new note or towards the unlock, and its correction to raw/2
-        // (raw/3) needs no second frame. Measured on the 2026-11-30 recordings:
-        // natural-voice octave-up frames had d' 0.22-0.30 at the chosen lag and
-        // 0.0006-0.005 at 2x; correct frames with a chosen dip of 0.15 or more never
-        // went below 0.018 at 2x with band bleed, or below 0.15 voice-only. The
-        // previous pitch must still be the longer period (the reference), so a voice
-        // over a bass an octave below is not pulled down.
-        static constexpr float evidenceMinSelectedDip = 0.15f;
-        static constexpr float evidenceMaxLongerDip = 0.01f;
 
         double sampleRateHz = 44100.0;   // host rate; the hold time counts host samples
         double analysisRateHz = 44100.0; // sampleRateHz / decimationFactor; lags and Hz use this

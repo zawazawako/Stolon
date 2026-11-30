@@ -790,18 +790,19 @@ std::vector<float> makeHarmonicTone (double f0, const std::vector<double>& level
     return normalisedRms (std::move (signal), rms);
 }
 
-// Dip evidence in harmonic correction (directions/2026-11-30-harmonic-dip-evidence.md).
+// Supported low range (since 0.6.10): voices from A1 (110 Hz, Live naming) up.
 // The harmonic levels were measured where a pressed low "u" (about 101 Hz) was
-// detected an octave up in 0.6.7: the 3rd harmonic fell from -5 to -14 dB late in
-// the note while the fundamental stayed strongest. In 0.6.7 the confirmed pitch
-// jumps an octave after the drop at 98/100.5 Hz; it must stay on the sung note.
-// 110 Hz was right in 0.6.7 and must stay right.
+// detected an octave up: the 3rd harmonic fell from -5 to -14 dB late in the note
+// while the fundamental stayed strongest. At G1 (98/100.5 Hz) the 120 Hz detector
+// high-pass lowers the fundamental by about 7-8 dB and this octave-up error is a
+// known limitation (the 0.6.8 dip-evidence correction was removed in 0.6.10; see
+// SPEC "Pitch Detector"). A1 must keep its own pitch.
 void harmonicEvidenceChecks()
 {
     const std::vector<double> levels { 0.0, -2.0, -5.0, -1.0, -24.0, -27.0, -32.0, -39.0, -45.0, -44.0 };
 
     for (const auto rate : { 44100.0, 48000.0 })
-        for (const auto f0 : { 98.0, 100.5, 110.0 })
+        for (const auto f0 : { 110.0 })
         {
             const auto trace = runDetectorTrace (makeHarmonicTone (f0, levels, -5.0, -14.0, 0.6, 0.7, 1.5, rate, 0.05), rate);
             const auto blockSeconds = 128.0 / rate;
