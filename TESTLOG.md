@@ -1,5 +1,39 @@
 # VoxChord Test Log
 
+## 0.6.9 Blind listening: the correlation mark rule is preferred on every affected voice (investigation only)
+
+Date: 2026-11-30
+
+No plugin source changed. The version stays 0.6.9.
+
+Setup:
+
+- Artifact page with 10 blind pairs (https://claude.ai/artifact/1yBoew7wTUx27baTcZYBwe, private), built from `StolonFieldData\replay\20261130\listen-069\`.
+- Each pair is wet only (harness default chord D3 G3 B3), 3-4 s, with A/B assignment balanced.
+- Comparison: `--psola-marks peak` (0.6.8) against `correlation` (0.6.9).
+- The item names were hidden until the answers were in.
+
+Result (user, headphones):
+
+| group | 0.6.9 chosen | 0.6.8 chosen | can't tell |
+|---|---|---|---|
+| voices with mark slips (7): sustained a E2 / F2 / F#2, a E2 normal, breathy i A1, i chest C3, falsetto i C4 | 7 | 0 | 0 |
+| controls without slips but with marks on a different peak (2): i E2, u E2 | 1 (i E2) | 0 | 1 (u E2) |
+| identical control (1) | - | - | 1 (correct) |
+
+Reading:
+
+- 7 of 7 for the correlation rule; by chance this would happen with p = 1/128 ≈ 0.008.
+- The identical control was judged identical.
+- Moving marks to a different but consistent peak (the controls) was not heard as worse.
+- One listener, small sample.
+
+Still open:
+
+- The user's check of the Release Standalone with a sustained "a" at E2-G2.
+- The slight residue heard in the narrow-search render, to be checked with a chord close to the voice.
+- Removing the 0.6.8 correction.
+
 ## 0.6.9 PSOLA analysis marks chosen by period correlation
 
 Date: 2026-11-30
