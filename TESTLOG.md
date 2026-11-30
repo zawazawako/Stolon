@@ -1,5 +1,65 @@
 # VoxChord Test Log
 
+## 0.6.11 One ratio clamp per engine: High Quality reaches keys more than two octaves below the voice
+
+Date: 2026-11-30
+
+Direction: `directions/2026-11-30-pitch-ratio-clamp.md`. User decision: option A.
+
+Cause (entry below): `getPitchRatioForNote` clamped the ratio to the Classic range (0.25-8) before the PSOLA path applied its own 1/16-8 clamp. So since 0.3.6 the deep-downshift fix had never taken effect.
+
+The cause, generalised:
+
+- One limit was defined in two places, and the shared helper upstream silently overrode the engine-specific design downstream.
+- The 0.3.6 fix was checked on the shifter alone, never from key to output pitch.
+- The diagnostics looked at the Classic range, not at the ratio actually used.
+
+Changes:
+
+- `getPitchRatioForNote` returns the unclamped ratio (1.0 when no pitch is detected, as before).
+- Each engine clamps once where the ratio is used: Classic `targetRatio` 0.25-8 (unchanged), PSOLA `psolaTargetRatios` 1/16-8.
+  - The Character pitch offset is now applied to the true ratio before that single clamp. Before, it was applied to the already clamped one.
+  - This only differs when a ratio sits at a clamp edge with a Character offset.
+- Diagnostics follow the active engine:
+  - `representativePitchRatioClamped` is the ratio that engine uses.
+  - `ratioClampHitCount` counts ratios outside that engine's range.
+- Regression test `pitchRatioRange`: the whole processor, a 523 Hz harmonic voice, one held key, and the wet output's pitch measured by autocorrelation.
+  - High Quality at ratios 0.53 / 0.26 / 0.19 / 0.13 (44.1 kHz), and 0.13 at 48 kHz: the output must be within 50 cents of the key, and the reported ratio must be the one used.
+  - Classic at ratio 0.53: the same two checks. At ratio 0.13 the reported ratio must stay at 0.25.
+  - On 0.6.10 the two High Quality cases below 0.25 would output about 131 Hz and fail.
+  - Classic's output pitch at its 0.25 floor is not checked. At that ratio the window shifter's output repeats every second period, and the autocorrelation read it as 65.5 Hz, an octave below the clamped 130.8 Hz (the D1 behaviour from 0.3.0; the Classic path is unchanged).
+- SPEC:
+  - Engine Modes: the clamp history, plus a note that below ratio 0.5 the 1-period PSOLA grains leave gaps, so deep downshifts are pulse-like in timbre.
+  - Pitch State: the meaning of the two diagnostics.
+- Version 0.6.11.
+
+Verification (harness, Release, HQ default; falsetto `fal_a`; wet output pitch per note by autocorrelation):
+
+| key | version | voice C3 (262 Hz) | voice G3 (392 Hz) | voice C4 (523 Hz) |
+|---|---|---|---|---|
+| C#1 (69.3 Hz) | 0.6.10 | 69.3 | 99.8 | 129.7 |
+| C#1 (69.3 Hz) | 0.6.11 | 69.3 | 69.3 | 69.3 |
+| G1 (98.0 Hz) | 0.6.10 | 98.0 | 99.8 | 129.7 |
+| G1 (98.0 Hz) | 0.6.11 | 98.0 | 98.0 | 98.0 |
+| C#2 (138.6 Hz) | both | 138.7 | 138.7 | 138.7 |
+
+Latency and CPU: unchanged (only the ratio values change).
+
+Build status (agent, Visual Studio 18 bundled CMake):
+
+- Release: incremental build, 179 warnings. Apart from C4819 encoding, all are pre-existing (SimpleChoirDiagnostics, JUCE C4459).
+- Release ctest 2/2 (43 s).
+- Debug:
+  - Build with the engine change: 182 warnings (unchanged).
+  - After the final test edit: 0 new warnings.
+  - ctest 2/2 (205 s).
+
+User checks pending:
+
+- Listen to `StolonFieldData\replay\20261130\listen-0611\` (wet only, falsetto voice, one held key). Compare `voiceC4_keyCs1_0.6.10.wav` (stuck near 131 Hz) with `_0.6.11.wav` (69 Hz), and the same for keyG1 and voiceG3.
+- Is the timbre of the deep notes usable? Below ratio 0.5 the PSOLA grains leave gaps, so they are expected to sound pulse-like.
+- On the test machine with the female singer: a high voice with very low keys.
+
 ## 0.6.10 Test-machine check, and harmony stuck two octaves below a high voice (investigation only)
 
 Date: 2026-11-30

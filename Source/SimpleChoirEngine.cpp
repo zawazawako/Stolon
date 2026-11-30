@@ -270,23 +270,28 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
         // D3 A/B: the PSOLA path gets the wider clamp so deep downshifts (the
         // D1 low-MIDI failure at ratio < 0.25) actually reach pitch
-        // (directions/0708_4.md).
+        // (directions/0708_4.md). rawTargetRatio is unclamped since 0.6.11
+        // (directions/2026-11-30-pitch-ratio-clamp.md), so this is the only clamp.
         psolaTargetRatios[static_cast<size_t> (slot)] = juce::jlimit (psolaMinPitchRatio,
                                                                       psolaMaxPitchRatio,
                                                                       rawTargetRatio);
 
-        // D1 low-pitch diagnostics only: does not feed back into targetRatio above.
+        // D1 low-pitch diagnostics only: does not feed back into the ratios above.
+        // They follow the active engine's range and the ratio it actually uses.
         const auto diagnosticTargetFrequency = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (midiNote));
         const auto diagnosticRawRatio = inputFrequencyHz > 0.0f ? diagnosticTargetFrequency / inputFrequencyHz : 1.0f;
+        const auto activeMinRatio = psolaEnabled ? psolaMinPitchRatio : minPitchRatio;
+        const auto activeMaxRatio = psolaEnabled ? psolaMaxPitchRatio : maxPitchRatio;
 
-        if (diagnosticRawRatio < minPitchRatio || diagnosticRawRatio > maxPitchRatio)
+        if (diagnosticRawRatio < activeMinRatio || diagnosticRawRatio > activeMaxRatio)
             ratioClampHitCounter.fetch_add (1, std::memory_order_relaxed);
 
         if (slot == representativeSlot)
         {
             pitchState.representativeVoiceMidiNote = midiNote;
             pitchState.representativePitchRatioRaw = diagnosticRawRatio;
-            pitchState.representativePitchRatioClamped = targetRatio;
+            pitchState.representativePitchRatioClamped = psolaEnabled ? psolaTargetRatios[static_cast<size_t> (slot)]
+                                                                      : targetRatio;
         }
 
         const auto wasAlreadyActive = voice.wasActive;
@@ -1107,8 +1112,12 @@ float SimpleChoirEngine::getPitchRatioForNote (int midiNote, float inputFrequenc
     if (inputFrequencyHz <= 0.0f)
         return 1.0f;
 
+    // Unclamped: each engine applies its own range once, where the ratio is used
+    // (Classic 0.25-8, PSOLA 1/16-8; directions/2026-11-30-pitch-ratio-clamp.md).
+    // Until 0.6.10 this returned the Classic range, so the PSOLA path could never go
+    // more than two octaves below the voice.
     const auto targetFrequency = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (midiNote));
-    return juce::jlimit (minPitchRatio, maxPitchRatio, targetFrequency / inputFrequencyHz);
+    return targetFrequency / inputFrequencyHz;
 }
 
 float SimpleChoirEngine::applyTuneToRatio (float pitchRatio, float tune) noexcept

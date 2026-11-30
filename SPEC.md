@@ -292,6 +292,9 @@ The wet pitch shifter stage exists in two selectable implementations; pitch dete
 
 - **Classic** (`psolaEnabled = false`): windowed dual-tap delay-line shifter. Pitch ratio clamp `0.25..8`. No added wet-path latency beyond the shifter's own window delay (~9-23 ms depending on input pitch).
 - **High Quality / PSOLA** (`psolaEnabled = true`, **default**): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: analysis marks chosen by period correlation (below), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
+  - Since 0.6.11 (`directions/2026-11-30-pitch-ratio-clamp.md`), `getPitchRatioForNote` returns the unclamped ratio, and each engine applies its own range once.
+  - Until 0.6.10 that helper clamped to the Classic range first, so High Quality also stopped two octaves below the voice.
+  - Below ratio 0.5 the PSOLA grains (1 input period wide, for latency) no longer fill the output period. Deep downshifts are therefore pulse-like in timbre, while their pitch follows the key.
 - **PSOLA analysis marks** (since 0.6.9, `directions/2026-11-30-psola-mark-correlation.md`):
   - Each mark is searched within +/-0.25 period of (previous mark + P).
   - Candidates: the tallest 4 local maxima of a ~700 Hz one-pole lowpassed guide inside that window.
@@ -466,9 +469,9 @@ D1 low-pitch diagnostics (observation only, does not affect DSP behavior):
 - `windowPitchHz`: smoothed pitch used for grain/window length calculation.
 - `representativeVoiceMidiNote`: MIDI note of the lowest-target active voice, or `-1` if none.
 - `representativeGrainWindowSamples`: that voice's current grain window length in samples.
-- `representativePitchRatioRaw` / `representativePitchRatioClamped`: that voice's target-to-input pitch ratio before and after the `0.25-8.0` clamp.
+- `representativePitchRatioRaw` / `representativePitchRatioClamped`: that voice's target-to-input pitch ratio before the clamp, and the ratio the active engine actually uses (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11).
 - `outputPeriodToWindowRatio`: `(sampleRate / targetHz) / grainWindowSamples` for the representative voice; values approaching or exceeding `1.0` indicate the output period no longer fits inside the grain window.
-- `ratioClampHitCount`: cumulative count of active-voice pitch ratios that would fall outside `0.25-8.0` before clamping. Resets on Panic and on engine reset.
+- `ratioClampHitCount`: cumulative count of active-voice pitch ratios that fall outside the active engine's range before clamping (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11). Resets on Panic and on engine reset.
 - `wetZeroCrossingHz` / `wetZeroCrossingCentsDeviation`: lightweight zero-crossing frequency estimate of the representative voice's wet output and its cents deviation from that voice's MIDI target. Accurate for the sine-wave self test; not reliable for real vocal input.
 
 Character diagnostics:

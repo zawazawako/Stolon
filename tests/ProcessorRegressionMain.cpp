@@ -826,6 +826,130 @@ void harmonicEvidenceChecks()
         }
 }
 
+// Pitch of a steady output stretch by normalised autocorrelation (40-1000 Hz): the
+// shortest lag that is a local maximum within 10 % of the best one, refined by a parabola.
+double outputPitchHz (const std::vector<float>& x, double rate)
+{
+    const auto minLag = static_cast<int> (rate / 1000.0);
+    const auto maxLag = static_cast<int> (rate / 40.0);
+    if (x.size() < static_cast<size_t> (maxLag) * 3)
+        return 0.0;
+
+    double energy = 0.0;
+    for (const auto v : x)
+        energy += static_cast<double> (v) * v;
+    if (energy <= 1.0e-9)
+        return 0.0;
+
+    std::vector<double> r (static_cast<size_t> (maxLag) + 2, 0.0);
+    for (int lag = minLag; lag <= maxLag + 1; ++lag)
+    {
+        double sum = 0.0;
+        for (size_t i = 0; i + static_cast<size_t> (lag) < x.size(); ++i)
+            sum += static_cast<double> (x[i]) * x[i + static_cast<size_t> (lag)];
+        r[static_cast<size_t> (lag)] = sum / energy;
+    }
+
+    double best = 0.0;
+    for (int lag = minLag + 1; lag <= maxLag; ++lag)
+        best = std::max (best, r[static_cast<size_t> (lag)]);
+
+    for (int lag = minLag + 1; lag <= maxLag; ++lag)
+    {
+        const auto a = r[static_cast<size_t> (lag - 1)], b = r[static_cast<size_t> (lag)], c = r[static_cast<size_t> (lag + 1)];
+        if (b >= 0.9 * best && b >= a && b >= c)
+        {
+            const auto den = a - 2.0 * b + c;
+            const auto offset = std::abs (den) > 1.0e-12 ? std::clamp (0.5 * (a - c) / den, -0.5, 0.5) : 0.0;
+            return rate / (lag + offset);
+        }
+    }
+    return 0.0;
+}
+
+// The harmony ratio range end to end (directions/2026-11-30-pitch-ratio-clamp.md):
+// a high voice (C4, 523 Hz, Live naming) and one held key; the wet output's pitch is
+// measured over a steady stretch. High Quality must reach keys more than two octaves
+// below the voice (its clamp is 1/16); Classic stays clamped at 0.25 by design.
+// Until 0.6.10 a Classic-range clamp in getPitchRatioForNote stopped both at 0.25.
+struct HarmonyResult
+{
+    double pitchHz = 0.0;     // measured on the wet output
+    double ratioUsed = 0.0;   // PitchState::representativePitchRatioClamped at the end
+};
+
+HarmonyResult harmonyPitchFor (bool highQuality, double rate, double inputHz, int midiNote)
+{
+    constexpr int block = 256;
+    auto processor = makeProcessor (block, highQuality, rate);
+    const std::vector<double> levels { 0.0, -4.0, -8.0, -12.0, -16.0, -20.0, -24.0, -28.0 };
+    const auto input = makeHarmonicTone (inputHz, levels, -8.0, -8.0, 0.0, 1.0, 1.6, rate, 0.1); // constant 3rd harmonic
+
+    juce::AudioBuffer<float> audio (2, block);
+    std::vector<float> output;
+    output.reserve (input.size());
+
+    for (size_t start = 0; start + block <= input.size(); start += block)
+    {
+        for (int i = 0; i < block; ++i)
+            for (int c = 0; c < 2; ++c)
+                audio.setSample (c, i, input[start + static_cast<size_t> (i)]);
+
+        juce::MidiBuffer midi;
+        if (start == 0)
+            midi.addEvent (juce::MidiMessage::noteOn (1, midiNote, 0.8f), 0);
+        processor->processBlock (audio, midi);
+
+        for (int i = 0; i < block; ++i)
+            output.push_back (audio.getSample (0, i));
+    }
+
+    const auto from = static_cast<size_t> (0.9 * rate), to = static_cast<size_t> (1.3 * rate);
+    HarmonyResult result;
+    result.pitchHz = outputPitchHz (std::vector<float> (output.begin() + static_cast<std::ptrdiff_t> (from),
+                                                        output.begin() + static_cast<std::ptrdiff_t> (to)), rate);
+    result.ratioUsed = processor->getPitchState().representativePitchRatioClamped;
+    return result;
+}
+
+void pitchRatioRange()
+{
+    const auto inputHz = 523.25; // C4, Live naming
+    const auto keyHz = [] (int note) { return 440.0 * std::pow (2.0, (note - 69) / 12.0); };
+    const auto centsOff = [] (double measured, double wanted) { return measured > 0.0 ? std::abs (1200.0 * std::log2 (measured / wanted)) : 1.0e9; };
+
+    // Output pitch must follow the key; the ratio the engine reports must be the one it uses.
+    struct Case { bool hq; double rate; int note; const char* label; };
+    const Case cases[] {
+        { true, 44100.0, 61, "High Quality, key C#3 (ratio 0.53)" },
+        { true, 44100.0, 49, "High Quality, key C#2 (ratio 0.26)" },
+        { true, 44100.0, 43, "High Quality, key G1 (ratio 0.19), below the Classic clamp" },
+        { true, 44100.0, 37, "High Quality, key C#1 (ratio 0.13), below the Classic clamp" },
+        { true, 48000.0, 37, "High Quality at 48 kHz, key C#1 (ratio 0.13)" },
+        { false, 44100.0, 61, "Classic, key C#3 (ratio 0.53)" } };
+
+    for (const auto& c : cases)
+    {
+        const auto r = harmonyPitchFor (c.hq, c.rate, inputHz, c.note);
+        const auto wantedRatio = keyHz (c.note) / inputHz;
+        const auto pitchOk = centsOff (r.pitchHz, keyHz (c.note)) <= 50.0;
+        const auto ratioOk = centsOff (r.ratioUsed, wantedRatio) <= 50.0;
+        if (! pitchOk || ! ratioOk)
+            std::printf ("  %s: output %.1f Hz (key %.1f Hz), ratio used %.3f (wanted %.3f)\n",
+                         c.label, r.pitchHz, keyHz (c.note), r.ratioUsed, wantedRatio);
+        check (pitchOk, (std::string ("harmony ratio: voice C4, ") + c.label + ", output follows the key").c_str());
+        check (ratioOk, (std::string ("harmony ratio: voice C4, ") + c.label + ", reported ratio is the one used").c_str());
+    }
+
+    // Classic keeps its 0.25 floor (its window shifter breaks below it). Its output
+    // pitch at the floor is not checked: at 0.25 the window shifter's output repeats
+    // every second period, which an autocorrelation reads an octave low (D1, 0.3.0).
+    const auto classic = harmonyPitchFor (false, 44100.0, inputHz, 37);
+    if (std::abs (classic.ratioUsed - 0.25) > 0.001)
+        std::printf ("  Classic, key C#1: ratio used %.4f\n", classic.ratioUsed);
+    check (std::abs (classic.ratioUsed - 0.25) <= 0.001, "harmony ratio: voice C4, Classic, key C#1 is clamped at 0.25 (two octaves below)");
+}
+
 // PSOLA analysis marks (directions/2026-11-30-psola-mark-correlation.md).
 // Synthetic voice: a smooth glottal pulse train (open quotient oq, closing part
 // closeFraction of it, differentiated for lip radiation) with +-30 cent / 5.5 Hz
@@ -1099,6 +1223,7 @@ int main (int argc, char* argv[])
     trackerChecks();
     harmonicEvidenceChecks();
     psolaMarkChecks();
+    pitchRatioRange();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;
 }
