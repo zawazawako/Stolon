@@ -1,5 +1,30 @@
 # VoxChord Test Log
 
+## 0.7.0 Developer name "Halican DSP" and the beta packages
+
+Date: 2026-12-01
+
+User decision (2026-12-01): the developer (vendor) name is `Halican DSP`, shared with the sister product Spora. The name comes from Sweet Trip's album *Halica*; a web search found no other company or product using it. The version stays 0.7.0 because nothing has been published yet.
+
+Changes:
+
+- `CMakeLists.txt`: `COMPANY_NAME "Stolon"` -> `"Halican DSP"`. The manufacturer code `Vxcd`, plugin code `VxC1`, product name and parameter IDs are unchanged.
+- `scripts/package-beta.ps1`: the default version is 0.7.0, and the script also refuses binaries whose CompanyName is not `Halican DSP`.
+- `SPEC.md`: the header and build version (still 0.6.2) now say 0.7.0, the document split lists `BUILDING.md`, and a baseline line records the vendor name as display-only.
+
+Verification:
+
+- Release and Debug EXE and VST3: CompanyName `Halican DSP`, ProductName `Stolon` (`Stolon_dbg` in Debug), FileVersion 0.7.0. `moduleinfo.json` shows Vendor `Halican DSP`.
+- The VST3 class IDs in `moduleinfo.json` are identical to the distributed 0.6.1 bundle, so hosts treat it as the same plugin and saved projects still load.
+- VST3 SDK validator (extensive) 537 / 0 (`build/stolon-070-halican-release-sdkvalidator.log`). pluginval strictness 10 SUCCESS in 25 sections (`build/stolon-070-halican-release-pluginval.log`).
+- Packages: `release/v0.7.0/Stolon-v0.7.0-beta-Windows-Standalone.zip` and `-VST3.zip` with `SHA256SUMS.txt`. Each contains the binary, `README.md`, `RELEASE_NOTES.md`, `LICENSE` and `THIRD_PARTY_NOTICES.md`. Both ZIPs were expanded, and their binaries are byte-identical to the Release build.
+
+Build status (agent): Release 177 warnings, Debug 180, all pre-existing. ctest 2/2 in Release (22 s) and Debug (115 s).
+
+User check: after a plug-in rescan, the host lists Stolon under Halican DSP. If a host still shows the old name, its plug-in cache needs a full rescan.
+
+Open before publishing: merge to main, tag `v0.7.0` and upload the ZIPs (on the user's instruction). Spora's vendor name is changed in its own repository.
+
 ## 0.7.0 First public beta version and the user documents
 
 Date: 2026-12-01

@@ -1,29 +1,31 @@
 # VoxChord Source Specification
 
-Last updated: 2026-11-27
-Project version: 0.6.2
-Status: 0.6.2 beta candidate, Electronica UI system
+Last updated: 2026-12-01
+Project version: 0.7.0
+Status: 0.7.0 first public beta, Electronica UI system
 
-This document describes the current VoxChord 0.6.2 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.7.0 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
-- `README.md`: User-facing overview, basic operation, and build notes.
+- `README.md`: What users need to install and play Stolon.
+- `BUILDING.md`: Dependencies, build, tests and the replay harness.
 - `SPEC.md`: Developer-facing implementation details.
 - `TESTLOG.md`: Version-by-version changes, self-test results, and user verification history (latest entries; older ones are in `TESTLOG-archive/`).
 
 ## Current Baseline
 
-- VoxChord 0.2.0 was the first beta baseline; 0.6.x is the current beta line.
+- VoxChord 0.2.0 was the first beta baseline; 0.7.0 is the first public beta.
 - Target formats are VST3 and Standalone on Windows 11 via JUCE and CMake.
 - The plugin is a low-latency, MIDI-controlled digital choir effect for monophonic vocal input.
 - VST3 and Standalone share the same `AudioProcessor` implementation.
 - Release builds identify as `Stolon`; Debug VST3 metadata identifies as `Stolon_dbg` to distinguish host scans.
+- Hosts show the developer (vendor) as `Halican DSP` (`COMPANY_NAME`, also the binaries' CompanyName). It is display text only: hosts identify the plugin by the manufacturer code `Vxcd` and plugin code `VxC1`, so a vendor change does not affect saved projects.
 - Plugin IDs, manufacturer IDs, APVTS parameter IDs, and current DSP behavior are treated as stable for this beta baseline.
 
 ## Build Configuration
 
-- CMake project version: `0.6.2`
+- CMake project version: `0.7.0`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).

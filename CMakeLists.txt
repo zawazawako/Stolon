@@ -18,7 +18,7 @@ add_subdirectory(../melatonin_blur melatonin_blur)
 add_subdirectory(../melatonin_inspector melatonin_inspector)
 
 juce_add_plugin(VoxChord
-    COMPANY_NAME "Stolon"
+    COMPANY_NAME "Halican DSP"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

@@ -1,4 +1,4 @@
-﻿param([string]$Version = '0.6.0')
+﻿param([string]$Version = '0.7.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $artifacts = Join-Path $root 'build/VoxChord_artefacts/Release'
@@ -7,8 +7,8 @@ $bundle = Join-Path $artifacts 'VST3/Stolon.vst3'
 $dll = Join-Path $bundle 'Contents/x86_64-win/Stolon.vst3'
 foreach ($binary in @($exe, $dll)) {
     $info = (Get-Item -LiteralPath $binary).VersionInfo
-    if ($info.FileVersion -ne $Version -or $info.ProductName -ne 'Stolon') {
-        throw "Unexpected binary metadata: $binary ($($info.FileVersion), $($info.ProductName))"
+    if ($info.FileVersion -ne $Version -or $info.ProductName -ne 'Stolon' -or $info.CompanyName -ne 'Halican DSP') {
+        throw "Unexpected binary metadata: $binary ($($info.FileVersion), $($info.ProductName), $($info.CompanyName))"
     }
 }
 $destination = Join-Path $root "release/v$Version"
