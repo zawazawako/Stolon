@@ -1,5 +1,17 @@
 # VoxChord Test Log
 
+## GitHub repository renamed to Stolon
+
+Date: 2026-12-01
+
+User decision (2026-12-01): rename the GitHub repository only. The local folder stays `C:\dev\VST_Dev\VoxChord`, because the working session runs inside it and Claude's memory is stored per folder path. It can be renamed later, for example at the post-beta refactor.
+
+- `zawazawako/VoxChord` -> `zawazawako/Stolon` (`gh repo rename`). GitHub answers the old URLs with 301 redirects; checked for the repository page and for a 0.7.0 release asset. So the link in the README inside the published 0.7.0 ZIPs still works. The redirect breaks if a new repository named VoxChord is ever created under the account.
+- The release page is now https://github.com/zawazawako/Stolon/releases/tag/v0.7.0.
+- Local `origin` points to `https://github.com/zawazawako/Stolon.git`.
+- `README.md`: the source link points to the new name. `BUILDING.md`: the example folder for the repository is `Stolon`, noting that any folder name works.
+- Unchanged: internal names (CMake target `VoxChord`, `VoxChord_artefacts`, class names), the Standalone settings file `VoxChord.settings`, and the plugin codes.
+
 ## 0.7.0 Published as a public beta
 
 Date: 2026-12-01

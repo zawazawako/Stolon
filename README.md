@@ -75,4 +75,4 @@ Stolon is released under the GNU Affero General Public License v3.0 and comes wi
 
 ## Building from source
 
-See [BUILDING.md](BUILDING.md) in the source repository: https://github.com/zawazawako/VoxChord
+See [BUILDING.md](BUILDING.md) in the source repository: https://github.com/zawazawako/Stolon
