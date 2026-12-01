@@ -1,5 +1,16 @@
 # VoxChord Test Log
 
+## 0.7.0 Published as a public beta
+
+Date: 2026-12-01
+
+- `main` fast-forwarded to 21d34f1 and pushed. The annotated tag `v0.7.0` is on that commit.
+- GitHub pre-release "Stolon 0.7.0 beta": https://github.com/zawazawako/VoxChord/releases/tag/v0.7.0
+  - Assets: `Stolon-v0.7.0-beta-Windows-Standalone.zip`, `Stolon-v0.7.0-beta-Windows-VST3.zip`, `SHA256SUMS.txt`, from `release/v0.7.0/`.
+  - Body: `RELEASE_NOTES.md` without its heading.
+- Check: all three assets were downloaded again from the release, and both ZIPs match `SHA256SUMS.txt`. The downloaded `SHA256SUMS.txt` is identical to the local one.
+- From now on, fixes are 0.7.x. The first item is the distortion found in a quiet environment (see the entry below).
+
 ## 0.7.0 User check before publishing
 
 Date: 2026-12-01
