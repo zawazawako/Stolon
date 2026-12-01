@@ -1,5 +1,20 @@
 # VoxChord Test Log
 
+## 0.7.0 User check before publishing
+
+Date: 2026-12-01
+
+Builds checked: the 0.7.0 packages of 5309483. On the dev machine the VST3 went to `%LOCALAPPDATA%\Programs\Common\VST3` for Waveform; it replaced 0.6.2, which was moved to `release/installed-backup/`. The test machine was installed from the USB folder `Stolon-0.7.0-test` with `install.ps1`.
+
+User report:
+
+- Both Tracktion Waveform (dev machine, Windows 11) and Ableton Live 12 (test machine, Windows 10) list Stolon under the developer name Halican DSP.
+- The test machine's existing Live Set opened as it was.
+- Pitch and the CPU meter were normal.
+- The Standalone app ran on both machines.
+
+New finding (not fixed in 0.7.0): during the test, the user reproduced one case of distortion in a quiet environment, probably from a pitch detection error. The user decided to publish 0.7.0 as it is and to investigate this after publication (0.7.x). The conditions and a recording are to be collected for that investigation.
+
 ## 0.7.0 Developer name "Halican DSP" and the beta packages
 
 Date: 2026-12-01
