@@ -1,5 +1,37 @@
 # VoxChord Test Log
 
+## 0.7.0 First public beta version and the user documents
+
+Date: 2026-12-01
+
+User decisions (2026-12-01):
+
+- The public pre-release is 0.7.0, marked beta, and stays 0.7.0 until it is published. Fixes after publication become 0.7.x; 1.0.0 is for the first stable release.
+- README is for users only and kept minimal: no development history, no internal figures, no developer information. Developer information moves to a new `BUILDING.md`.
+- No Japanese README in the repository; the distribution page will carry a short Japanese description and a feedback form.
+- Remove "Updating from VoxChord": earlier builds were never distributed.
+
+Changes:
+
+- `CMakeLists.txt`: version 0.7.0.
+- `README.md` rewritten (162 -> 70 lines):
+  - an opening sentence that leads with what Stolon is;
+  - status and requirements (beta 0.7.0, Windows 10/11 64-bit, an audio interface recommended);
+  - install, with the SmartScreen note for the unsigned Standalone;
+  - getting started, separately for the Standalone and the VST3 (host-neutral wording, the mono-input point);
+  - a controls table and short Standalone MIDI mapping steps;
+  - limitations (one sung line, range A1-A4, loud surroundings);
+  - tested environments, license (with "no warranty") and a link to `BUILDING.md`.
+- `BUILDING.md` (new): dependencies, build, outputs, static runtime, Debug naming, tests and the replay harness, and the document split.
+- `RELEASE_NOTES.md`: a short first-public-beta note.
+
+Build status (agent): Release 177 warnings, Debug 180, all pre-existing (C4819 encoding, SimpleChoirDiagnostics, JUCE C4459). ctest 2/2 in Release (20 s) and Debug (103 s). Both binaries report FileVersion 0.7.0.
+
+Open before publishing:
+
+- The developer (company) name shown in hosts, to be shared with Spora.
+- Packaging.
+
 ## 0.6.13 Remove the High Quality switch: the harmony always uses PSOLA
 
 Date: 2026-12-01
