@@ -132,6 +132,7 @@ struct Options
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
     bool benchYin = false;
+    juce::String pitchTrackPath; // oracle pitch, one Hz value per host block (empty = detector)
 };
 
 const char* const characterNames[] = { "warm", "bright", "vowel", "digital" };
@@ -183,6 +184,10 @@ void printUsage()
         "  --bench-yin                time the three kernels on one frame and exit\n"
         "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, single)\n"
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
+        "  --pitch-track <txt>        oracle pitch: drive the harmony from one line per host block,\n"
+        "                             \"hz\" or \"hz,voiced\" (hz <= 0 keeps the detector's pitch; voiced\n"
+        "                             1/0 forces the voiced split, -1 keeps it). The detector still\n"
+        "                             runs, so raw/corrected in the trace are its own\n"
         "\n"
         "pitch shifter\n"
         "  --psola-marks <peak|correlation>     PSOLA analysis-mark rule (default: the plugin's, correlation)\n");
@@ -293,6 +298,7 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
         else if (key == "--start")            { if (! parseRanged (value, 0.0, 1.0e6, number)) return bad(); options.startSeconds = number; }
         else if (key == "--length")           { if (! parseRanged (value, 1.0e-3, 1.0e6, number)) return bad(); options.lengthSeconds = number; }
         else if (key == "--midi")             options.midiPath = value;
+        else if (key == "--pitch-track")      options.pitchTrackPath = value;
         else if (key == "--midi-offset-ms")   { if (! parseRanged (value, -1.0e6, 1.0e6, number)) return bad(); options.midiOffsetMs = number; }
         else if (key == "--chord")
         {
@@ -2221,6 +2227,40 @@ int main (int argc, char* argv[])
         voxchord::setDetectorHarmonicCorrection (*options.harmonicCorrection);
     if (options.psolaMarks.has_value())
         voxchord::setPsolaMarkRule (*options.psolaMarks); // read by PsolaShifter::prepare()
+
+    // Oracle pitch track; kept alive until main() returns.
+    static std::vector<float> pitchTrack;
+    static std::vector<signed char> voicedTrack;
+
+    if (options.pitchTrackPath.isNotEmpty())
+    {
+        const juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (options.pitchTrackPath));
+
+        if (! file.existsAsFile())
+            return usageError ("--pitch-track file not found: " + file.getFullPathName());
+
+        juce::StringArray lines;
+        file.readLines (lines);
+
+        auto hasVoicing = false;
+
+        for (const auto& line : lines)
+        {
+            if (line.trim().isEmpty())
+                continue;
+
+            const auto fields = juce::StringArray::fromTokens (line, ",", "");
+            pitchTrack.push_back (fields[0].trim().getFloatValue());
+            const auto voiced = fields.size() > 1 ? fields[1].trim().getIntValue() : -1;
+            voicedTrack.push_back (static_cast<signed char> (juce::jlimit (-1, 1, voiced)));
+            hasVoicing = hasVoicing || voiced >= 0;
+        }
+
+        voxchord::setPitchOverrideTrack (pitchTrack.data(), hasVoicing ? voicedTrack.data() : nullptr,
+                                         static_cast<int> (pitchTrack.size()), options.blockSize);
+        std::printf ("oracle pitch track: %d values%s, one per %d-sample block\n",
+                     static_cast<int> (pitchTrack.size()), hasVoicing ? " with voicing" : "", options.blockSize);
+    }
 
     if (options.benchYin)
         return runYinBench();

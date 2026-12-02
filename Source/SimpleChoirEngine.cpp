@@ -9,6 +9,18 @@ namespace
 {
     std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::single) };
     std::atomic<bool> detectorHarmonicCorrectionSetting { true };
+    std::atomic<const float*> pitchOverrideHz { nullptr };
+    std::atomic<const signed char*> pitchOverrideVoiced { nullptr };
+    std::atomic<int> pitchOverrideCount { 0 };
+    std::atomic<int> pitchOverrideHopSamples { 0 };
+}
+
+void setPitchOverrideTrack (const float* hz, const signed char* voiced, int count, int hopSamples) noexcept
+{
+    pitchOverrideCount.store (hz != nullptr ? count : 0, std::memory_order_relaxed);
+    pitchOverrideHopSamples.store (hopSamples, std::memory_order_relaxed);
+    pitchOverrideVoiced.store (voiced, std::memory_order_relaxed);
+    pitchOverrideHz.store (hz, std::memory_order_release);
 }
 
 const char* getDetectorGateModeName (DetectorGateMode mode) noexcept
@@ -80,6 +92,7 @@ void SimpleChoirEngine::reset() noexcept
     pitchDetector.reset();
     lastDetectedInputFrequencyHz = 0.0f;
     windowPitchHz = 0.0f;
+    renderedSamples = 0;
     pitchState = {};
 
     ratioClampHitCounter.store (0, std::memory_order_relaxed);
@@ -182,6 +195,27 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     // (directions/0708_9.md item 3).
     const auto leadRetuneCoefficient = getLeadRetuneCoefficient (tune, currentSampleRate);
     pitchState = pitchDetector.processBlock (dryInput);
+
+    // Replay harness oracle pitch (setPitchOverrideTrack); off (nullptr) in the plugin.
+    if (const auto* overrideHz = pitchOverrideHz.load (std::memory_order_acquire))
+    {
+        const auto hop = pitchOverrideHopSamples.load (std::memory_order_relaxed);
+        const auto index = hop > 0 ? renderedSamples / hop : std::int64_t { -1 };
+
+        if (index >= 0 && index < pitchOverrideCount.load (std::memory_order_relaxed))
+        {
+            const auto i = static_cast<size_t> (index);
+
+            if (overrideHz[i] > 0.0f)
+                pitchState.correctionInputPitchHz = overrideHz[i];
+
+            if (const auto* overrideVoiced = pitchOverrideVoiced.load (std::memory_order_relaxed))
+                if (overrideVoiced[i] >= 0)
+                    pitchState.voiced = overrideVoiced[i] > 0;
+        }
+    }
+
+    renderedSamples += samples;
     pitchState.ratioSmoothingCoefficient = ratioSmoothingCoefficient;
     pitchState.characterModeRaw = characterMode;
     pitchState.characterModeSanitized = safeCharacterMode;

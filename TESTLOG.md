@@ -1,5 +1,69 @@
 # VoxChord Test Log
 
+## 0.7.0 Off-axis singing in a quiet room: an oracle pitch test shows detection errors cause the distortion (investigation only)
+
+Date: 2026-12-03
+
+The plugin's behaviour is unchanged and the version stays 0.7.0. The engine gains a hook that only the replay harness sets.
+
+Material (user, 2026-12-02; recordings kept outside the repository):
+
+- The same melody and lyrics, sung twice to the same MIDI (90 notes, C3-A4; 48 kHz):
+  - "near": straight into the mic.
+  - "far": deliberately turned away from the mic. Its clip gain was raised by about 14 dB to match levels; the user heard the same distortion before the gain change.
+- The voice is 246-393 Hz (the user's "A2-G3" in Yamaha naming, where C3 is middle C).
+- The user's report: near barely breaks down; far breaks down clearly at 0:07-0:08, 0:20 and 0:33-0:35, and briefly elsewhere.
+
+Implementation status (tooling):
+
+- `SimpleChoirEngine`: `setPitchOverrideTrack (hz, voiced, count, hopSamples)`, a process-wide table read in `render()` right after `pitchDetector.processBlock()`.
+  - It replaces `correctionInputPitchHz` (which drives both the PSOLA ratio and the analysis period) and, optionally, `voiced` (the voiced/unvoiced split).
+  - One entry per host block, counted from the engine's last `reset()` by the new member `renderedSamples`.
+  - The detector still runs unchanged. The plugin never sets the table, so it stays `nullptr` and the block is skipped.
+- `VoxChordReplay`: `--pitch-track <txt>`, one line per host block, `hz` or `hz,voiced` (`hz <= 0` keeps the detector's pitch; `voiced` -1 keeps the detector's split).
+- Without the option, the harness output (WAV and per-block trace) is byte-identical to before.
+- No parameter, DSP default or UI change.
+
+Investigation:
+
+- Settings found in the project file: the far track's Stolon has Glide 0.15 (Weak, the default). The near track's Stolon has Glide 0 (None). The user believed both were None. A harness replay with `--glide 0.15` matches Waveform's far output (time-profile correlation 0.97; 0.86 with Glide 0).
+- The harness reproduces both Waveform outputs (correlation 0.97 for each).
+- Measure: harmonic fit = the share of 80-1500 Hz power within +/-30 cents of the harmonics of the held notes (4096-sample frames, 25 ms hop). It is reported per second.
+- Detection errors in far (raw detector rows; near has essentially none):
+  - upward harmonic errors: x3 3.6%, x2 1.7%, x1.5 2.1% of judged rows;
+  - unvoiced rows in the middle of vowels: 22% at 8 s, 21% at 15 s, 31% at 37 s.
+- Both coincide with the reported breakdowns.
+- Physical picture, at 20.3 s:
+  - In far, H1 is -13.9 dB relative to the strongest harmonic, against -1.7 dB in near.
+  - d' at the chosen lag T/3 is 0.16-0.28, while d' at the true period T is 0.001-0.003.
+  - The first-dip rule takes the first dip below the threshold and so discards a much deeper dip at T.
+- Causal test (oracle pitch from the near take, aligned to far; Glide Weak; harmonic fit per second):
+
+| second | as is | oracle pitch | oracle pitch + voicing |
+|---|---|---|---|
+| 8 | 0.71 | - | 0.82 |
+| 15 | 0.67 | - | 0.80 |
+| 20 | 0.79 | 0.88 | - |
+| 34 | 0.56 | - | 0.68 (partly) |
+
+- Not fixed at 13 s, 31 s and 33 s.
+  - At 31.65-31.81 s the two takes diverge, so the near-guided oracle mis-corrects: it treats a x2 error as x1.5. This is a limit of the test.
+  - Far's PSOLA marks fall back or slip more often in those seconds; not investigated further.
+- User listening (2026-12-03): the breakdown in the as-is render is gone in the render with oracle pitch and voicing.
+- Conclusion: the main cause of this distortion is wrong pitch and wrong voicing from the detector, not the shifter.
+- Remedies that fixed band bleed (a raised threshold, the sub-multiple check) would make these upward errors worse. The removed 0.6.8 rule (d'(tau) >= 0.15 and d'(2tau or 3tau) <= 0.01) matches these frames; it is untested here.
+- Open:
+  - Why H1 drops by 10-30 dB when singing off-axis. An idealized cardioid proximity effect explains about 5-8 dB of the H1-to-H3 change.
+  - The user's screenshot of "Glide None" matches the near track's Stolon (Spread 81%, Digital), and both racks are named "New Rack". Pending the user's check of the far track's rack. No path in the editor code lets the display differ from the parameter.
+
+Build status:
+
+- `VoxChordReplay` Release built by the agent. The plugin itself was not rebuilt or installed.
+
+User verification pending:
+
+- In Waveform, open the rack on track 1 (far). Expected: Glide Weak, Spread 55%, Type Bright. If it shows None, the display and the parameter disagree.
+
 ## GitHub repository renamed to Stolon
 
 Date: 2026-12-01

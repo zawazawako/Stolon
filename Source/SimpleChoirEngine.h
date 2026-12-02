@@ -77,6 +77,15 @@ DetectorGateMode getDetectorGateMode() noexcept;
 void setDetectorHarmonicCorrection (bool enabled) noexcept;
 bool getDetectorHarmonicCorrection() noexcept;
 
+// Replay harness only, never set by the plugin: drive the harmony from a given
+// pitch track instead of the detector's output (an "oracle" pitch), to test
+// whether a distortion comes from detection errors. One entry per `hopSamples`
+// input samples since the engine's last reset(). `hz` <= 0 keeps the detector's
+// pitch; `voiced` (may be nullptr) is 1 or 0 to force the voiced/unvoiced split,
+// -1 to keep the detector's. The detector itself still runs unchanged. The
+// tables must outlive every engine that reads them; hz == nullptr turns it off.
+void setPitchOverrideTrack (const float* hz, const signed char* voiced, int count, int hopSamples) noexcept;
+
 struct PitchShifterSelfTestModeSummary
 {
     bool hasRun = false;
@@ -396,6 +405,7 @@ private:
     juce::AudioBuffer<float> psolaScratch; // ch0 = mono in, ch1..maxVoices = harmony voices
     float lastDetectedInputFrequencyHz = 0.0f;
     float windowPitchHz = 0.0f;
+    std::int64_t renderedSamples = 0; // input samples since reset(), for setPitchOverrideTrack()
     PitchState pitchState;
 
     // D1 low-pitch diagnostics state (observation only, see directions/0703_1.md)
