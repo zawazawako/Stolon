@@ -1,5 +1,51 @@
 # VoxChord Test Log
 
+## 0.7.0 Loop 1: blind listening result, the one-frame ratio rule is not adopted (investigation only)
+
+Date: 2026-12-04
+
+The plugin's behaviour is unchanged and the version stays 0.7.0. Setup in the next entry.
+
+User answers (A/B revealed after all ten were in). Frames: of 468-469 in the window, those where the two rules' lags differ.
+
+| pair | group | material | window (s) | A | B | picked | frames |
+|---|---|---|---|---|---|---|---|
+| 01 | worse expected | 12-02 near + follow-bass a twelfth below, snr12 | 11.5-16.5 | current | ratio | current | 14 |
+| 02 | worse expected | 12-02 near + follow-bass an octave below, snr12 | 30.5-35.5 | ratio | current | current | 53 |
+| 03 | identical | 12-02 far (= pair 07) | 18.0-23.0 | current | current | A | 0 |
+| 04 | worse expected | 12-02 near + follow-bass a twelfth below, snr6 | 30.0-35.0 | current | ratio | ratio | 75 |
+| 05 | better expected | 12-02 far | 29.5-34.5 | ratio | current | ratio | 41 |
+| 06 | worse expected | 12-02 near + follow-bass an octave below, snr6 | 38.0-43.0 | ratio | current | ratio | 122 |
+| 07 | better expected | 12-02 far | 18.0-23.0 | current | ratio | ratio | 81 |
+| 08 | better expected | 11-29 low_u_pressed | 0.0-5.0 | ratio | current | ratio | 24 |
+| 09 | no difference expected | 12-02 near (formant side dip) | 15.0-20.0 | ratio | current | current | 110 |
+| 10 | better expected | 12-02 far | 5.0-10.0 | current | ratio | current | 37 (+5 voicing) |
+
+Tallies:
+
+- Better expected (far, low voice): ratio 3, current 1.
+- Worse expected (follow-bass): ratio 2, current 2.
+- No difference expected (near): current 1.
+- Identical control: a preference was given, so a difference was heard where there is none.
+- No pair was answered "can't tell".
+
+The user's notes (2026-12-04):
+
+- Many pairs broke down on both sides; some answers were picked "if anything".
+- The breakdown heard: roughness or distortion, harmony pitch off or wavering, and, with the follow-bass, the bass sounding muddied.
+
+Reading (direction item 6, fixed before listening):
+
+- The identical control drew a preference, so the reliability of these answers is lowered.
+- 3 of 4 for the ratio rule happens by chance 31% of the time (5/16) with no audible difference. 2 of 4 under the bass does not show the ratio rule worse either. Neither direction is shown.
+- In every window the two rules pick a different lag in only 3-26% of frames, and their voiced/unvoiced split is the same (except 5 frames in pair 10). The breakdown heard on both sides comes mostly from what the two rules share (estimate).
+- Estimate, not tested: the muddied bass may come from the shifter, which transposes the bass in the input along with the voice. No detector change would remove that.
+
+Decision (user, 2026-12-04):
+
+- The one-frame ratio rule is not adopted. The plugin keeps the current rule; the regression test is unchanged. `setDetectorPeriodRule` stays as a test setting.
+- Next: whitening ahead of the detector (item 7 of the third survey). A separate model (Fable 5.2, as a subagent) formulates it and proposes a light, minimal implementation; this session implements and tests it.
+
 ## 0.7.0 Loop 1: blind listening setup, current period choice vs the one-frame ratio rule (investigation only)
 
 Date: 2026-12-03
