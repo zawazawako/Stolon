@@ -1,5 +1,45 @@
 # VoxChord Test Log
 
+## 0.7.0 Loop 1: blind listening setup, current period choice vs the one-frame ratio rule (investigation only)
+
+Date: 2026-12-03
+
+The plugin's behaviour is unchanged and the version stays 0.7.0. This entry records the setup only. Which side of each pair is which rule stays hidden until the user has answered; the result goes in a separate entry.
+
+Tools (no parameter, DSP default or UI change):
+
+- `SimpleChoirEngine`: test-only process-wide setting `setDetectorPeriodRule` (`current` | `ratio`), read in `prepare()`. The plugin never sets it, so it always uses the current rule.
+  - ratio: the first dip with d' < 0.30 and d' <= 20 x (deepest + 0.003). The rule loop 0 tested at R = 20, cap 0.30.
+- `VoxChordReplay --period-rule <current|ratio>`. The rule is printed in the run header and the machine-info text.
+  - The direction asked for it in `summary.csv` as well. That file has no description line, so it is not there.
+
+Checks:
+
+- Release build of `VoxChordReplay` and `VoxChordProcessorTests` by the agent. The only warnings are ones already in HEAD (C4189/C4100 in `SimpleChoirDiagnostics`, C4819 from an em dash in `SimpleChoirEngine.cpp`). ctest 2/2 passed.
+- Current rule unchanged: an 11-28 take at 0040 snr6 and the 12-02 far take give byte-identical WAV and trace CSV against the 486bb1c harness, with and without `--log-frames`.
+- Ratio rule as specified: on every non-fallback frame its lag matches the ratio rule rebuilt from the logged dip lists (12-02 far 3060 of 3060; an 11-28 take with the octave-below bass at snr6, 879 of 879).
+- Re-rendering a run's own `_in.wav` gives the same output sample for sample, apart from the extra 0.5 s tail the harness appends.
+
+Material (all at 8 voices, character 0, dry/wet 1, Glide 0.15, spread 0, output -3 dB, frames logged; both rules on the same input):
+
+- 12-02 far and near, and 11-29 low_u_pressed.
+- The follow-bass inputs from loop 0 (the four 11-28 takes and 12-02 near) at ratios 2 and 3, SNR 6 and 12 dB.
+- No live-band group: on the band material the two rules never pick a different lag (the ratio rule only differs when deepest < about 0.012, which band bleed never reaches).
+
+Excerpts (chosen mechanically before listening; nothing is re-chosen after):
+
+- 5 s windows on a 0.5 s step, scored by the frames where the two rules' lags differ by more than one sample. 20 ms fades, 16-bit PCM. Order and A/B sides from a fixed seed.
+- 10 pairs:
+  - 4 where loop 0 expects the ratio rule to sound better: far (three windows that do not overlap) and low_u_pressed;
+  - 4 where it expects the ratio rule to sound worse: the best window for each follow-bass condition across the five takes;
+  - 1 where it expects no audible difference: near, the formant side dip;
+  - 1 identical control: the first far window, current rule on both sides.
+- Differing frames per input: far 200, low_u_pressed 24, near 265. Follow-bass: octave below snr6, 13-487 per take. The other three conditions differ almost only in 12-02 near (19-208 frames); the one exception is 2 frames of one 11-28 take at a twelfth below, snr6.
+- The ratio rule is on side A in 5 of the 9 test pairs. No sample clipped in the conversion.
+- Listening page (answers are saved for Claude to read): https://claude.ai/artifact/F6awt8EiBCLbKCREuti19Q
+
+Build status: Release built by the agent (`VoxChordReplay`, `VoxChordProcessorTests`). The plugin itself is unchanged.
+
 ## 0.7.0 Loop 0 follow-up: the side-dip error in near does not move the harmony pitch (investigation only)
 
 Date: 2026-12-03

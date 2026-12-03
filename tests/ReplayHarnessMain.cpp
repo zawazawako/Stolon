@@ -134,6 +134,7 @@ struct Options
     std::optional<voxchord::YinKernel> yinKernel; // empty = the plugin default
     std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
+    std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (current)
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
     bool benchYin = false;
     juce::String pitchTrackPath; // oracle pitch, one Hz value per host block (empty = detector)
@@ -196,6 +197,8 @@ void printUsage()
         "  --bench-yin                time the three kernels on one frame and exit\n"
         "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, single)\n"
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
+        "  --period-rule <current|ratio>        period choice among the d' dips (default: current, the plugin's).\n"
+        "                             ratio: the first dip below 0.30 and within 20 x (deepest + 0.003)\n"
         "  --pitch-track <txt>        oracle pitch: drive the harmony from one line per host block,\n"
         "                             \"hz\" or \"hz,voiced\" (hz <= 0 keeps the detector's pitch; voiced\n"
         "                             1/0 forces the voiced split, -1 keeps it). The detector still\n"
@@ -437,6 +440,12 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             if (value == "on")       options.harmonicCorrection = true;
             else if (value == "off") options.harmonicCorrection = false;
             else                     return bad();
+        }
+        else if (key == "--period-rule")
+        {
+            if (value == "current")    options.periodRule = voxchord::DetectorPeriodRule::firstBelowThreshold;
+            else if (value == "ratio") options.periodRule = voxchord::DetectorPeriodRule::ratio;
+            else                       return bad();
         }
         else if (key == "--probe-track")      options.probeTrackPath = value;
         else if (key == "--probe-hz")         { if (! parseRanged (value, 20.0, 5000.0, number)) return bad(); options.probeHz = number; }
@@ -1828,6 +1837,16 @@ std::string joinCommandLine (int argc, char* argv[])
     return text;
 }
 
+// The active period rule (a process-wide test setting); the constants are the
+// detector's (directions/2026-12-03-loop1-ratio-rule-listening.md).
+std::string periodRuleDescription()
+{
+    const auto rule = voxchord::getDetectorPeriodRule();
+    return rule == voxchord::DetectorPeriodRule::ratio
+               ? std::string (voxchord::getDetectorPeriodRuleName (rule)) + " (R 20, eps 0.003, cap 0.30)"
+               : std::string (voxchord::getDetectorPeriodRuleName (rule));
+}
+
 std::string machineText (const Options& options, double sampleRate, double seconds,
                          const std::string& paceDescription, const std::string& commandLine)
 {
@@ -1856,7 +1875,8 @@ std::string machineText (const Options& options, double sampleRate, double secon
     text += "pace         : " + (options.realtimePace ? "realtime (" + paceDescription + ")" : std::string ("offline")) + "\n";
     text += std::string ("yin_kernel   : ") + voxchord::getYinKernelName (voxchord::getYinKernel()) + "\n";
     text += std::string ("detector     : gate ") + voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode())
-          + ", harmonic correction " + (voxchord::getDetectorHarmonicCorrection() ? "on" : "off") + "\n";
+          + ", harmonic correction " + (voxchord::getDetectorHarmonicCorrection() ? "on" : "off")
+          + ", period rule " + periodRuleDescription() + "\n";
     text += std::string ("psola_marks  : ") + voxchord::getPsolaMarkRuleName (voxchord::getPsolaMarkRule()) + "\n";
     text += settings;
     text += "command      : " + commandLine + "\n";
@@ -2492,6 +2512,8 @@ int main (int argc, char* argv[])
         voxchord::setDetectorGateMode (*options.gateMode);
     if (options.harmonicCorrection.has_value())
         voxchord::setDetectorHarmonicCorrection (*options.harmonicCorrection);
+    if (options.periodRule.has_value())
+        voxchord::setDetectorPeriodRule (*options.periodRule);
     if (options.psolaMarks.has_value())
         voxchord::setPsolaMarkRule (*options.psolaMarks); // read by PsolaShifter::prepare()
 
@@ -2760,9 +2782,10 @@ int main (int argc, char* argv[])
                  options.leadTune ? "on" : "off");
     std::printf ("yinKernel  : %s%s\n", voxchord::getYinKernelName (voxchord::getYinKernel()),
                  options.yinKernel.has_value() ? "" : " (plugin default)");
-    std::printf ("detector   : gate %s, harmonic correction %s\n",
+    std::printf ("detector   : gate %s, harmonic correction %s, period rule %s\n",
                  voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode()),
-                 voxchord::getDetectorHarmonicCorrection() ? "on" : "off");
+                 voxchord::getDetectorHarmonicCorrection() ? "on" : "off",
+                 periodRuleDescription().c_str());
     std::printf ("psolaMarks : %s%s\n", voxchord::getPsolaMarkRuleName (voxchord::getPsolaMarkRule()),
                  options.psolaMarks.has_value() ? "" : " (plugin default)");
     std::printf ("voice level: active RMS %.1f dBFS (50 ms windows within %.0f dB of the loudest)\n",

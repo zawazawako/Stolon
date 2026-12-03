@@ -8,6 +8,7 @@ namespace voxchord
 namespace
 {
     std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::single) };
+    std::atomic<int> detectorPeriodRuleSetting { static_cast<int> (DetectorPeriodRule::firstBelowThreshold) };
     std::atomic<bool> detectorHarmonicCorrectionSetting { true };
     std::atomic<const float*> pitchOverrideHz { nullptr };
     std::atomic<const signed char*> pitchOverrideVoiced { nullptr };
@@ -57,6 +58,21 @@ void setDetectorGateMode (DetectorGateMode mode) noexcept
 DetectorGateMode getDetectorGateMode() noexcept
 {
     return static_cast<DetectorGateMode> (detectorGateModeSetting.load (std::memory_order_relaxed));
+}
+
+const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept
+{
+    return rule == DetectorPeriodRule::ratio ? "ratio" : "current";
+}
+
+void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept
+{
+    detectorPeriodRuleSetting.store (static_cast<int> (rule), std::memory_order_relaxed);
+}
+
+DetectorPeriodRule getDetectorPeriodRule() noexcept
+{
+    return static_cast<DetectorPeriodRule> (detectorPeriodRuleSetting.load (std::memory_order_relaxed));
 }
 
 void setDetectorHarmonicCorrection (bool enabled) noexcept
@@ -672,6 +688,7 @@ void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
 
     yinKernel = getYinKernel();
     gateMode = getDetectorGateMode();
+    periodRule = getDetectorPeriodRule();
     harmonicCorrectionSetting = getDetectorHarmonicCorrection();
     frameLoggingEnabled = getDetectorFrameLogging();
     if (yinKernel == YinKernel::fft)
@@ -991,12 +1008,16 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
         deepestValue = juce::jmin (deepestValue, cmndf[static_cast<size_t> (tau)]);
 
     auto thresholdTau = -1;
+    // Test setting only (the plugin always uses firstBelowThreshold): the ratio rule
+    // also requires the dip to be within ratioRuleFactor x (deepest + epsilon).
+    const auto useRatioRule = periodRule == DetectorPeriodRule::ratio;
+    const auto ratioLimit = ratioRuleFactor * (deepestValue + ratioRuleEpsilon);
 
     for (auto tau = minLag; tau <= maxLag; ++tau)
     {
         const auto value = cmndf[static_cast<size_t> (tau)];
 
-        if (value < candidateThreshold)
+        if (value < candidateThreshold && (! useRatioRule || value <= ratioLimit))
         {
             thresholdTau = tau;
 

@@ -522,6 +522,7 @@ Character diagnostics:
     - `setDetectorFrameLogging` (`--log-frames`), read in `prepare()`: each analysis frame records its RMS, gate, both lags and values (selected, deepest), whether the fallback was used, and the first 24 local minima of d' below 0.6 (parabolic lag and value) with their total count. Read on the processing thread through `getDetectorFrameDiagnostics()` (no atomics). The harness writes `<run>_frames.csv`.
     - `setDipProbeTrack` (`--probe-track`, `--probe-hz`, `--probe-from-clean`): a reference pitch per host block; logged frames also record the lowest d' near 1/3, 1/2, 2/3, 1, 3/2, 2 and 3 times its period.
     - `setPitchOverrideTrack` (`--pitch-track`): one pitch (and optionally a voiced flag) per host block replaces the detected pitch after `processBlock()`, to test the rest of the chain with a known pitch. The detector still runs.
+  - `setDetectorPeriodRule` (`VoxChordReplay --period-rule current|ratio`), read in `prepare()`, is the one test setting that changes the detector's choice. `ratio` takes the first d' dip below 0.30 that is also at most 20 x (deepest + 0.003). The plugin never sets it and always uses `current`.
 - Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (80-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
 
 ## Harmony DSP

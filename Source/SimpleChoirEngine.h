@@ -74,6 +74,20 @@ enum class DetectorGateMode
 const char* getDetectorGateModeName (DetectorGateMode mode) noexcept;
 void setDetectorGateMode (DetectorGateMode mode) noexcept;
 DetectorGateMode getDetectorGateMode() noexcept;
+
+// How the period is chosen among the CMNDF dips. Test tools only: the plugin never
+// sets it, so it always uses firstBelowThreshold
+// (directions/2026-12-03-loop1-ratio-rule-listening.md).
+enum class DetectorPeriodRule
+{
+    firstBelowThreshold, // the first dip below candidateThreshold (the plugin's rule)
+    ratio                // the first dip below candidateThreshold and within
+                         // ratioRuleFactor x (deepest + ratioRuleEpsilon)
+};
+
+const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept;
+void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept;
+DetectorPeriodRule getDetectorPeriodRule() noexcept;
 void setDetectorHarmonicCorrection (bool enabled) noexcept;
 bool getDetectorHarmonicCorrection() noexcept;
 
@@ -271,6 +285,11 @@ private:
         // too-high errors; it cut octave-down errors with band bleed from 29.4% to
         // 1.6% (0040 snr6, with the detector high-pass).
         static constexpr float candidateThreshold = 0.30f;
+        // DetectorPeriodRule::ratio only (a test setting, never used by the plugin):
+        // the reference values from loop 0, which found no R that passed all of its
+        // criteria (directions/2026-12-03-detector-dip-logging.md item 5.3).
+        static constexpr float ratioRuleFactor = 20.0f;
+        static constexpr float ratioRuleEpsilon = 0.003f;
         // Detector-only high-pass (the PSOLA, dry and output paths never see it).
         // 4th-order Butterworth, two biquads. 120 Hz removes most of a synth bass
         // fundamental in E2-G#2 while keeping C3-D3 voices' fundamentals; 150 Hz
@@ -309,6 +328,7 @@ private:
         TrackState trackState = TrackState::idle;
         bool periodicOn = false;
         DetectorGateMode gateMode = DetectorGateMode::single;
+        DetectorPeriodRule periodRule = DetectorPeriodRule::firstBelowThreshold;
         bool harmonicCorrectionSetting = true;
         // Reference for harmonic correction: the raw pitch of the latest frame that
         // agreed (within repeatedRawCents) with the previous frame, both with no
