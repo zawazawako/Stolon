@@ -1,5 +1,50 @@
 # VoxChord Test Log
 
+## 0.7.0 Off-axis split test: the far breakdown comes from the driving pitch, not the voicing (investigation only)
+
+Date: 2026-12-04
+
+The plugin's behaviour is unchanged and the version stays 0.7.0. No code change; the existing oracle hook (`--pitch-track`) was used.
+
+Why: Loop 1 left open whether far's breakdown comes from pitch errors or from voicing drop-outs. In the PSOLA path a drop-out does not cut the harmony: each harmony voice crossfades in 15 ms to the unshifted, latency-matched input (`SimpleChoirEngine.cpp` voiced/unvoiced split, `PsolaShifter::processBlock`). So a drop-out is heard as the harmony collapsing to the lead's pitch, which can also sound like a wavering pitch or roughness.
+
+Renders (12-02 far, Loop 1 settings: 8 voices, character 0, dry/wet 1, Glide 0.15, spread 0, output -3 dB):
+
+- as-is: byte-identical to Loop 1's far current render.
+- voicing only: the 12-02 oracle's voiced flag, the detector's pitch.
+- pitch only: the 12-02 oracle pitch, the detector's voicing.
+- both: oracle pitch and voicing.
+- The three oracle renders were played blind as X, Y, Z against the named as-is, at 0:07-0:08, 0:15, 0:20 and 0:33-0:35.
+
+User listening (2026-12-04):
+
+| condition | result |
+|---|---|
+| voicing only | no change anywhere |
+| pitch only | improved everywhere except 0:34, which keeps some distortion; more small distortions than "both" |
+| both | much improved everywhere except 0:34, which is improved but keeps slight distortion |
+
+- The user also heard the dry voice clearly in "voicing only" and "both".
+  - Cause: the oracle voicing carries the near take's consonant timing. 687 blocks (about 1.8 s) where far is singing became unvoiced, and 301 became voiced.
+  - Those vowel blocks pass through unshifted, so the output in unvoiced blocks rises from -32.6 to -29.9 dB RMS (voiced blocks stay at -28.0 dB). This is a property of the oracle, not of the plugin.
+- Reading: the pitch that drives PSOLA causes most of the breakdown. Correct voicing alone changes nothing; on top of a correct pitch it removes some small distortions.
+
+Driving pitch against the oracle (blocks where both are voiced and the oracle pitch is valid):
+
+| rule | off by more than x1.25 | 50-386 cents off |
+|---|---|---|
+| current | 8.2% (x3 472, x2 216, x1.5 148, x2/3 128, x1/2 28) | 0.1% |
+| ratio (Loop 1) | 3.4% (x2/3 128, x3 60, x2 60, x1.5 56, x1/2 28, other 88) | 3.4% |
+
+- The ratio rule clears 20 s (69% of blocks off -> 0%) but leaves errors at the other breakdown points:
+  - 8 s: 42% -> 19%, mostly x2;
+  - 34 s: 24% -> 10%, x3, x2 and x1.5.
+- This fits Loop 1, where far windows broke on both sides.
+- The x2/3 and x1/2 deviations do not change with the rule. Most of them are at 13 s, 31 s and 37 s, and 31 s is where the oracle itself is known to be wrong.
+- The 50-386 cent rise under the ratio rule is probably the oracle's own formant side dip. The oracle is the near take through the current rule (Loop 0 post-hoc).
+
+Decision: the next work stays on the pitch side (whitening, user's choice in Loop 1). Voicing is secondary.
+
 ## 0.7.0 Loop 1: blind listening result, the one-frame ratio rule is not adopted (investigation only)
 
 Date: 2026-12-04
