@@ -135,6 +135,7 @@ struct Options
     std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
     std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (current)
+    std::optional<voxchord::DetectorWhitening> whitening;   // empty = off (the plugin never whitens)
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
     bool benchYin = false;
     juce::String pitchTrackPath; // oracle pitch, one Hz value per host block (empty = detector)
@@ -199,6 +200,8 @@ void printUsage()
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
         "  --period-rule <current|ratio>        period choice among the d' dips (default: current, the plugin's).\n"
         "                             ratio: the first dip below 0.30 and within 20 x (deepest + 0.003)\n"
+        "  --whitening <off|flat|cut> log whitened d' per frame (with --log-frames; default off).\n"
+        "                             No decision reads it. cut: nu 0.33, q 0.10, 30 bands (Klapuri 2006)\n"
         "  --pitch-track <txt>        oracle pitch: drive the harmony from one line per host block,\n"
         "                             \"hz\" or \"hz,voiced\" (hz <= 0 keeps the detector's pitch; voiced\n"
         "                             1/0 forces the voiced split, -1 keeps it). The detector still\n"
@@ -446,6 +449,13 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             if (value == "current")    options.periodRule = voxchord::DetectorPeriodRule::firstBelowThreshold;
             else if (value == "ratio") options.periodRule = voxchord::DetectorPeriodRule::ratio;
             else                       return bad();
+        }
+        else if (key == "--whitening")
+        {
+            if (value == "off")       options.whitening = voxchord::DetectorWhitening::off;
+            else if (value == "flat") options.whitening = voxchord::DetectorWhitening::flat;
+            else if (value == "cut")  options.whitening = voxchord::DetectorWhitening::cut;
+            else                      return bad();
         }
         else if (key == "--probe-track")      options.probeTrackPath = value;
         else if (key == "--probe-hz")         { if (! parseRanged (value, 20.0, 5000.0, number)) return bad(); options.probeHz = number; }
@@ -1683,8 +1693,18 @@ std::string framesCsv (const RunOutput& run)
                        "p_third,p_half,p_two_thirds,p_one,p_three_halves,p_double,p_triple,n_dips";
     for (auto i = 1; i <= Diagnostics::maxDips; ++i)
         text += ",dip" + std::to_string (i) + "_lag,dip" + std::to_string (i) + "_val";
+
+    // Whitened d' columns only when whitening is on, so an off run stays byte-identical
+    // (directions/2026-12-04-w0-whitening-record.md).
+    const auto withWhitening = voxchord::getDetectorWhitening() != voxchord::DetectorWhitening::off;
+    if (withWhitening)
+    {
+        text += ",wp_third,wp_half,wp_two_thirds,wp_one,wp_three_halves,wp_double,wp_triple";
+        for (auto i = 1; i <= Diagnostics::maxDips; ++i)
+            text += ",dip" + std::to_string (i) + "_w";
+    }
     text += "\n";
-    text.reserve (text.size() + run.frames.size() * 600);
+    text.reserve (text.size() + run.frames.size() * (withWhitening ? 900 : 600));
 
     char line[512];
     for (const auto& frame : run.frames)
@@ -1717,6 +1737,28 @@ std::string framesCsv (const RunOutput& run)
             else
             {
                 text += ",,";
+            }
+        }
+
+        if (withWhitening)
+        {
+            for (const auto value : d.whitenedProbe)
+            {
+                std::snprintf (line, sizeof (line), ",%.5f", static_cast<double> (value));
+                text += line;
+            }
+
+            for (auto i = 0; i < Diagnostics::maxDips; ++i)
+            {
+                if (i < kept)
+                {
+                    std::snprintf (line, sizeof (line), ",%.5f", static_cast<double> (d.dipWhitened[static_cast<size_t> (i)]));
+                    text += line;
+                }
+                else
+                {
+                    text += ",";
+                }
             }
         }
         text += "\n";
@@ -1847,6 +1889,15 @@ std::string periodRuleDescription()
                : std::string (voxchord::getDetectorPeriodRuleName (rule));
 }
 
+// The whitened-d' logging setting (directions/2026-12-04-w0-whitening-record.md).
+std::string whiteningDescription()
+{
+    const auto mode = voxchord::getDetectorWhitening();
+    return mode == voxchord::DetectorWhitening::cut
+               ? std::string (voxchord::getDetectorWhiteningName (mode)) + " (nu 0.33, q 0.10, 30 bands)"
+               : std::string (voxchord::getDetectorWhiteningName (mode));
+}
+
 std::string machineText (const Options& options, double sampleRate, double seconds,
                          const std::string& paceDescription, const std::string& commandLine)
 {
@@ -1876,7 +1927,7 @@ std::string machineText (const Options& options, double sampleRate, double secon
     text += std::string ("yin_kernel   : ") + voxchord::getYinKernelName (voxchord::getYinKernel()) + "\n";
     text += std::string ("detector     : gate ") + voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode())
           + ", harmonic correction " + (voxchord::getDetectorHarmonicCorrection() ? "on" : "off")
-          + ", period rule " + periodRuleDescription() + "\n";
+          + ", period rule " + periodRuleDescription() + ", whitening " + whiteningDescription() + "\n";
     text += std::string ("psola_marks  : ") + voxchord::getPsolaMarkRuleName (voxchord::getPsolaMarkRule()) + "\n";
     text += settings;
     text += "command      : " + commandLine + "\n";
@@ -2514,6 +2565,8 @@ int main (int argc, char* argv[])
         voxchord::setDetectorHarmonicCorrection (*options.harmonicCorrection);
     if (options.periodRule.has_value())
         voxchord::setDetectorPeriodRule (*options.periodRule);
+    if (options.whitening.has_value())
+        voxchord::setDetectorWhitening (*options.whitening);
     if (options.psolaMarks.has_value())
         voxchord::setPsolaMarkRule (*options.psolaMarks); // read by PsolaShifter::prepare()
 
@@ -2782,10 +2835,10 @@ int main (int argc, char* argv[])
                  options.leadTune ? "on" : "off");
     std::printf ("yinKernel  : %s%s\n", voxchord::getYinKernelName (voxchord::getYinKernel()),
                  options.yinKernel.has_value() ? "" : " (plugin default)");
-    std::printf ("detector   : gate %s, harmonic correction %s, period rule %s\n",
+    std::printf ("detector   : gate %s, harmonic correction %s, period rule %s, whitening %s\n",
                  voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode()),
                  voxchord::getDetectorHarmonicCorrection() ? "on" : "off",
-                 periodRuleDescription().c_str());
+                 periodRuleDescription().c_str(), whiteningDescription().c_str());
     std::printf ("psolaMarks : %s%s\n", voxchord::getPsolaMarkRuleName (voxchord::getPsolaMarkRule()),
                  options.psolaMarks.has_value() ? "" : " (plugin default)");
     std::printf ("voice level: active RMS %.1f dBFS (50 ms windows within %.0f dB of the loudest)\n",

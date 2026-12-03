@@ -1,5 +1,86 @@
 # VoxChord Test Log
 
+## 0.7.0 W0: whitened d' recorded, veto rule rebuilt offline (investigation only)
+
+Date: 2026-12-04
+
+The plugin's behaviour is unchanged and the version stays 0.7.0. Fable 5.2 formulated the whitening and wrote the direction (directions/2026-12-04-w0-whitening-record.md); this session implemented and ran it. The rule, the grid and the criteria were fixed before any result was seen.
+
+Tools (no parameter, DSP default or UI change):
+
+- `SimpleChoirEngine`: test-only setting `setDetectorWhitening(off | flat | cut)`, read in `prepare()`. The plugin never sets it.
+  - When it is on, every analysis frame computes a whitened d' (d'w) and writes it to the frame log only. No decision reads it.
+- `Source/WhitenedPeriodicity.h/.cpp` (new):
+  - Hann window, 4096-point FFT, Klapuri 2006's 30 triangular bands with gains on the power spectrum.
+  - IFFT, division by the window's autocorrelation, then the detector's CMNDF formula.
+  - `cut`: a band holding more than q = 0.10 of the band power is attenuated (its excess in dB x 0.33); no band is raised.
+  - `flat`: gain 1, a scale check.
+  - Klapuri's band formula, nu = 0.33, the triangular power weights and the 2x zero padding were checked against the paper (section 2.1). q = 0.10 is an estimate from the proposal's model.
+- `VoxChordReplay --whitening off|flat|cut`.
+  - `frames.csv` gains 31 columns (`wp_third` ... `wp_triple`, `dip1_w` ... `dip24_w`), only when whitening is on.
+  - The setting is printed in the run header and the machine-info text.
+- Deviations from the direction:
+  - `compute()` also takes the frame length, like `YinDifferenceFft`.
+  - One A2 run failed when two parallel runs created the same folder; it was rerun alone.
+
+Checks:
+
+- Release build of `VoxChordReplay` and `VoxChordProcessorTests` by the agent. No warning in the new or changed code (only the existing C4819 and `SimpleChoirDiagnostics` warnings). ctest 2/2 passed.
+- Off: byte-identical to the b8556bd harness on an 11-28 take at 0040 snr6 and on 12-02 far, with and without `--log-frames` (25 of 25 files).
+- Flat and cut change no decision. WAV, trace and summary are byte-identical to off, and `frames.csv` matches in its first 74 columns. Checked on the same two inputs and the three S1 vowels.
+- Flat sanity (S1, frames 4-172): d'w at the true period is at most 0.0019 (i) and 0.0011 (u), both passing at 0.05. The a vowel at 82.41 Hz gives 0.0168 (report only).
+- The current rule rebuilt from the cut logs matches the logged lag on 146015 of 146021 frames (99.996%).
+
+Window (veto: keep the current dip unless its d'w >= theta, then take the next later dip with d' < 0.30 and d'w < theta):
+
+| rule | band err % | far up frames | near down % | S1 | C down % (r2 / r3) | criteria failed |
+|---|---|---|---|---|---|---|
+| current | 4.28 | 200 | 0.00 | ok | 16.81 / 6.25 | |
+| ratio R 20 (Loop 0) | 4.28 | 39 | 0.00 | ok | 24.57 / 8.22 | 5 |
+| theta 0.20 | 10.42 | 2 | 0.00 | ok | 40.86 / 18.62 | 1, 5 |
+| theta 0.30 | 8.75 | 6 | 0.06 | ok | 28.84 / 11.88 | 1, 5 |
+| theta 0.35 | 7.71 | 9 | 0.00 | ok | 24.32 / 9.94 | 1, 5 |
+| theta 0.40 | 6.61 | 28 | 0.00 | ok | 21.70 / 8.97 | 1, 5 |
+| theta 0.45 | 5.67 | 68 | 0.06 | ok | 19.88 / 7.76 | 1, 2, 5 |
+| theta 0.50 | 5.00 | 135 | 0.09 | ok | 18.34 / 7.06 | 1, 2, 5 |
+| theta 0.60 | 4.42 | 193 | 0.06 | ok | 17.09 / 6.42 | 2 |
+
+- No theta is admissible: **no window**. As fixed in the direction, W0 stops here; there is no listening step.
+- Down errors over the live-band backgrounds grow from 1886 to 3948-7039 frames for theta <= 0.40. The ratio rule did not change the band set at all.
+- Every changed frame moves to a longer lag, as designed.
+
+Report only:
+
+- Far, at the breakdown seconds (frame-level choice, before harmonic correction and the tracker):
+
+| seconds | current errors | ratio R 20 | theta 0.30 |
+|---|---|---|---|
+| 7-9 | 34.8% (x3 35) | 17.4% (x3 9) | 12.3% (x3 2) |
+| 15-16 | 21.2% | 18.2% | 18.2% |
+| 20-21 | 72.0% (x3 49) | 8.0% | 6.7% |
+| 33-36 | 23.8% (x3 13) | 19.4% | 18.5% (x3 0) |
+
+  - The remaining errors are "other" (17 frames at 7-9 s, 46 at 33-36 s) and x2/3 and x1/2 at 15 s, which no rule changes.
+- S2 (wrong frames out of 169): current 0, ratio rule 168, theta 0.20 169. From theta 0.30 up, both signals are correct (a 174.61 Hz is already correct at 0.25).
+- Low voices: low_u_pressed's 24 octave-up frames are fixed for theta <= 0.35, as with the ratio rule.
+- Near's side dip: changed on 148-367 frames for theta <= 0.30, and 13 or fewer above.
+- Distributions:
+  - d'w at the true period on correct band frames: median 0.143, 95th percentile 0.385.
+  - d'w of the dip chosen on far's upward errors: 5th percentile 0.358, median 0.492.
+  - The two ranges overlap, which is why no theta separates them.
+- Flat against d' (far and near voiced frames): the median difference is 0.000, and the 5th-95th percentile range is -0.07 to 0.10.
+
+Against the proposal's predictions:
+
+- B (off-axis upward errors) is fixed: far 200 -> 6 frames at theta 0.30.
+- A under the following bass gets worse, as predicted.
+- Over the live band it gets much worse. The proposal expected at most a small change there.
+- S2 was predicted to fail. It passes from theta 0.30 up.
+
+Build status: Release built by the agent (`VoxChordReplay`, `VoxChordProcessorTests`). The plugin itself was not rebuilt or installed.
+
+The user decides the next step.
+
 ## 0.7.0 Off-axis split test: the far breakdown comes from the driving pitch, not the voicing (investigation only)
 
 Date: 2026-12-04

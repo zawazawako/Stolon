@@ -9,6 +9,7 @@ namespace
 {
     std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::single) };
     std::atomic<int> detectorPeriodRuleSetting { static_cast<int> (DetectorPeriodRule::firstBelowThreshold) };
+    std::atomic<int> detectorWhiteningSetting { static_cast<int> (DetectorWhitening::off) };
     std::atomic<bool> detectorHarmonicCorrectionSetting { true };
     std::atomic<const float*> pitchOverrideHz { nullptr };
     std::atomic<const signed char*> pitchOverrideVoiced { nullptr };
@@ -73,6 +74,27 @@ void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept
 DetectorPeriodRule getDetectorPeriodRule() noexcept
 {
     return static_cast<DetectorPeriodRule> (detectorPeriodRuleSetting.load (std::memory_order_relaxed));
+}
+
+const char* getDetectorWhiteningName (DetectorWhitening mode) noexcept
+{
+    switch (mode)
+    {
+        case DetectorWhitening::flat: return "flat";
+        case DetectorWhitening::cut:  return "cut";
+        case DetectorWhitening::off:
+        default:                      return "off";
+    }
+}
+
+void setDetectorWhitening (DetectorWhitening mode) noexcept
+{
+    detectorWhiteningSetting.store (static_cast<int> (mode), std::memory_order_relaxed);
+}
+
+DetectorWhitening getDetectorWhitening() noexcept
+{
+    return static_cast<DetectorWhitening> (detectorWhiteningSetting.load (std::memory_order_relaxed));
 }
 
 void setDetectorHarmonicCorrection (bool enabled) noexcept
@@ -691,8 +713,11 @@ void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
     periodRule = getDetectorPeriodRule();
     harmonicCorrectionSetting = getDetectorHarmonicCorrection();
     frameLoggingEnabled = getDetectorFrameLogging();
+    whitening = getDetectorWhitening();
     if (yinKernel == YinKernel::fft)
         yinFft.prepare (frameLength);
+    if (whitening != DetectorWhitening::off)
+        whitened.prepare (frameLength, analysisRateHz);
 
     reset();
 }
@@ -725,6 +750,7 @@ void SimpleChoirEngine::SimplePitchDetector::reset() noexcept
     analysisFrame.fill (0.0f);
     difference.fill (0.0f);
     cmndf.fill (0.0f);
+    whitenedDPrime.fill (1.0f);
     frameDiagnostics = {};
 }
 
@@ -807,6 +833,9 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
         frameDiagnostics.rmsGated = rmsGated;
         frameDiagnostics.probeHz = probeHz;
         frameDiagnostics.probe.fill (-1.0f);
+        frameDiagnostics.whitening = static_cast<int> (whitening);
+        frameDiagnostics.whitenedProbe.fill (-1.0f);
+        frameDiagnostics.dipWhitened.fill (-1.0f);
     }
 
     if (rmsGated)
@@ -1000,6 +1029,11 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
                                                : 1.0f;
     }
 
+    // Test setting only: whitened d' for the frame log. Nothing below reads it.
+    if (whitening != DetectorWhitening::off)
+        whitened.compute (analysisFrame.data(), frameLength, maxTau,
+                          whitening == DetectorWhitening::cut, whitenedDPrime.data());
+
     // Voicing: the deepest dip in range (same decision as before 0.6.5).
     // Period: the first dip below candidateThreshold, descended to its minimum.
     auto deepestValue = 1.0f;
@@ -1126,6 +1160,9 @@ void SimpleChoirEngine::SimplePitchDetector::recordFrameDiagnostics (int minLag,
                 const auto index = static_cast<size_t> (record.dipCount);
                 record.dipLag[index] = static_cast<float> (tau) + getParabolicOffset (previous, value, next);
                 record.dipValue[index] = value;
+
+                if (whitening != DetectorWhitening::off)
+                    record.dipWhitened[index] = lowestWhitenedNear (static_cast<float> (tau), maxLag);
             }
 
             ++record.dipCount;
@@ -1140,8 +1177,32 @@ void SimpleChoirEngine::SimplePitchDetector::recordFrameDiagnostics (int minLag,
         const auto oraclePeriod = static_cast<float> (analysisRateHz) / probeHz;
 
         for (size_t index = 0; index < multiples.size(); ++index)
+        {
             record.probe[index] = lowestDPrimeNear (oraclePeriod * multiples[index], maxLag);
+
+            if (whitening != DetectorWhitening::off)
+                record.whitenedProbe[index] = lowestWhitenedNear (oraclePeriod * multiples[index], maxLag);
+        }
     }
+}
+
+float SimpleChoirEngine::SimplePitchDetector::lowestWhitenedNear (float tau, int maxLag) const noexcept
+{
+    if (tau <= 0.0f)
+        return -1.0f;
+
+    const auto lo = juce::jmax (2, static_cast<int> (std::floor (tau * 0.97f)));
+    const auto hi = juce::jmin (maxLag + 1, static_cast<int> (std::ceil (tau * 1.03f)));
+
+    if (lo > hi)
+        return -1.0f;
+
+    auto lowest = whitenedDPrime[static_cast<size_t> (lo)];
+
+    for (auto t = lo + 1; t <= hi; ++t)
+        lowest = juce::jmin (lowest, whitenedDPrime[static_cast<size_t> (t)]);
+
+    return lowest;
 }
 
 float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept

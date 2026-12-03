@@ -8,6 +8,7 @@
 
 #include "MidiVoiceState.h"
 #include "PsolaShifter.h"
+#include "WhitenedPeriodicity.h"
 #include "YinDifference.h"
 
 namespace voxchord
@@ -88,6 +89,19 @@ enum class DetectorPeriodRule
 const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept;
 void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept;
 DetectorPeriodRule getDetectorPeriodRule() noexcept;
+
+// Whitened d' (d'w) for the frame log. Test tools only: the plugin never sets it,
+// and no detector decision reads d'w (directions/2026-12-04-w0-whitening-record.md).
+enum class DetectorWhitening
+{
+    off = 0,
+    flat, // band gains 1: a check of the scale against d'
+    cut   // bands above 10% of the band power are attenuated (WhitenedPeriodicity)
+};
+
+const char* getDetectorWhiteningName (DetectorWhitening mode) noexcept;
+void setDetectorWhitening (DetectorWhitening mode) noexcept;
+DetectorWhitening getDetectorWhitening() noexcept;
 void setDetectorHarmonicCorrection (bool enabled) noexcept;
 bool getDetectorHarmonicCorrection() noexcept;
 
@@ -122,6 +136,10 @@ struct DetectorFrameDiagnostics
     int dipCount = 0;          // dips found; may exceed maxDips (only the first maxDips are kept)
     std::array<float, maxDips> dipLag {};   // parabolic-interpolated, in analysis-rate samples
     std::array<float, maxDips> dipValue {};
+    // Whitened d' (setDetectorWhitening); -1 = n/a, and all -1 when whitening is off.
+    int whitening = 0;                                // 0 off, 1 flat, 2 cut
+    std::array<float, probeCount> whitenedProbe {};   // lowest d'w within +-3% of T_o x m
+    std::array<float, maxDips> dipWhitened {};        // lowest d'w within +-3% of the dip's integer lag
 };
 
 // Test tools only, never set by the plugin: record DetectorFrameDiagnostics on every
@@ -261,6 +279,8 @@ private:
         void clearTracking() noexcept;
         void clearContinuityHistory() noexcept;
         float lowestDPrimeNear (float tau, int maxLag) const noexcept;
+        // Same window as lowestDPrimeNear, on whitenedDPrime; -1 if out of range.
+        float lowestWhitenedNear (float tau, int maxLag) const noexcept;
         static float computeRmsDb (const std::array<float, 2048>& frame) noexcept;
         static float getParabolicOffset (float previous, float current, float next) noexcept;
         static float centsBetween (float a, float b) noexcept;
@@ -380,6 +400,11 @@ private:
         bool frameLoggingEnabled = false;
         float probeHz = 0.0f;
         DetectorFrameDiagnostics frameDiagnostics;
+        // Whitened d' for the frame log only (directions/2026-12-04-w0-whitening-record.md).
+        // Nothing the detector decides reads it.
+        DetectorWhitening whitening = DetectorWhitening::off;
+        WhitenedPeriodicity whitened;
+        std::array<float, frameLength> whitenedDPrime {};
     };
 
     static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes, int voiceLimit) noexcept;

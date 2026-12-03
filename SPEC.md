@@ -38,7 +38,7 @@ Documentation split:
   - `--compare <dirA> <dirB>` compares two output folders (trace CSVs and WAVs, byte-identical or not, decision mismatches, pitch and output differences).
 - Plugin formats: `VST3`, `Standalone`
 - JUCE path: `../JUCE`
-- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel. `VoxChordOfflineTest` and `VoxChordShifterCompare` compile `Source/YinDifference.cpp` and link `juce::juce_dsp` as well, because they compile the engine sources directly.
+- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel. `VoxChordOfflineTest` and `VoxChordShifterCompare` compile `Source/YinDifference.cpp` and `Source/WhitenedPeriodicity.cpp` and link `juce::juce_dsp` as well, because they compile the engine sources directly.
 - MIDI input: enabled via `NEEDS_MIDI_INPUT TRUE`
 - MIDI output: disabled
 - One compatibility program is advertised with the non-empty name `Default`; no preset browser is implemented.
@@ -130,6 +130,10 @@ Documentation split:
 
 - YIN difference-function kernels used by the pitch detector: `reference` (scalar), `simd` (SSE2) and `fft` (JUCE `dsp::FFT`, default). See Pitch Detector.
 - The process-wide kernel choice (`setYinKernel` / `getYinKernel`) is read by the detector in `prepare()`. Plugin code never changes it; test tools set it before preparing a processor.
+
+`Source/WhitenedPeriodicity.h`, `Source/WhitenedPeriodicity.cpp`
+
+- Whitened d' for the detector's frame log, used only when the test setting `setDetectorWhitening` is on (see Pitch Detector). Allocates in `prepare()`; `compute()` does not allocate or lock. The plugin never turns it on.
 
 `Source/VoxChordParameters.h`, `Source/VoxChordParameters.cpp`
 
@@ -522,6 +526,9 @@ Character diagnostics:
     - `setDetectorFrameLogging` (`--log-frames`), read in `prepare()`: each analysis frame records its RMS, gate, both lags and values (selected, deepest), whether the fallback was used, and the first 24 local minima of d' below 0.6 (parabolic lag and value) with their total count. Read on the processing thread through `getDetectorFrameDiagnostics()` (no atomics). The harness writes `<run>_frames.csv`.
     - `setDipProbeTrack` (`--probe-track`, `--probe-hz`, `--probe-from-clean`): a reference pitch per host block; logged frames also record the lowest d' near 1/3, 1/2, 2/3, 1, 3/2, 2 and 3 times its period.
     - `setPitchOverrideTrack` (`--pitch-track`): one pitch (and optionally a voiced flag) per host block replaces the detected pitch after `processBlock()`, to test the rest of the chain with a known pitch. The detector still runs.
+    - `setDetectorWhitening` (`--whitening off|flat|cut`), read in `prepare()`. When it is not `off`, every analysis frame also computes a whitened d' (d'w) in `WhitenedPeriodicity`; the frame log records the lowest d'w within +-3% of each logged dip and of the 7 probe positions (31 extra `frames.csv` columns, written only when whitening is on). No detector decision reads d'w.
+      - Computation: Hann window, 4096-point FFT (2x zero padding), Klapuri 2006's 30 triangular bands (c_b = 229 (10^((b+1)/21.4) - 1) Hz), a gain per band on the power spectrum (interpolated between band centres), IFFT, division by the window's autocorrelation, then the detector's CMNDF formula.
+      - `cut`: a band holding more than 10% of the total band power is attenuated so that its excess over 10% shrinks to the power 0.33 in dB; no band is raised. `flat`: every gain is 1 (a scale check).
   - `setDetectorPeriodRule` (`VoxChordReplay --period-rule current|ratio`), read in `prepare()`, is the one test setting that changes the detector's choice. `ratio` takes the first d' dip below 0.30 that is also at most 20 x (deepest + 0.003). The plugin never sets it and always uses `current`.
 - Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (80-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
 

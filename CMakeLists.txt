@@ -58,6 +58,8 @@ target_sources(VoxChord
         Source/VoxChordParameters.h
         Source/YinDifference.cpp
         Source/YinDifference.h
+        Source/WhitenedPeriodicity.cpp
+        Source/WhitenedPeriodicity.h
         # Shared UI layer: theme, LookAndFeel and reusable parameter controls,
         # kept product-independent so sibling plugins can adopt it as-is.
         Source/UI/Theme/UiColours.h
@@ -134,7 +136,8 @@ target_sources(VoxChordOfflineTest
         Source/SimpleChoirEngine.cpp
         Source/SimpleChoirDiagnostics.cpp
         Source/MidiVoiceState.cpp
-        Source/YinDifference.cpp)
+        Source/YinDifference.cpp
+        Source/WhitenedPeriodicity.cpp)
 
 target_compile_definitions(VoxChordOfflineTest
     PRIVATE
@@ -164,7 +167,8 @@ target_sources(VoxChordShifterCompare
         Source/SimpleChoirEngine.cpp
         Source/SimpleChoirDiagnostics.cpp
         Source/MidiVoiceState.cpp
-        Source/YinDifference.cpp)
+        Source/YinDifference.cpp
+        Source/WhitenedPeriodicity.cpp)
 
 target_compile_definitions(VoxChordShifterCompare
     PRIVATE
