@@ -1,5 +1,21 @@
 # VoxChord Test Log
 
+## 0.7.0 Loop 0 follow-up: the side-dip error in near does not move the harmony pitch (investigation only)
+
+Date: 2026-12-03
+
+- User listening (2026-12-03): in the 12-02 near render (Glide None), no harmony pitch error is audible at 1.1-1.8 s, 16.8-17.3 s or 19.2-19.6 s.
+- The previous entry's prediction ("the harmony voices come out about 2 semitones flat") was wrong.
+  - In the PSOLA path, the output period is `inputPeriodSamples / currentRatio` (`PsolaShifter::placeReadyGrains`).
+  - Both come from the same detected pitch: period = rate / f_detected, ratio = f_target / f_detected. f_detected cancels, so the output period is rate / f_target.
+  - The cancellation lags by a block or two after a jump, because the period is slew-limited to ±8% per block.
+- So a detection error changes how the input is cut into grains, not the output pitch. It moves the analysis period that guides the mark search (±0.25P) and the grain width.
+- The render agrees: at 1.3, 1.6 and 17.1 s its peaks are at 132, 196, 261 and 328-331 Hz (the held C3, G3, C4, E4), not 2 semitones lower.
+- Reading (estimate):
+  - The 12% side-dip error stays inside the ±25% mark search, so marks can still land on the true periods.
+  - The larger errors (x3, x2 and x1.5 off-axis, an octave down with the band) change what each grain contains, which fits their being heard as distortion.
+- The side-dip error stays recorded, but it is not a listening problem now. The loop 0 criteria counted any error over 50 cents, which is stricter than what is audible here.
+
 ## 0.7.0 Loop 0: detector dip logging and a voice-following bass (investigation only)
 
 Date: 2026-12-03
