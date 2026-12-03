@@ -13,6 +13,10 @@ namespace
     std::atomic<const signed char*> pitchOverrideVoiced { nullptr };
     std::atomic<int> pitchOverrideCount { 0 };
     std::atomic<int> pitchOverrideHopSamples { 0 };
+    std::atomic<bool> detectorFrameLoggingSetting { false };
+    std::atomic<const float*> dipProbeHz { nullptr };
+    std::atomic<int> dipProbeCount { 0 };
+    std::atomic<int> dipProbeHopSamples { 0 };
 }
 
 void setPitchOverrideTrack (const float* hz, const signed char* voiced, int count, int hopSamples) noexcept
@@ -21,6 +25,23 @@ void setPitchOverrideTrack (const float* hz, const signed char* voiced, int coun
     pitchOverrideHopSamples.store (hopSamples, std::memory_order_relaxed);
     pitchOverrideVoiced.store (voiced, std::memory_order_relaxed);
     pitchOverrideHz.store (hz, std::memory_order_release);
+}
+
+void setDetectorFrameLogging (bool enabled) noexcept
+{
+    detectorFrameLoggingSetting.store (enabled, std::memory_order_relaxed);
+}
+
+bool getDetectorFrameLogging() noexcept
+{
+    return detectorFrameLoggingSetting.load (std::memory_order_relaxed);
+}
+
+void setDipProbeTrack (const float* hz, int count, int hopSamples) noexcept
+{
+    dipProbeCount.store (hz != nullptr ? count : 0, std::memory_order_relaxed);
+    dipProbeHopSamples.store (hopSamples, std::memory_order_relaxed);
+    dipProbeHz.store (hz, std::memory_order_release);
 }
 
 const char* getDetectorGateModeName (DetectorGateMode mode) noexcept
@@ -194,6 +215,24 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     // (independent of Glide), so hard-tune is snappy and low `tune` is gentle
     // (directions/0708_9.md item 3).
     const auto leadRetuneCoefficient = getLeadRetuneCoefficient (tune, currentSampleRate);
+
+    // Test tools only (setDipProbeTrack): the oracle pitch for the frame diagnostics'
+    // probes. Off (nullptr) in the plugin; it never changes the detector's output.
+    {
+        auto blockProbeHz = 0.0f;
+
+        if (const auto* probeTrack = dipProbeHz.load (std::memory_order_acquire))
+        {
+            const auto hop = dipProbeHopSamples.load (std::memory_order_relaxed);
+            const auto index = hop > 0 ? renderedSamples / hop : std::int64_t { -1 };
+
+            if (index >= 0 && index < dipProbeCount.load (std::memory_order_relaxed))
+                blockProbeHz = probeTrack[static_cast<size_t> (index)];
+        }
+
+        pitchDetector.setProbeHz (blockProbeHz);
+    }
+
     pitchState = pitchDetector.processBlock (dryInput);
 
     // Replay harness oracle pitch (setPitchOverrideTrack); off (nullptr) in the plugin.
@@ -634,6 +673,7 @@ void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
     yinKernel = getYinKernel();
     gateMode = getDetectorGateMode();
     harmonicCorrectionSetting = getDetectorHarmonicCorrection();
+    frameLoggingEnabled = getDetectorFrameLogging();
     if (yinKernel == YinKernel::fft)
         yinFft.prepare (frameLength);
 
@@ -668,6 +708,7 @@ void SimpleChoirEngine::SimplePitchDetector::reset() noexcept
     analysisFrame.fill (0.0f);
     difference.fill (0.0f);
     cmndf.fill (0.0f);
+    frameDiagnostics = {};
 }
 
 void SimpleChoirEngine::SimplePitchDetector::setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept
@@ -737,6 +778,19 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
 
     const auto rmsGated = state.inputRmsDb < rmsGateDb;
     auto rawPitch = 0.0f;
+
+    if (frameLoggingEnabled)
+    {
+        // Test tools only: start this frame's record (detectPitchYin() fills the YIN part).
+        const auto nextIndex = frameDiagnostics.frameIndex + 1;
+        frameDiagnostics = {};
+        frameDiagnostics.frameIndex = nextIndex;
+        frameDiagnostics.analysisRateHz = static_cast<float> (analysisRateHz);
+        frameDiagnostics.rmsDb = state.inputRmsDb;
+        frameDiagnostics.rmsGated = rmsGated;
+        frameDiagnostics.probeHz = probeHz;
+        frameDiagnostics.probe.fill (-1.0f);
+    }
 
     if (rmsGated)
     {
@@ -981,6 +1035,10 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
         state.dPrimeAtDouble = -1.0f;
         state.dPrimeAtTriple = -1.0f;
         state.dPrimeAtPrevious = -1.0f;
+
+        if (frameLoggingEnabled)
+            recordFrameDiagnostics (minLag, maxLag, -1, -1.0f, -1.0f, true);
+
         return 0.0f;
     }
 
@@ -1000,10 +1058,69 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
                                  ? lowestDPrimeNear (static_cast<float> (analysisRateHz) / state.correctionInputPitchHz, maxLag)
                                  : -1.0f;
 
+    if (frameLoggingEnabled)
+        recordFrameDiagnostics (minLag, maxLag, bestTau, interpolatedTau, current, thresholdTau < minLag);
+
     if (interpolatedTau <= 0.0f)
         return 0.0f;
 
     return static_cast<float> (analysisRateHz) / interpolatedTau;
+}
+
+void SimpleChoirEngine::SimplePitchDetector::recordFrameDiagnostics (int minLag, int maxLag, int bestTau, float interpolatedTau,
+                                                                     float selectedValue, bool fallbackUsed) noexcept
+{
+    // Test tools only (directions/2026-12-03-detector-dip-logging.md). Reads the d'
+    // computed by detectPitchYin(); changes nothing the detector decides.
+    auto& record = frameDiagnostics;
+    record.minLag = minLag;
+    record.maxLag = maxLag;
+    record.fallbackUsed = fallbackUsed;
+    record.selectedLag = bestTau >= minLag ? interpolatedTau : -1.0f;
+    record.selectedValue = bestTau >= minLag ? selectedValue : -1.0f;
+
+    auto deepestTau = minLag;
+
+    for (auto tau = minLag + 1; tau <= maxLag; ++tau)
+        if (cmndf[static_cast<size_t> (tau)] < cmndf[static_cast<size_t> (deepestTau)])
+            deepestTau = tau;
+
+    record.deepestLag = deepestTau;
+    record.deepestValue = cmndf[static_cast<size_t> (deepestTau)];
+
+    // Local minima below the ceiling, in lag order. minLag >= 2 and d' is computed up
+    // to maxLag + 1, so both neighbours exist.
+    record.dipCount = 0;
+
+    for (auto tau = minLag; tau <= maxLag; ++tau)
+    {
+        const auto previous = cmndf[static_cast<size_t> (tau - 1)];
+        const auto value = cmndf[static_cast<size_t> (tau)];
+        const auto next = cmndf[static_cast<size_t> (tau + 1)];
+
+        if (value < diagnosticDipCeiling && value < previous && value <= next)
+        {
+            if (record.dipCount < DetectorFrameDiagnostics::maxDips)
+            {
+                const auto index = static_cast<size_t> (record.dipCount);
+                record.dipLag[index] = static_cast<float> (tau) + getParabolicOffset (previous, value, next);
+                record.dipValue[index] = value;
+            }
+
+            ++record.dipCount;
+        }
+    }
+
+    if (probeHz > 0.0f)
+    {
+        constexpr std::array<float, DetectorFrameDiagnostics::probeCount> multiples {
+            1.0f / 3.0f, 0.5f, 2.0f / 3.0f, 1.0f, 1.5f, 2.0f, 3.0f
+        };
+        const auto oraclePeriod = static_cast<float> (analysisRateHz) / probeHz;
+
+        for (size_t index = 0; index < multiples.size(); ++index)
+            record.probe[index] = lowestDPrimeNear (oraclePeriod * multiples[index], maxLag);
+    }
 }
 
 float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept

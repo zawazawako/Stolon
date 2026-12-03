@@ -86,6 +86,42 @@ bool getDetectorHarmonicCorrection() noexcept;
 // tables must outlive every engine that reads them; hz == nullptr turns it off.
 void setPitchOverrideTrack (const float* hz, const signed char* voiced, int count, int hopSamples) noexcept;
 
+// Detector frame diagnostics for test tools only (directions/2026-12-03-detector-dip-logging.md).
+// Filled only when setDetectorFrameLogging (true) was set before prepare(); never read by the plugin.
+struct DetectorFrameDiagnostics
+{
+    static constexpr int maxDips = 24;
+    static constexpr int probeCount = 7; // T_o x 1/3, 1/2, 2/3, 1, 3/2, 2, 3
+    uint32_t frameIndex = 0;   // analysis frames since reset; 0 = none yet
+    float analysisRateHz = 0.0f;
+    bool rmsGated = false;
+    float rmsDb = -100.0f;
+    int minLag = 0;
+    int maxLag = 0;
+    bool fallbackUsed = false; // no dip below candidateThreshold: the global-minimum fallback chose
+    float selectedLag = -1.0f; // interpolated lag behind rawPitchHz; -1 = none
+    float selectedValue = -1.0f;
+    int deepestLag = -1;       // lag of the smallest d' in [minLag, maxLag]
+    float deepestValue = -1.0f;
+    float probeHz = 0.0f;      // oracle pitch used for the probes; 0 = none
+    std::array<float, probeCount> probe {}; // lowest d' within +-3% of T_o x m; -1 = n/a
+    int dipCount = 0;          // dips found; may exceed maxDips (only the first maxDips are kept)
+    std::array<float, maxDips> dipLag {};   // parabolic-interpolated, in analysis-rate samples
+    std::array<float, maxDips> dipValue {};
+};
+
+// Test tools only, never set by the plugin: record DetectorFrameDiagnostics on every
+// analysis frame. Read in SimplePitchDetector::prepare(), like the gate mode. Default off.
+void setDetectorFrameLogging (bool enabled) noexcept;
+bool getDetectorFrameLogging() noexcept;
+
+// Test tools only, never set by the plugin: the oracle pitch for the frame
+// diagnostics' probes (d' at multiples of the oracle period). Same layout as
+// setPitchOverrideTrack: one entry per `hopSamples` input samples since the engine's
+// last reset(); entries <= 0 mean no probe; hz == nullptr turns it off. The table
+// must outlive every engine that reads it. It never changes the detector's output.
+void setDipProbeTrack (const float* hz, int count, int hopSamples) noexcept;
+
 struct PitchShifterSelfTestModeSummary
 {
     bool hasRun = false;
@@ -127,6 +163,8 @@ public:
                  bool psolaEnabled = false) noexcept;
     float getLastDetectedInputFrequencyHz() const noexcept { return lastDetectedInputFrequencyHz; }
     PitchState getPitchState() const noexcept { return pitchState; }
+    // Test tools only: call from the thread that runs render().
+    const DetectorFrameDiagnostics& getDetectorFrameDiagnostics() const noexcept { return pitchDetector.getFrameDiagnostics(); }
     void resetRatioClampHitCount() noexcept { ratioClampHitCounter.store (0, std::memory_order_relaxed); }
 
 private:
@@ -195,6 +233,9 @@ private:
         void reset() noexcept;
         void setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept;
         PitchState processBlock (const juce::AudioBuffer<float>& input) noexcept;
+        // Frame diagnostics (test tools only; directions/2026-12-03-detector-dip-logging.md).
+        void setProbeHz (float hz) noexcept { probeHz = hz; }
+        const DetectorFrameDiagnostics& getFrameDiagnostics() const noexcept { return frameDiagnostics; }
 
     private:
         void analyseFrame() noexcept;
@@ -310,6 +351,15 @@ private:
         // (directions/2026-11-28-yin-kernels.md).
         YinKernel yinKernel = YinKernel::fft;
         YinDifferenceFft yinFft;
+        // Frame diagnostics (test tools only; directions/2026-12-03-detector-dip-logging.md).
+        // A dip is a local minimum of d' below this value: the highest cap of the rules
+        // compared offline is 0.5, plus a margin.
+        static constexpr float diagnosticDipCeiling = 0.6f;
+        void recordFrameDiagnostics (int minLag, int maxLag, int bestTau, float interpolatedTau,
+                                     float selectedValue, bool fallbackUsed) noexcept;
+        bool frameLoggingEnabled = false;
+        float probeHz = 0.0f;
+        DetectorFrameDiagnostics frameDiagnostics;
     };
 
     static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes, int voiceLimit) noexcept;

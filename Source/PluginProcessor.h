@@ -90,6 +90,9 @@ public:
     int getCurrentVoiceLimit() const noexcept;
     float getDetectedInputPitchHz() const noexcept;
     voxchord::PitchState getPitchState() const noexcept;
+    // Test tools only: call from the thread that runs processBlock (no atomics; the
+    // plugin's UI never calls it). directions/2026-12-03-detector-dip-logging.md
+    voxchord::DetectorFrameDiagnostics getDetectorFrameDiagnostics() const noexcept { return choirEngine.getDetectorFrameDiagnostics(); }
     voxchord::PitchShifterSelfTestSummary getPitchShifterSelfTestSummary() const noexcept;
     const voxchord::LevelMeterState& getLevelMeterState() const noexcept { return meters; }
     bool isMonoOutputEnabledForUi() const noexcept;

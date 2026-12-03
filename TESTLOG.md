@@ -1,5 +1,141 @@
 # VoxChord Test Log
 
+## 0.7.0 Loop 0: detector dip logging and a voice-following bass (investigation only)
+
+Date: 2026-12-03
+
+The plugin's behaviour is unchanged and the version stays 0.7.0. The analysis criteria (item 5 of the direction) were fixed before any rule was tried.
+
+Tools (no parameter, DSP default or UI change):
+
+- `SimpleChoirEngine`: two test-only process-wide settings, set only by the harness. No choice the detector makes reads them.
+  - `setDetectorFrameLogging`: each analysis frame records its gate, the selected and deepest lag and value, the fallback flag, and the first 24 local minima of d' below 0.6 (parabolic lag and value).
+  - `setDipProbeTrack`: a reference pitch per host block. The frame also records the lowest d' near 1/3, 1/2, 2/3, 1, 3/2, 2 and 3 times its period.
+- `VoxChordReplay`:
+  - `--log-frames` writes `<run>_frames.csv`.
+  - `--probe-track`, `--probe-hz`, `--probe-from-clean`. With the last one, the clean run's valid raw pitch becomes the reference for the interferer run.
+  - `--interferer follow-bass --bass-ratio <2|3>`: a periodic bass (8 harmonics at 1/k) playing the sung note an octave (2) or a twelfth (3) below.
+    - Notes come from the clean run's valid raw pitch, quantised to the take's own tuning with a 50 ms hold.
+    - The phase is continuous.
+  - `--voice-synth <a|i|u>:<hz>`: the regression test's synthetic vowel.
+- `tests/SyntheticSignals.h`: the regression test's vowel and bass generators, moved unchanged so the harness can use them.
+
+Checks:
+
+- Release build of `VoxChordReplay` and `VoxChordProcessorTests` by the agent. ctest 2/2 passed.
+- The only compiler warning in the changed files is C4819 in `SimpleChoirEngine.cpp`. It comes from an em dash already in HEAD.
+- Behaviour unchanged. One 11-28 take at 0040 snr6 and the 12-02 far take give byte-identical WAV and trace CSV against the 78ec98b harness, with and without `--log-frames`.
+
+Material (all at dry/wet 1, frames logged):
+
+- A1: the four 11-28 takes over the live-band backgrounds 0040 (SNR 6 and 12 dB) and 0128 (SNR 6). The reference is the clean run.
+- A2: the 19 takes of 11-29 under the same three conditions, with the 48 kHz band segments.
+  - The first run gave them the 44.1 kHz segments. The harness refused that, and the set was rerun.
+- B: the 12-02 far and near takes. The reference is the 12-02 oracle pitch.
+- S1: the regression test's vowels: i at 130.81 Hz, u at 146.83 Hz, a at 82.41 Hz.
+- S2: the regression test's vowel a at 196 and 174.61 Hz, with an exact bass an octave below at SNR 0.
+- C (held out for the decision): the four 11-28 takes and 12-02 near, with the follow-bass at ratios 2 and 3 and SNR 0, 6 and 12 dB.
+
+Rule under test (the "ratio rule", from the third survey): take the first dip with d' <= min(cap, R * (deepest + 0.003)). The current rule takes the first dip below 0.30.
+
+Results against the pre-registered criteria:
+
+- Sanity check: the current rule, rebuilt from the dip lists, matches the logged lag on 146015 of 146021 non-fallback frames (99.996%).
+- Window search with cap 0.30. An R is admissible only if all four criteria hold:
+  1. band errors <= current + 0.2 pt;
+  2. far upward-error frames <= 25% of current;
+  3. near errors <= current + 0.2 pt;
+  4. every S1 frame correct.
+
+| R | band err % | far upward frames | near err % | criteria failed |
+|---|---|---|---|---|
+| current | 4.28 | 200 | 1.63 | |
+| 4 | 5.27 | 4 | 13.80 | 1, 3 |
+| 6 | 4.41 | 8 | 13.05 | 3 |
+| 12 | 4.28 | 20 | 11.45 | 3 |
+| 20 | 4.28 | 39 | 9.85 | 3 |
+| 24 | 4.28 | 49 | 9.19 | 3 |
+| 27 | 4.28 | 58 | 8.56 | 2, 3 |
+| 50 | 4.28 | 126 | 2.73 | 2, 3 |
+
+- No R is admissible, so there is no window.
+- Cap 0.5 (reference only), for R from 6 to 50:
+  - band errors 3.0-3.3%;
+  - down errors 1886 -> 123-253 frames;
+  - upward errors 36 -> 611-989 frames;
+  - near still fails.
+- Held-out set C at R = 20. With no window, this is for reference only. Down errors, SNR 6 + 12 pooled:
+  - Bass an octave below: 16.81% -> 24.57% (+7.8 pt).
+  - Bass a twelfth below: 6.25% -> 8.22% (+2.0 pt).
+  - Both exceed the +1.0 pt limit, so the rule would have failed.
+  - At SNR 0: 68.1% -> 75.6% and 35.0% -> 40.3%.
+- S2: the current rule is correct on every frame from the 4th. The ratio rule is wrong on 168 of 169.
+- The follow-bass in practice:
+  - The 11-28 takes are sung 4-7 cents sharp of 440 Hz tuning, with 16-22 note changes each.
+  - 12-02 near is 2 cents flat, with 103 note changes.
+
+Distributions (not used for the decision):
+
+- Correct frames, q = d'(T) / (min(d'(2T), d'(3T)) + 0.003):
+  - band: median 1.03, 1st percentile 0.36;
+  - follow-bass an octave below: median 3.3-14.8, 1st percentile 0.43-0.61.
+  - A real voice keeps some margin even over an exact bass. The synthetic S2 signal keeps none: its d'(2T) is about 0.0001.
+- Far upward-error frames, d'(T/n) / (d'(T) + 0.003):
+  - x3: median 35 (min 5.2);
+  - x2: median 54 (min 12.5).
+  - On the x1.5 frames d'(2T/3) is below d'(T) (0.13-0.17). The reference may be wrong there, the known limit of the near-guided oracle.
+- Far voicing drop-outs (the oracle says voiced, the detector is not periodic):
+
+| near | drop-outs | RMS gate | deepest >= 0.25 |
+|---|---|---|---|
+| 8 s | 17 of 78 | 9 | 8 |
+| 15 s | 18 of 83 | 12 | 6 |
+| 37 s | 21 of 67 | 7 | 14 |
+
+Post-hoc checks (not pre-registered; they do not change the result above):
+
+- Every reference comes from the current rule, so the current rule's own errors are in it.
+- On clean voice, the ratio rule changes the choice in only a few takes. In each spectrum spot check the spectrum supports the ratio rule:
+  - 12-02 near: 265 of 3043 voiced frames (8.7%).
+    - The current rule takes a side dip just before the period. A strong formant near 3 kHz causes it: 48000 / (144.6 - 128.5) = 2.98 kHz.
+    - E4 (328 Hz; harmonics at 328, 656 ... 2622, 2947 Hz) is read as about 370 Hz.
+    - Harmonic correction repairs none of these frames.
+    - Main segments: 1.13-1.78 s, 16.84-17.33 s and 19.17-19.58 s.
+  - 11-29 fal_i (108 frames) and register_leaps_i (110): the same side dip. The true pitch is 255-258 Hz; it is read as 275-280 Hz.
+  - 11-29 low_u_pressed, low_u_far and low_i_breathy (30 frames): an octave up. The true pitch is about 100 Hz; it is read as 200 Hz.
+  - No other take changes.
+- On near, the ratio rule's period on every changed frame has a dip below 0.1 at twice its lag. The current choice never does. So criterion 3 failed only because the reference holds these current-rule errors.
+- The rise in down errors in C does not come from the reference. Counting only frames where both rules agree on the clean run, the octave-below bass gives:
+  - 15.3% -> 23.4% at R = 20;
+  - 15.1% -> 32.3% at R = 12, the window centre if criterion 3 were dropped.
+
+Conclusion:
+
+- A one-frame ratio rule cannot tell an H1-weak voice from a voice over a bass that doubles it an octave or a twelfth below. Any R that fixes far's upward errors adds downward errors under the following bass. This holds for a real voice, not only for the synthetic signal.
+- As fixed in the direction (item 5.3), loop 1 still prepares the current rule and the ratio rule side by side for blind listening, and the user decides.
+  - The regression test stays unless the user adopts the rule by ear.
+- New finding: the current rule also errs on clean on-axis voice, through a formant side dip just before the period (+100 to +580 cents).
+  - The earlier picture of the detector's errors did not include this type.
+  - It is a candidate for a check of its own (for example a dip at twice the chosen lag), to be designed separately.
+
+12-03 same-instant comparison (near against far at the same moments of the melody):
+
+- The vowel decides which harmonic is strongest; it raises H3.
+- Singing off-axis lowers H1 relative to H3 by a steady 9-12 dB.
+- No room notch is needed to explain this (an estimate).
+
+Glide check (user, 2026-12-03):
+
+- The far track's rack shows Glide Weak. The earlier "None" screenshot was of the near track's rack. Not a bug.
+
+Build status:
+
+- `VoxChordReplay` and `VoxChordProcessorTests` Release built by the agent. The plugin itself was not rebuilt or installed.
+
+User verification pending:
+
+- Listen to the 12-02 near render at 1.1-1.8 s, 16.8-17.3 s and 19.2-19.6 s. If the detector reads E4 as about F#4 there, the harmony voices come out about 2 semitones flat on those notes.
+
 ## 0.7.0 Off-axis singing in a quiet room: an oracle pitch test shows detection errors cause the distortion (investigation only)
 
 Date: 2026-12-03

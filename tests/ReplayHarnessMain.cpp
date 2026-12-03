@@ -28,6 +28,7 @@
 #include "../Source/PluginProcessor.h"
 #include "../Source/YinDifference.h"
 #include "ReplayPlatform.h"
+#include "SyntheticSignals.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
 
@@ -68,7 +69,9 @@ constexpr float runawayLimit = 8.0f;
 constexpr int exitFailure = 1;
 constexpr int exitUsage = 2;
 
-enum class InterfererType { none, white, pink, brown, tone, band, bg };
+// followBass: a perfectly periodic bass that follows the sung note
+// (directions/2026-12-03-detector-dip-logging.md); built after the clean run.
+enum class InterfererType { none, white, pink, brown, tone, band, bg, followBass };
 
 const char* interfererName (InterfererType type)
 {
@@ -81,6 +84,7 @@ const char* interfererName (InterfererType type)
         case InterfererType::tone:  return "tone";
         case InterfererType::band:  return "band";
         case InterfererType::bg:    return "bg";
+        case InterfererType::followBass: return "follow-bass";
     }
     return "none";
 }
@@ -133,6 +137,14 @@ struct Options
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
     bool benchYin = false;
     juce::String pitchTrackPath; // oracle pitch, one Hz value per host block (empty = detector)
+
+    // Detector frame diagnostics (directions/2026-12-03-detector-dip-logging.md)
+    bool logFrames = false;
+    juce::String probeTrackPath;   // oracle for the d' probes, one Hz value per host block
+    std::optional<double> probeHz; // constant oracle
+    bool probeFromClean = false;   // oracle = the clean run's raw pitch (runs with interference)
+    juce::String voiceSynth;       // "<a|i|u>:<hz>", synthetic vowel instead of --voice
+    int bassRatio = 2;             // follow-bass: note frequency / ratio
 };
 
 const char* const characterNames[] = { "warm", "bright", "vowel", "digital" };
@@ -188,6 +200,21 @@ void printUsage()
         "                             \"hz\" or \"hz,voiced\" (hz <= 0 keeps the detector's pitch; voiced\n"
         "                             1/0 forces the voiced split, -1 keeps it). The detector still\n"
         "                             runs, so raw/corrected in the trace are its own\n"
+        "\n"
+        "detector frame diagnostics (directions/2026-12-03-detector-dip-logging.md; never change the output)\n"
+        "  --log-frames               write <run>_frames.csv: one row per analysis frame with the d' dips\n"
+        "                             (local minima below 0.6, up to 24), the deepest dip, and d' at the\n"
+        "                             oracle period x 1/3, 1/2, 2/3, 1, 3/2, 2, 3 when an oracle is given\n"
+        "  --probe-track <txt>        oracle pitch for the probes, one line per host block (first field, Hz)\n"
+        "  --probe-hz <f>             constant oracle pitch\n"
+        "  --probe-from-clean         oracle = the clean run's raw pitch (confidence >= 0.75, 80-900 Hz),\n"
+        "                             for the run with interference; the clean run gets no probes\n"
+        "  --voice-synth <a|i|u>:<hz> synthetic vowel (the regression tests' generator), 44.1 kHz,\n"
+        "                             --length seconds (default 2.0), instead of --voice\n"
+        "  --interferer follow-bass   saw-like bass (harmonics 1-8, 1/k) on the sung note / --bass-ratio:\n"
+        "                             with --probe-hz, probe-hz / ratio throughout; otherwise the clean\n"
+        "                             run's raw pitch, quantized to the take's own tuning, held 50 ms\n"
+        "  --bass-ratio <2|3>         follow-bass an octave (2, default) or a twelfth (3) below\n"
         "\n"
         "pitch shifter\n"
         "  --psola-marks <peak|correlation>     PSOLA analysis-mark rule (default: the plugin's, correlation)\n");
@@ -258,6 +285,18 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
         if (key == "--bench-yin")
         {
             options.benchYin = true;
+            continue;
+        }
+
+        if (key == "--log-frames")
+        {
+            options.logFrames = true;
+            continue;
+        }
+
+        if (key == "--probe-from-clean")
+        {
+            options.probeFromClean = true;
             continue;
         }
 
@@ -339,7 +378,7 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
         {
             const InterfererType types[] = { InterfererType::none, InterfererType::white, InterfererType::pink,
                                              InterfererType::brown, InterfererType::tone, InterfererType::band,
-                                             InterfererType::bg };
+                                             InterfererType::bg, InterfererType::followBass };
             auto found = false;
             for (const auto type : types)
             {
@@ -398,6 +437,23 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             if (value == "on")       options.harmonicCorrection = true;
             else if (value == "off") options.harmonicCorrection = false;
             else                     return bad();
+        }
+        else if (key == "--probe-track")      options.probeTrackPath = value;
+        else if (key == "--probe-hz")         { if (! parseRanged (value, 20.0, 5000.0, number)) return bad(); options.probeHz = number; }
+        else if (key == "--bass-ratio")
+        {
+            if (value != "2" && value != "3")
+                return bad();
+            options.bassRatio = value.getIntValue();
+        }
+        else if (key == "--voice-synth")
+        {
+            const auto vowelName = value.upToFirstOccurrenceOf (":", false, false).trim();
+            const auto hzText = value.fromFirstOccurrenceOf (":", false, false);
+            if ((vowelName != "a" && vowelName != "i" && vowelName != "u")
+                || ! parseRanged (hzText, 40.0, 1000.0, number))
+                return bad();
+            options.voiceSynth = value.trim();
         }
         else
         {
@@ -698,6 +754,7 @@ std::vector<float> makeInterferer (InterfererType type, size_t length, double sa
     switch (type)
     {
         case InterfererType::none:
+        case InterfererType::followBass: // built from the clean run by makeFollowBass()
             break;
 
         case InterfererType::white:
@@ -882,6 +939,7 @@ struct RunConfig
     float snrDb = 20.0f;
     std::optional<float> bleedDb;
     float bleedMs = 15.0f;
+    int bassRatio = 2; // follow-bass only
 };
 
 std::string formatNumber (float value)
@@ -896,7 +954,10 @@ std::string formatNumber (float value)
 std::string makeRunName (const RunConfig& config)
 {
     std::string name;
-    if (config.interferer != InterfererType::none)
+    if (config.interferer == InterfererType::followBass)
+        name = std::string (interfererName (config.interferer)) + "_r" + std::to_string (config.bassRatio)
+             + "_snr" + formatNumber (config.snrDb);
+    else if (config.interferer != InterfererType::none)
         name = std::string (interfererName (config.interferer)) + "_snr" + formatNumber (config.snrDb);
 
     if (config.bleedDb.has_value())
@@ -919,6 +980,15 @@ struct BlockRecord
     float outPeak = 0.0f;
 };
 
+// One detector analysis frame (--log-frames), with the pitch state after its block.
+struct FrameRecord
+{
+    size_t block = 0;
+    double timeSeconds = 0.0; // start of the block in which the frame was analysed
+    voxchord::DetectorFrameDiagnostics diagnostics;
+    voxchord::PitchState state;
+};
+
 struct RunOutput
 {
     std::vector<BlockRecord> blocks;
@@ -926,6 +996,8 @@ struct RunOutput
     std::vector<float> outLeft;
     std::vector<float> outRight;
     int runawaySamples = 0;
+    std::vector<FrameRecord> frames; // --log-frames only
+    int framesMissed = 0;            // more than one frame in a block (block > hop)
 };
 
 // What the pitch detector did in a block. It analyses whenever the running
@@ -1073,6 +1145,25 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
         record.state = processor->getPitchState();
         gate = record.state.voiced;
 
+        if (options.logFrames)
+        {
+            const auto diagnostics = processor->getDetectorFrameDiagnostics();
+            const auto lastIndex = run.frames.empty() ? 0u : run.frames.back().diagnostics.frameIndex;
+
+            if (diagnostics.frameIndex != lastIndex)
+            {
+                if (diagnostics.frameIndex > lastIndex + 1)
+                    run.framesMissed += static_cast<int> (diagnostics.frameIndex - lastIndex - 1);
+
+                FrameRecord frame;
+                frame.block = blockIndex;
+                frame.timeSeconds = static_cast<double> (start) / sampleRate;
+                frame.diagnostics = diagnostics;
+                frame.state = record.state;
+                run.frames.push_back (frame);
+            }
+        }
+
         record.timeSeconds = static_cast<double> (start) / sampleRate;
         record.inRmsDb = static_cast<float> (meanSquareDb (sumIn, static_cast<size_t> (block)));
         record.voiceActive = blockActive[blockIndex];
@@ -1105,6 +1196,130 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
     }
 
     return run;
+}
+
+// ---------------------------------------------------------------------------
+// Voice-following bass (directions/2026-12-03-detector-dip-logging.md, item 3.4)
+// ---------------------------------------------------------------------------
+constexpr int followBassHarmonics = 8;          // as makeBass in the regression tests
+constexpr double followBassHoldSeconds = 0.050; // a new note must last this long before the bass moves
+constexpr float oracleMinConfidence = 0.75f;    // SimpleChoirEngine.h confidenceThreshold
+constexpr float oracleMinHz = 80.0f;            // detector range
+constexpr float oracleMaxHz = 900.0f;
+
+bool isValidOracleBlock (const voxchord::PitchState& state)
+{
+    return state.confidence >= oracleMinConfidence && state.rawPitchHz >= oracleMinHz && state.rawPitchHz <= oracleMaxHz;
+}
+
+struct FollowBassInfo
+{
+    double tuningCents = 0.0;    // the take's median deviation from 440 Hz equal temperament
+    int noteChanges = 0;
+    double startSeconds = -1.0;  // first sounding sample; < 0 = never sounded
+};
+
+// A perfectly periodic saw-like bass (harmonics 1..8, amplitude 1/k, phase continuous,
+// no envelope) at the sung note / ratio. With constantHz it is constantHz / ratio from
+// sample 0, which reproduces the regression tests' voice-over-bass signal. Otherwise
+// the note comes from the clean run: each valid block's raw pitch is quantized to the
+// nearest semitone of the take's own tuning, and the bass moves to a new note only after
+// that note has lasted followBassHoldSeconds of consecutive valid blocks. Rests and
+// invalid blocks keep the last note. Raw level: the caller scales it to the SNR.
+std::vector<float> makeFollowBass (size_t length, double sampleRate, int block, int ratio,
+                                   std::optional<double> constantHz, const RunOutput* clean, FollowBassInfo& info)
+{
+    std::vector<float> out (length, 0.0f);
+    std::vector<double> blockHz ((length + static_cast<size_t> (block) - 1) / static_cast<size_t> (block), 0.0);
+
+    if (constantHz.has_value())
+    {
+        std::fill (blockHz.begin(), blockHz.end(), *constantHz / ratio);
+    }
+    else if (clean != nullptr)
+    {
+        std::vector<double> deviations;
+        for (const auto& b : clean->blocks)
+        {
+            if (! isValidOracleBlock (b.state))
+                continue;
+            const auto cents = 1200.0 * std::log2 (static_cast<double> (b.state.rawPitchHz) / 440.0);
+            deviations.push_back (cents - 100.0 * std::round (cents / 100.0));
+        }
+
+        if (! deviations.empty())
+        {
+            std::nth_element (deviations.begin(), deviations.begin() + static_cast<std::ptrdiff_t> (deviations.size() / 2), deviations.end());
+            info.tuningCents = deviations[deviations.size() / 2];
+        }
+
+        const auto referenceHz = 440.0 * std::pow (2.0, info.tuningCents / 1200.0);
+        const auto holdBlocks = static_cast<int> (std::ceil (followBassHoldSeconds * sampleRate / block));
+        auto currentNote = std::numeric_limits<int>::min();
+        auto candidateNote = std::numeric_limits<int>::min();
+        auto candidateBlocks = 0;
+
+        for (size_t b = 0; b < blockHz.size() && b < clean->blocks.size(); ++b)
+        {
+            const auto& state = clean->blocks[b].state;
+
+            if (isValidOracleBlock (state))
+            {
+                const auto note = static_cast<int> (std::lround (12.0 * std::log2 (static_cast<double> (state.rawPitchHz) / referenceHz)));
+
+                if (currentNote == std::numeric_limits<int>::min())
+                {
+                    currentNote = note;
+                }
+                else if (note == currentNote)
+                {
+                    candidateBlocks = 0;
+                }
+                else
+                {
+                    candidateBlocks = note == candidateNote ? candidateBlocks + 1 : 1;
+                    candidateNote = note;
+
+                    if (candidateBlocks >= holdBlocks)
+                    {
+                        currentNote = note;
+                        candidateBlocks = 0;
+                        ++info.noteChanges;
+                    }
+                }
+            }
+            else
+            {
+                candidateBlocks = 0;
+            }
+
+            if (currentNote != std::numeric_limits<int>::min())
+                blockHz[b] = referenceHz * std::pow (2.0, currentNote / 12.0) / ratio;
+        }
+    }
+
+    auto phase = 0.0; // cycles
+    const auto twoPi = juce::MathConstants<double>::twoPi;
+
+    for (size_t n = 0; n < length; ++n)
+    {
+        const auto hz = blockHz[n / static_cast<size_t> (block)];
+        if (hz <= 0.0)
+            continue;
+
+        if (info.startSeconds < 0.0)
+            info.startSeconds = static_cast<double> (n) / sampleRate;
+
+        auto sample = 0.0;
+        for (auto k = 1; k <= followBassHarmonics; ++k)
+            sample += std::sin (twoPi * k * phase) / k;
+        out[n] = static_cast<float> (sample);
+
+        phase += hz / sampleRate;
+        phase -= std::floor (phase);
+    }
+
+    return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1445,6 +1660,57 @@ std::string traceCsv (const RunOutput& run)
                        static_cast<unsigned> (s.psolaMarkCount), static_cast<unsigned> (s.psolaMarkFallbackCount),
                        static_cast<unsigned> (s.psolaMarkSlipCount));
         text += line;
+    }
+
+    return text;
+}
+
+// One row per detector analysis frame (--log-frames).
+std::string framesCsv (const RunOutput& run)
+{
+    using Diagnostics = voxchord::DetectorFrameDiagnostics;
+    std::string text = "frame,block,time_s,analysis_rate,rms_db,gated,fallback,selected_lag,selected_val,raw_hz,"
+                       "confidence,periodic,voiced,hc_mode,corrected_hz,deepest_lag,deepest_val,oracle_hz,"
+                       "p_third,p_half,p_two_thirds,p_one,p_three_halves,p_double,p_triple,n_dips";
+    for (auto i = 1; i <= Diagnostics::maxDips; ++i)
+        text += ",dip" + std::to_string (i) + "_lag,dip" + std::to_string (i) + "_val";
+    text += "\n";
+    text.reserve (text.size() + run.frames.size() * 600);
+
+    char line[512];
+    for (const auto& frame : run.frames)
+    {
+        const auto& d = frame.diagnostics;
+        const auto& s = frame.state;
+        std::snprintf (line, sizeof (line),
+                       "%u,%zu,%.4f,%.0f,%.2f,%d,%d,%.3f,%.5f,%.2f,%.4f,%d,%d,%d,%.2f,%d,%.5f,%.2f,"
+                       "%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%d",
+                       d.frameIndex, frame.block, frame.timeSeconds, static_cast<double> (d.analysisRateHz),
+                       static_cast<double> (d.rmsDb), d.rmsGated ? 1 : 0, d.fallbackUsed ? 1 : 0,
+                       static_cast<double> (d.selectedLag), static_cast<double> (d.selectedValue),
+                       static_cast<double> (s.rawPitchHz), static_cast<double> (s.confidence), s.periodic ? 1 : 0,
+                       s.voiced ? 1 : 0, s.harmonicCorrectionMode, static_cast<double> (s.correctedPitchHz),
+                       d.deepestLag, static_cast<double> (d.deepestValue), static_cast<double> (d.probeHz),
+                       static_cast<double> (d.probe[0]), static_cast<double> (d.probe[1]), static_cast<double> (d.probe[2]),
+                       static_cast<double> (d.probe[3]), static_cast<double> (d.probe[4]), static_cast<double> (d.probe[5]),
+                       static_cast<double> (d.probe[6]), d.dipCount);
+        text += line;
+
+        const auto kept = std::min (d.dipCount, Diagnostics::maxDips);
+        for (auto i = 0; i < Diagnostics::maxDips; ++i)
+        {
+            if (i < kept)
+            {
+                std::snprintf (line, sizeof (line), ",%.3f,%.5f", static_cast<double> (d.dipLag[static_cast<size_t> (i)]),
+                               static_cast<double> (d.dipValue[static_cast<size_t> (i)]));
+                text += line;
+            }
+            else
+            {
+                text += ",,";
+            }
+        }
+        text += "\n";
     }
 
     return text;
@@ -2138,7 +2404,8 @@ int runCompare (const Options& options)
     {
         const auto fileName = file.getFileName();
         if (fileName == "summary.csv" || fileName == "cpu_summary.csv"
-            || fileName.startsWith ("compare_") || fileName.endsWith ("_timing.csv"))
+            || fileName.startsWith ("compare_") || fileName.endsWith ("_timing.csv")
+            || fileName.endsWith ("_frames.csv"))
             continue;
 
         if (! dirB.getChildFile (fileName).existsAsFile())
@@ -2262,6 +2529,46 @@ int main (int argc, char* argv[])
                      static_cast<int> (pitchTrack.size()), hasVoicing ? " with voicing" : "", options.blockSize);
     }
 
+    // Detector frame diagnostics (directions/2026-12-03-detector-dip-logging.md).
+    {
+        const auto probeSources = (options.probeTrackPath.isNotEmpty() ? 1 : 0) + (options.probeHz.has_value() ? 1 : 0)
+                                + (options.probeFromClean ? 1 : 0);
+        if (probeSources > 1)
+            return usageError ("use only one of --probe-track, --probe-hz and --probe-from-clean");
+        if (probeSources > 0 && ! options.logFrames)
+            return usageError ("--probe-track / --probe-hz / --probe-from-clean need --log-frames");
+        if (options.voiceSynth.isNotEmpty() && options.voicePath.isNotEmpty())
+            return usageError ("--voice-synth and --voice cannot be used together");
+        if (options.logFrames && (options.matrix || options.cpuMatrix))
+            return usageError ("--log-frames cannot be combined with --matrix or --cpu-matrix");
+    }
+
+    // Probe table; kept alive until main() returns. The clean run's probes come from
+    // --probe-track or --probe-hz; --probe-from-clean rebuilds it for the run with interference.
+    static std::vector<float> probeTrack;
+
+    if (options.logFrames)
+    {
+        voxchord::setDetectorFrameLogging (true); // read by SimplePitchDetector::prepare()
+
+        if (options.probeTrackPath.isNotEmpty())
+        {
+            const auto file = resolvePath (options.probeTrackPath);
+            if (! file.existsAsFile())
+                return usageError ("--probe-track file not found: " + file.getFullPathName());
+
+            juce::StringArray lines;
+            file.readLines (lines);
+            for (const auto& line : lines)
+                if (line.trim().isNotEmpty())
+                    probeTrack.push_back (juce::StringArray::fromTokens (line, ",", "")[0].trim().getFloatValue());
+
+            voxchord::setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), options.blockSize);
+            std::printf ("probe track: %d values, one per %d-sample block\n",
+                         static_cast<int> (probeTrack.size()), options.blockSize);
+        }
+    }
+
     if (options.benchYin)
         return runYinBench();
 
@@ -2319,6 +2626,21 @@ int main (int argc, char* argv[])
             std::printf ("warning: %s has %d channels; only ch0 is used\n",
                          file.getFileName().toRawUTF8(), voice.fileChannels);
     }
+    else if (options.voiceSynth.isNotEmpty())
+    {
+        using namespace voxchord::testsignals;
+        const auto vowelName = options.voiceSynth.upToFirstOccurrenceOf (":", false, false).trim();
+        const auto f0 = options.voiceSynth.fromFirstOccurrenceOf (":", false, false).trim().getDoubleValue();
+        const auto& vowel = vowelName == "i" ? vowelI : vowelName == "u" ? vowelU : vowelA;
+        const auto seconds = options.lengthSeconds > 0.0 ? options.lengthSeconds : 2.0;
+        const auto samples = static_cast<int> (std::llround (seconds * syntheticSampleRate));
+
+        voice.samples = makeVowel (f0, vowel, samples, syntheticSampleRate, 0.1);
+        voice.sampleRate = syntheticSampleRate;
+        voiceName = "synth_" + vowelName + "_" + juce::String (f0, 2).replaceCharacter ('.', 'p');
+        voiceDescription = "synthetic vowel " + vowelName + " at " + juce::String (f0, 2) + " Hz, "
+                         + juce::String (seconds, 2) + " s (regression-test generator)";
+    }
     else
     {
         voice = makeSyntheticVoice();
@@ -2327,6 +2649,18 @@ int main (int argc, char* argv[])
 
     const auto sampleRate = voice.sampleRate;
     const auto block = options.blockSize;
+
+    if (options.logFrames && options.probeHz.has_value())
+    {
+        // Enough entries for the whole run, including the trailing silence.
+        const auto baseSamples = std::max (voice.samples.size(),
+                                           options.seconds > 0.0 ? static_cast<size_t> (std::llround (options.seconds * sampleRate)) : size_t { 0 });
+        const auto blocks = (baseSamples + static_cast<size_t> (std::llround (trailingSilenceSeconds * sampleRate)))
+                              / static_cast<size_t> (block) + 2;
+        probeTrack.assign (blocks, static_cast<float> (*options.probeHz));
+        voxchord::setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), block);
+        std::printf ("probe: constant %.2f Hz\n", *options.probeHz);
+    }
 
     if (options.seconds > 0.0)
     {
@@ -2378,6 +2712,7 @@ int main (int argc, char* argv[])
         config.snrDb = options.snrDb;
         config.bleedDb = options.bleedDb;
         config.bleedMs = options.bleedMs;
+        config.bassRatio = options.bassRatio;
         config.name = makeRunName (config);
 
         if (config.interferer == InterfererType::bg && ! background.has_value())
@@ -2439,8 +2774,8 @@ int main (int argc, char* argv[])
     std::printf ("output     : %s\n", outDir.getFullPathName().toRawUTF8());
 
     if (block > detectorHopSize)
-        std::printf ("warning: block %d is larger than the detector hop (%d); hop-to-hop changes can be missed\n",
-                     block, detectorHopSize);
+        std::printf ("warning: block %d is larger than the detector hop (%d); hop-to-hop changes can be missed%s\n",
+                     block, detectorHopSize, options.logFrames ? ", and --log-frames drops frames" : "");
 
     PacingGuard pacing;
     if (options.realtimePace)
@@ -2473,6 +2808,35 @@ int main (int argc, char* argv[])
 
         auto interferer = makeInterferer (config.interferer, length, sampleRate, options,
                                           background.has_value() ? &*background : nullptr);
+
+        if (config.interferer == InterfererType::followBass)
+        {
+            FollowBassInfo info;
+            interferer = makeFollowBass (length, sampleRate, block, config.bassRatio, options.probeHz,
+                                         cleanRun.has_value() ? &*cleanRun : nullptr, info);
+            std::printf ("follow-bass: ratio %d, %s, tuning %+.1f cents, %d note changes, starts at %.3f s\n",
+                         config.bassRatio, options.probeHz.has_value() ? "constant (--probe-hz)" : "from the clean run",
+                         info.tuningCents, info.noteChanges, info.startSeconds);
+        }
+
+        // --probe-from-clean: the run with interference probes around the clean run's pitch.
+        if (options.probeFromClean)
+        {
+            const auto isCleanConfig = config.name == "clean";
+
+            if (isCleanConfig || ! cleanRun.has_value())
+            {
+                voxchord::setDipProbeTrack (nullptr, 0, block);
+            }
+            else
+            {
+                probeTrack.assign (cleanRun->blocks.size(), 0.0f);
+                for (size_t b = 0; b < cleanRun->blocks.size(); ++b)
+                    if (isValidOracleBlock (cleanRun->blocks[b].state))
+                        probeTrack[b] = cleanRun->blocks[b].state.rawPitchHz;
+                voxchord::setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), block);
+            }
+        }
 
         if (config.interferer != InterfererType::none)
         {
@@ -2521,7 +2885,14 @@ int main (int argc, char* argv[])
                                      { run.outLeft.data(), run.outRight.data() }, static_cast<int> (length), sampleRate)
                         && writeWav (outDir.getChildFile (config.name + "_in.wav"),
                                      { run.input.data() }, static_cast<int> (length), sampleRate);
-        const auto csvOk = writeTextFile (outDir.getChildFile (config.name + ".csv"), traceCsv (run));
+        auto csvOk = writeTextFile (outDir.getChildFile (config.name + ".csv"), traceCsv (run));
+
+        if (options.logFrames)
+        {
+            csvOk = csvOk && writeTextFile (outDir.getChildFile (config.name + "_frames.csv"), framesCsv (run));
+            std::printf ("frames     : %s %zu analysis frames%s\n", config.name.c_str(), run.frames.size(),
+                         run.framesMissed > 0 ? (" (" + std::to_string (run.framesMissed) + " missed: block > hop)").c_str() : "");
+        }
 
         if (! wavOk || ! csvOk)
         {
