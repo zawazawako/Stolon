@@ -1,6 +1,59 @@
 # VoxChord Test Log
 
-## 0.7.1 User check on the development machine, and the live-band backgrounds at four voice-to-band ratios (investigation only)
+## 0.7.1 Which sung frames turn unvoiced with the band, and the hysteresis gate re-measured (investigation only)
+
+Date: 2026-12-05
+
+The user asked to sort out when the voiced decision fails, and for fixes from quick to fundamental. No code change.
+
+Frame analysis:
+
+- Material: the four takes with the 0040 background at 10 and 15 dB, with `--log-frames`.
+  - Outputs: `replay/20261205-snr/frames/`.
+  - Scripts: `tools/snr-voicing-frames.js` and `tools/snr-voicing-edges.js` (outside the repository).
+- A sung frame is one that is periodic in the clean run. It is lost when it is not periodic in the run with the band.
+- At 10 dB, 88 of 2,255 sung frames are lost (3.9%). At 15 dB, 29 are lost (1.3%).
+  - Every loss comes from the deepest d' reaching 0.25. None comes from the RMS gate or the pitch range.
+- The loss rate rises with the voice's own d' in the clean run:
+
+  | clean d' | sung frames | lost at 10 dB | lost at 15 dB |
+  |---|---:|---:|---:|
+  | 0-0.05 | 2047 | 0.9% | 0.0% |
+  | 0.05-0.10 | 117 | 18.8% | 1.7% |
+  | 0.10-0.15 | 44 | 43.2% | 22.7% |
+  | 0.15-0.20 | 31 | 54.8% | 32.3% |
+  | 0.20-0.25 | 16 | 75.0% | 37.5% |
+
+- Where the losses sit:
+  - At 10 dB, 71 of 88 lie within 3 frames of a frame that is unvoiced in the clean run, at onsets, ends and consonants; 45 of them are adjacent to one. 26 lie where the clean pitch moves by more than 50 cents across the frame. Only 12 are 7 or more frames inside a voiced run.
+  - At 15 dB, all 29 lie within 3 frames of such an edge.
+- Pitch:
+  - Below 165 Hz, 9.0% of sung frames are lost at 10 dB. From 165 to 330 Hz, 2.9%.
+  - These takes have no frames at 330 Hz or above.
+- Runs of lost frames are short.
+  - At 10 dB there are 54 runs: 32 of 1 frame, 13 of 2 and 9 of 3 or more. The longest is 5 frames.
+  - At 15 dB there are 25 runs; 23 are single frames.
+- Reading: d' at the period is roughly the aperiodic share of the input. The voice's own irregularity and the band's share add up against the 0.25 threshold. So the band pushes over the frames where the voice is already least periodic: edges, pitch moves and low notes.
+
+The `hysteresis` gate on 0.7.1:
+
+- Same four takes, both backgrounds, at 10 and 20 dB, with `--gate hysteresis`.
+  - The gate turns on at 0.75 and turns off below 0.55.
+  - Outputs: `replay/20261205-snr/hyst/`.
+
+  | condition | voiced %, single → hysteresis | gate toggles/s, single → hysteresis | rests voiced, single → hysteresis |
+  |---|---|---|---|
+  | clean | 84.4-93.9 → 84.6-94.2 | 1.82-2.40 → 1.62-2.40 | 1.7-2.9 → 1.7-2.9 |
+  | 0040, 10 dB | 84.1-92.4 → 86.7-94.3 | 2.43-3.47 → 1.08-2.03 | 51.8-60.9 → 56.6-70.4% |
+  | 0128, 10 dB | 81.9-88.1 → 85.1-91.9 | 3.19-3.65 → 1.49-1.88 | 18.4-25.0 → 36.4-39.7% |
+  | 0040, 20 dB | 84.4-93.9 → 84.6-94.3 | 1.62-2.40 → 1.35-2.03 | 1.4-3.2 → 1.7-3.2% |
+  | 0128, 20 dB | 84.4-93.6 → 84.7-94.2 | 1.82-2.67 → 1.35-2.03 | 1.4-2.9 → 2.2-3.5% |
+
+- At 10 dB the voiced share returns to about the clean level; the largest shortfall is onchi with 0128, at -2.3 points. Toggles fall below the clean single-gate level.
+- The cost is during rests: the band stays voiced longer.
+- Not measured: harmony played with the gate open on a held wrong pitch. That was the reason `single` stayed the default in 0.6.7. The harness summary's pitch columns do not show it.
+
+## 0.7.1 User check on the development machine, and the live-band backgrounds at four voice-to-band ratios (investigation only)## 0.7.1 User check on the development machine, and the live-band backgrounds at four voice-to-band ratios (investigation only)
 
 Date: 2026-12-05
 
