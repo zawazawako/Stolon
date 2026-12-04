@@ -1,5 +1,86 @@
 # VoxChord Test Log
 
+## 0.7.0 K0 follow-up: the continuity rule on sung legato leaps (investigation only)
+
+Date: 2026-12-04
+
+No code changed, and the version stays 0.7.0. Fable 5.2 formulated the counting and wrote the direction (directions/2026-12-04-k0-sung-leaps.md; proposal reports/歌った跳躍 判定の定式化.md, outside git). The owner approved it before the continuity rule was run on these takes. Fable looked only at the current rule's choices and the dips near the nominal notes.
+
+Tools (Node and bash, outside the repository): `run-k0-leaps.sh` (harness runs) and `k0-leaps-analyse.js` (counting). The analysis script loads `k0-analyse.js`'s functions unchanged. The harness is the 5aef7db Release build: current period rule, whitening off, `--log-frames --dry-wet 1`.
+
+Material: six takes the owner sang near the mic in a quiet room.
+
+- Two vowels (a, i) x three note pairs: G3-G4, D4-D5 and G3-D5.
+- Each take has eight notes of about 1 s: low, high, low, and so on.
+- 48 kHz with L = R; the harness reads ch0.
+- Total: 42 transitions (octave up 16, octave down 12, twelfth up 8, twelfth down 6).
+- The owner notes small pitch offsets, wobble and glides between notes.
+
+Counting (fixed beforehand):
+
+- **Reference R_k.** For each note, the median pitch over its steady part, k + 0.3 to k + 0.7 s.
+  - Per frame, it uses the deepest logged dip within +-100 cents of the nominal note.
+  - It does not depend on either rule.
+  - The sung notes sit -43 to +61 cents from nominal. The steady wobble around R_k is at most 84 cents.
+- **Matched.** The frame is valid and the choice is within +-100 cents of R_k.
+- **Window.** From 0.3 s before the nominal boundary to 0.7 s after it.
+- **Arrival.** The first of three consecutive matched frames, as in S3.
+- **D** = continuity arrival - current arrival.
+- **E** = frames after both arrivals where the current rule is matched and the continuity rule is not.
+- **Exclusion.** A window with 9 or more consecutive unvoiced frames is not legato. Past 9 frames, L has expired under either rule.
+- **Pass** for (θs 0.45, Re 4): on every judged transition it arrives (L1), D <= 2 (L2) and E <= 2 (L3).
+- On a failure, the check stops; it does not switch to (0.50, 4).
+
+Checks before evaluating, all passed:
+
+- The arrival function equals `s3Value` on the 12 S3 signals (24 of 24, current and (0.45, 4)).
+- The current rule rebuilt from the dip lists matches the logged lag on 4244 of 4244 frames. L matches `track_state` with 0 mismatches.
+- The proposal's R_k table (48 of 48) and current arrival values (42 of 42) are reproduced.
+
+Exclusion: one transition. In a_D4D5 transition 6 (D5 -> D4), the singer breathes and 25 frames are gated. 41 transitions are judged: up 24, octave down 11, twelfth down 6.
+
+**Result: pass, 41 of 41.**
+
+- D = 0 on every judged transition, and E = 0.
+- The continuity rule reached the new note on the same frame as the current rule every time, octave-down and twelfth-down leaps included.
+- Every one of the 15 grid pairs also passes, and so does (0.45, 4) at +-50 cents.
+
+Report only:
+
+- **Steady parts.** Voiced frames not matched to their note: current 50, continuity 0.
+  - The current rule's errors are all on D4. In a_D4D5: x3 for 35 frames in slot 6, x1.5 for 8 frames in slot 4, and 1 frame in slot 2. In i_D4D5 slot 0: 6 frames.
+- **Note heads.**
+  - After the breath in a_D4D5 (6.07-6.7 s), frames on the note: current 6 of 59, continuity 59 of 59.
+    - The first two valid frames after the breath were right, so L held the true period. The current rule read x3 (about 865 Hz).
+  - Take onsets: identical, except i_D4D5, where the continuity rule has 17 of 28 frames on the note and the current rule 11.
+- **Hysteresis zone, (b) step.** Frames held at 1/2 or 1/3 of the current lag: 1 in octave-down windows and 1 in up windows.
+  - The octave-down frame is in i_D4D5 transition 2, at 2.06 s, during the scoop up into D4. It holds 421 Hz where the current rule reads 211 Hz. This is before arrival, and neither rule is matched there.
+
+Post-hoc (not in the direction): the continuity rule chose differently from the current rule on 82 frames in all. The differences are in a_D4D5 (65) and i_D4D5 (17) only. The other four takes are identical frame for frame.
+
+Against Fable's predictions:
+
+- Predicted: up and twelfth-down leaps pass; octave down on a is the risk, with 0-4 failures; close to even odds overall. Actual: no failures at all.
+- The (b) hold during glides happened once and lasted one frame.
+- Confirmed: no "never arrives", E about 0, and the current rule's mid-note errors fixed.
+- Confirmed against the brief's guess: the post-breath x3 is fixed, because the first frames after the breath were right.
+
+New fact about the current rule:
+
+- Sung on-axis, the vowel a on D4 also gets the upward error: x3 for about 0.5 s and x1.5 for 8 frames. Before this, it had only been seen off-axis.
+- The engine output carries it: hc_mode 0, and the pitch driving PSOLA stays at about 865 Hz for 0.5 s.
+
+Limits:
+
+- One singer, near the mic, in a quiet room.
+- All figures are per-frame choices before harmonic correction and the tracker. K1 must confirm them in the engine.
+
+Deviation: the +-50 sensitivity row keeps the R_k found with the +-100 search and tightens only "matched". The direction left this open.
+
+Build status: Not built by agent; nothing to build (no code change). The existing 5aef7db Release harness was used.
+
+Next: the owner decides on K1, which needs its own direction (Fable drafts it, the owner approves). K1 adds `--period-rule continuity` to the detector as a test setting, checks the harness against these offline choices, then runs blind listening.
+
 ## 0.7.0 K0: a continuity rule rebuilt offline from the W0 logs (investigation only)
 
 Date: 2026-12-04
