@@ -76,17 +76,18 @@ const char* getDetectorGateModeName (DetectorGateMode mode) noexcept;
 void setDetectorGateMode (DetectorGateMode mode) noexcept;
 DetectorGateMode getDetectorGateMode() noexcept;
 
-// How the period is chosen among the CMNDF dips. Test tools only: the plugin never
-// sets it, so it always uses firstBelowThreshold
+// How the period is chosen among the CMNDF dips. The plugin never sets it, so it
+// always uses the default, continuity (since 0.7.1). Test tools may choose another
 // (directions/2026-12-03-loop1-ratio-rule-listening.md,
-// directions/2026-12-04-k1-continuity-listening.md).
+// directions/2026-12-04-k1-continuity-listening.md,
+// directions/2026-12-04-k2-continuity-adoption.md).
 enum class DetectorPeriodRule
 {
-    firstBelowThreshold, // the first dip below candidateThreshold (the plugin's rule)
+    firstBelowThreshold, // the first dip below candidateThreshold (the plugin's rule up to 0.7.0)
     ratio,               // the first dip below candidateThreshold and within
                          // ratioRuleFactor x (deepest + ratioRuleEpsilon)
     continuity           // firstBelowThreshold, but keep the dip near the last valid
-                         // frame's lag while it stays deep enough (K0's rule)
+                         // frame's lag while it stays deep enough (K0's rule; the plugin's rule)
 };
 
 const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept;
@@ -311,12 +312,13 @@ private:
         // too-high errors; it cut octave-down errors with band bleed from 29.4% to
         // 1.6% (0040 snr6, with the detector high-pass).
         static constexpr float candidateThreshold = 0.30f;
-        // DetectorPeriodRule::ratio only (a test setting, never used by the plugin):
-        // the reference values from loop 0, which found no R that passed all of its
-        // criteria (directions/2026-12-03-detector-dip-logging.md item 5.3).
+        // DetectorPeriodRule::ratio (a test setting) and the continuity rule's
+        // hysteresis zone and leave condition (the plugin's): the reference values from
+        // loop 0, which found no R that passed all of its criteria on its own
+        // (directions/2026-12-03-detector-dip-logging.md item 5.3).
         static constexpr float ratioRuleFactor = 20.0f;
         static constexpr float ratioRuleEpsilon = 0.003f;
-        // DetectorPeriodRule::continuity only (a test setting, never used by the plugin):
+        // DetectorPeriodRule::continuity only (the plugin's rule since 0.7.1):
         // K0's chosen pair (directions/2026-12-04-k0-continuity-offline.md, TESTLOG
         // 5dcb5dd and 85bdd3a). Stay on the tracked dip up to this d' when the frame's
         // deepest dip is shallow (hysteresis zone), and leave it for a shorter dip with
@@ -362,7 +364,7 @@ private:
         TrackState trackState = TrackState::idle;
         bool periodicOn = false;
         DetectorGateMode gateMode = DetectorGateMode::single;
-        DetectorPeriodRule periodRule = DetectorPeriodRule::firstBelowThreshold;
+        DetectorPeriodRule periodRule = DetectorPeriodRule::continuity;
         bool harmonicCorrectionSetting = true;
         // Reference for harmonic correction: the raw pitch of the latest frame that
         // agreed (within repeatedRawCents) with the previous frame, both with no
@@ -373,7 +375,8 @@ private:
         int correctionCandidateFrames = 0;
         int highConfidenceRawFrames = 0;
         // DetectorPeriodRule::continuity's state L: the analysis-rate lag of the latest
-        // valid frame (0 = none). Kept for every rule; only the continuity rule reads it.
+        // valid frame (0 = none). Kept for every rule; only the continuity rule (the
+        // plugin's) reads it.
         // Cleared with the tracker (clearTracking, reset), not by clearContinuityHistory().
         float continuityLag = 0.0f;
         int holdSamples = 4410;

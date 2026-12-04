@@ -134,7 +134,7 @@ struct Options
     std::optional<voxchord::YinKernel> yinKernel; // empty = the plugin default
     std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
-    std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (current)
+    std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (continuity)
     std::optional<voxchord::DetectorWhitening> whitening;   // empty = off (the plugin never whitens)
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
     bool benchYin = false;
@@ -198,7 +198,8 @@ void printUsage()
         "  --bench-yin                time the three kernels on one frame and exit\n"
         "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, single)\n"
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
-        "  --period-rule <current|ratio|continuity> period choice among the d' dips (default: current, the plugin's).\n"
+        "  --period-rule <first|ratio|continuity> period choice among the d' dips (default: continuity, the plugin's;\n"
+        "                     first = the plugin's rule up to 0.7.0, also accepted as current).\n"
         "                             ratio: the first dip below 0.30 and within 20 x (deepest + 0.003)\n"
         "  --whitening <off|flat|cut> log whitened d' per frame (with --log-frames; default off).\n"
         "                             No decision reads it. cut: nu 0.33, q 0.10, 30 bands (Klapuri 2006)\n"
@@ -446,7 +447,8 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
         }
         else if (key == "--period-rule")
         {
-            if (value == "current")    options.periodRule = voxchord::DetectorPeriodRule::firstBelowThreshold;
+            // "current" is the old name of "first" (the plugin's rule up to 0.7.0), kept for older scripts.
+            if (value == "first" || value == "current") options.periodRule = voxchord::DetectorPeriodRule::firstBelowThreshold;
             else if (value == "ratio") options.periodRule = voxchord::DetectorPeriodRule::ratio;
             else if (value == "continuity") options.periodRule = voxchord::DetectorPeriodRule::continuity;
             else                       return bad();

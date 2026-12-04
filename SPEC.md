@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
 Last updated: 2026-12-01
-Project version: 0.7.0
-Status: 0.7.0 first public beta, Electronica UI system
+Project version: 0.7.1
+Status: 0.7.1 (after the 0.7.0 first public beta), Electronica UI system
 
-This document describes the current VoxChord 0.7.0 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.7.1 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -25,7 +25,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.7.0`
+- CMake project version: `0.7.1`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).
@@ -497,7 +497,19 @@ Character diagnostics:
 - RMS gate: `-45 dBFS`, computed on an unfiltered copy of the same 2048 samples, so the high-pass does not gate low voices.
 - Decision rule (CMNDF `d'`, search lags `floor(fa/900) .. ceil(fa/80)` at the analysis rate `fa`):
   - Voiced/confidence: `confidence = 1 - min d'` over the search range; voiced needs `confidence >= 0.75` (deepest dip below `0.25`).
-  - Period: the first dip below `candidateThreshold = 0.30`, descended to its local minimum. Without one, the fallback is the global minimum, preferring the shorter lag within `0.02`. Parabolic interpolation refines the chosen lag.
+  - Period (the continuity rule, since 0.7.1), in two steps:
+    1. First-dip step: the first dip below `candidateThreshold = 0.30`, descended to its local minimum. Without one, the fallback is the global minimum, preferring the shorter lag within `0.02`, and step 2 does not run.
+    2. Continuity step: the detector keeps L, the lag it took on the last valid frame. L is cleared when the tracker returns to idle (`clearTracking`, `reset`), not on every invalid frame.
+       - It finds k, the deepest local minimum of d' within +-80 cents of L (`repeatedRawCents`).
+       - It takes k if d'(k) < 0.30, or if d'(k) < `continuityStayThreshold = 0.45` and d'(k) <= 20 x (deepest + 0.003).
+       - But if a minimum shorter than k (by more than 80 cents) has d' < 0.30 and d' <= `continuityLeaveRatio = 4` x (d'(k) + 0.003), it keeps step 1's choice.
+       - With no L, no k, or neither condition met, it also keeps step 1's choice.
+    - Parabolic interpolation refines the chosen lag.
+    - What step 2 fixes: once a note has started at the right period, a fundamental that weakens (singing off-axis or away from the mic, a pressed low voice) no longer sends the choice to 1/2 or 1/3 of the period. Band bleed errors also fell (K1 match check: 4.28% -> 2.75% of band frames in error).
+    - Known weakness: a sound periodic at 2x or 3x the voice period, nearly as loud as the voice and locked to its pitch, can hold the choice on that longer lag for up to about 0.4 s. This happens after step 1 slips onto it once. Examples: a bass or a voice an octave or a twelfth below that follows the singer.
+      - K1: 2.3% of frames under a follow-bass an octave below at snr 6.
+      - 2 single frames over 8 live-band backgrounds.
+    - Errors at a note's start remain: if the first valid frames are wrong, L holds the wrong lag.
   - The two thresholds are separate since 0.6.5. `0.30` is the largest value that kept synthetic low male vowels (E2-E3) free of too-high errors.
 - Difference function `d(tau) = sum_{j=0}^{2047-tau} (x[j] - x[j+tau])^2` for `tau = 1 .. maxLag + 1` (553 at 44.1 kHz) is computed by a kernel (`Source/YinDifference.cpp`). All three compute the same formula and differ only in rounding:
   - `simd`: SSE2, four lanes and four accumulators in a fixed order, so results are deterministic. About 7x faster than `reference`.
@@ -510,6 +522,7 @@ Character diagnostics:
 - Detection range: `80-900 Hz` (`minFrequencyHz` / `maxFrequencyHz`). Voices below E2 are outside it; synthetic vowels at C2-D2 were reported unvoiced in the 0.6.5 tests (harmony passes the latency-matched dry voice), but a voice with a dominant second harmonic could be reported an octave high.
 - Supported low range (since 0.6.10, user decision 2026-11-30): voices from A1 (110 Hz, Live naming) up.
   - Known limitation below that: a voice at G1 (about 98 Hz) can be detected an octave up when its odd harmonics weaken. The harmony then sounds an octave below the keys. Example: the end of a pressed "u" when its 3rd harmonic fades.
+    - Since 0.7.1, the continuity rule keeps the period when the note started at it; K1's pressed "u" stays at 100 Hz to its end. A note whose first valid frames are already an octave up stays wrong.
   - Mechanism: d' at half the period is about 2 x the odd harmonics' share of the detector input's power, so the octave-up candidate passes the 0.30 threshold when that share falls below about 15%. The 120 Hz detector high-pass lowers the fundamental (an odd harmonic) by 7.8 dB at 98 Hz, 4.8 dB at 110 Hz and 1.7 dB at 131 Hz.
   - Measured margin on the 2026-11-30 recordings, worst take per note, 1st percentile of d'(T/2) with the 120 Hz high-pass: G1 0.22, A1 0.44, C2 0.63, D2-G2 0.68 or more (no high-pass: 0.68 or more everywhere).
   - Rule for the boundary: the lowest supported note keeps a margin of at least 0.40 (threshold 0.30 + 0.10). A1 meets it with 120 Hz; G1 would need a 100 Hz high-pass, which raised octave-down errors with band bleed (falsetto 9.9 -> 15.6%, 0040 snr6). The low male voice and the bass both sit around 80-130 Hz, so a fixed high-pass cannot serve both.
@@ -529,9 +542,9 @@ Character diagnostics:
     - `setDetectorWhitening` (`--whitening off|flat|cut`), read in `prepare()`. When it is not `off`, every analysis frame also computes a whitened d' (d'w) in `WhitenedPeriodicity`; the frame log records the lowest d'w within +-3% of each logged dip and of the 7 probe positions (31 extra `frames.csv` columns, written only when whitening is on). No detector decision reads d'w.
       - Computation: Hann window, 4096-point FFT (2x zero padding), Klapuri 2006's 30 triangular bands (c_b = 229 (10^((b+1)/21.4) - 1) Hz), a gain per band on the power spectrum (interpolated between band centres), IFFT, division by the window's autocorrelation, then the detector's CMNDF formula.
       - `cut`: a band holding more than 10% of the total band power is attenuated so that its excess over 10% shrinks to the power 0.33 in dB; no band is raised. `flat`: every gain is 1 (a scale check).
-  - `setDetectorPeriodRule` (`VoxChordReplay --period-rule current|ratio|continuity`), read in `prepare()`, is the one test setting that changes the detector's choice. The plugin never sets it and always uses `current`.
+  - `setDetectorPeriodRule` (`VoxChordReplay --period-rule first|ratio|continuity`), read in `prepare()`, is the one test setting that changes the detector's choice. The plugin never sets it and always uses the default, `continuity` (see Period above).
+    - `first` is step 1 alone, the plugin's rule up to 0.7.0. The harness also accepts its old name `current`.
     - `ratio` takes the first d' dip below 0.30 that is also at most 20 x (deepest + 0.003).
-    - `continuity` keeps L, the lag taken on the last valid frame; L is cleared when the tracker returns to idle (`clearTracking`, `reset`), not on every invalid frame. It finds k, the deepest d' local minimum within +-80 cents of L, and takes k if d'(k) < 0.30, or if d'(k) < 0.45 and d'(k) <= 20 x (deepest + 0.003). But if a minimum shorter than k (by more than 80 cents) has d' < 0.30 and d' <= 4 x (d'(k) + 0.003), it keeps the current rule's choice. With no L, no k, or neither condition met, it also keeps the current rule's choice.
 - Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (80-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
 
 ## Harmony DSP

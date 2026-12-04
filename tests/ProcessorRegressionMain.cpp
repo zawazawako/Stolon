@@ -508,6 +508,29 @@ bool pitchWithin (float measuredHz, double trueHz, double cents)
     return measuredHz > 0.0f && std::abs (1200.0 * std::log2 (measuredHz / trueHz)) <= cents;
 }
 
+// A harmonic tone whose fundamental fades after a clean start, as when a singer turns
+// away from the mic (12-02 far): harmonics 1-8 fall as 1/n, then from 0.35 s (50 ms
+// crossfade) H1 drops to 0.05 and H3 becomes the strongest. The first-dip rule (the
+// plugin's up to 0.7.0) then reads 3 x f0; the continuity rule keeps the period
+// (directions/2026-12-04-k2-continuity-adoption.md item 4).
+std::vector<float> makeWeakFundamentalAfterOnset (double f0, int length, double sampleRate, double rms)
+{
+    constexpr double before[] = { 1.0, 0.5, 0.33, 0.25, 0.2, 0.17, 0.14, 0.12 };
+    constexpr double after[] = { 0.05, 0.3, 1.0, 0.2, 0.1, 0.08, 0.05, 0.04 };
+    const auto switchAt = 0.35 * sampleRate, fade = 0.05 * sampleRate;
+    std::vector<double> signal (static_cast<size_t> (length));
+    for (int i = 0; i < length; ++i)
+    {
+        const auto g = juce::jlimit (0.0, 1.0, (i - switchAt) / fade);
+        double value = 0.0;
+        for (int h = 1; h <= 8; ++h)
+            value += ((1.0 - g) * before[h - 1] + g * after[h - 1])
+                   * std::sin (2.0 * juce::MathConstants<double>::pi * f0 * h * i / sampleRate);
+        signal[static_cast<size_t> (i)] = value;
+    }
+    return normalisedRms (std::move (signal), rms);
+}
+
 // Runs the detector checks at one host rate. From 88.2 kHz the detector decimates
 // (directions/2026-11-29-detector-decimation-high-rates.md), so every rate must
 // behave like 44.1 kHz.
@@ -543,6 +566,24 @@ void detectorChecksAtRate (double rate)
         check (pitchWithin (state.rawPitchHz, voiceHz, 50.0), label.c_str());
     }
 
+    // A fundamental that fades after a clean start keeps its pitch (the continuity rule, since
+    // 0.7.1). The premise check runs the same signal through the first-dip rule, which must
+    // read it 3x up; otherwise the signal no longer tests anything.
+    for (const auto f0 : { 196.0, 262.0 })
+    {
+        const auto signal = makeWeakFundamentalAfterOnset (f0, length, rate, 0.1);
+        const auto pluginRule = voxchord::getDetectorPeriodRule();
+        voxchord::setDetectorPeriodRule (voxchord::DetectorPeriodRule::firstBelowThreshold);
+        const auto first = runDetector (signal, rate);
+        voxchord::setDetectorPeriodRule (pluginRule);
+        const auto state = runDetector (signal, rate);
+        const auto name = std::to_string (static_cast<int> (f0)) + " Hz";
+        const auto premise = "detector: premise, the first-dip rule reads a faded fundamental " + name + " 3x up" + rateTag;
+        check (pitchWithin (first.rawPitchHz, 3.0 * f0, 50.0), premise.c_str());
+        const auto label = "detector: a fundamental " + name + " that fades after a clean start keeps its pitch" + rateTag;
+        check (state.voiced && pitchWithin (state.rawPitchHz, f0, 50.0), label.c_str());
+    }
+
     // The RMS gate reads the unfiltered input: an 85 Hz tone at -40 dBFS RMS (about -52 dB after
     // the high-pass) stays above the -45 dB gate.
     {
@@ -568,6 +609,8 @@ void detectorChecksAtRate (double rate)
 
 void detectorRobustness()
 {
+    check (voxchord::getDetectorPeriodRule() == voxchord::DetectorPeriodRule::continuity,
+           "detector: default period rule is continuity (since 0.7.1)");
     for (const auto rate : { 44100.0, 88200.0, 96000.0, 192000.0 })
         detectorChecksAtRate (rate);
 }

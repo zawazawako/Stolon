@@ -1,5 +1,45 @@
 # VoxChord Test Log
 
+## 0.7.1 The continuity rule becomes the plugin's period rule
+
+Date: 2026-12-04
+
+The user adopted the continuity rule after K1 (previous entry) and asked for the version bump, build and tests. Direction: directions/2026-12-04-k2-continuity-adoption.md (written and implemented in this session).
+
+Change:
+
+- The default period rule is now `continuity`: the process-wide setting and the detector's own initial value. The plugin never sets the rule, so it now uses K1's continuity rule (0.45, 4). The rule's code and constants are unchanged from K1.
+- `firstBelowThreshold` is now named `first`, the plugin's rule up to 0.7.0.
+  - The harness takes `--period-rule first|ratio|continuity`. `current` is still accepted as an alias of `first`, for older scripts.
+  - Without the option, the harness uses the plugin's rule.
+- Comments in `SimpleChoirEngine` no longer call the continuity rule a test setting.
+- SPEC: the Pitch Detector's Period item describes the two steps, what the second fixes, the known weakness and the remaining onset errors. Also updated: the G1 limitation, the test settings, and the version lines.
+- Version 0.7.1 (CMakeLists.txt). README and RELEASE_NOTES still describe the published 0.7.0 beta. They change when 0.7.1 is packaged.
+- Regression test (`tests/ProcessorRegressionMain.cpp`): the existing detector checks are unchanged. Added:
+  - the default period rule is `continuity`;
+  - a harmonic tone at 196 and 262 Hz whose fundamental fades after a clean start. From 0.35 s, over a 50 ms crossfade, H1 drops to 0.05 and H3 becomes the strongest.
+    - Premise: the first-dip rule must read it 3x up. It does, at 589 and 787 Hz in the harness.
+    - The default rule must keep the pitch.
+    - Both are checked at 44.1, 88.2, 96 and 192 kHz.
+
+Build and tests (agent):
+
+- Release build succeeded: VST3, Standalone, tests and tools. In the changed files the only warning is the existing C4819 at `SimpleChoirEngine.cpp:1451`.
+- Debug build succeeded: VST3 (`VoxChord_dbg`), Standalone, tests and tools. The same single warning in the changed files.
+- ctest Release: 2 of 2 passed (processor-regression: 113 checks, 0 failed). ctest Debug: 2 of 2 passed (processor-regression: 115 checks with the Debug-only ones, 0 failed).
+- Harness, 6 materials (`run-k2-identity.sh`): far, near, low_u_pressed, sung a D4-D5, a live-band background and a follow-bass.
+  - The default run is byte-identical to `--period-rule continuity`.
+  - `first` and `current` are byte-identical to each other and to the 0.7.0 harness's default.
+  - So only the default changed.
+- Latency is unchanged. CPU: no measurable difference (K1 item 7.5: far 2.08 s vs 2.03 s).
+
+For the user to check (sound and use, not verified by the agent):
+
+- Standalone and VST3: off-axis or quiet singing and a low pressed voice. The harmony should no longer turn rough where the fundamental weakens mid-note.
+- With a band.
+- The known weakness: a lower sound locked to the voice's pitch, such as your own harmony an octave or a twelfth below returning through monitors, singing in octaves with someone, reverb after an upward octave leap, or vocal fry.
+- Errors at a note's start are unchanged from 0.7.0.
+
 ## 0.7.0 K1: blind listening result, the continuity rule is adopted (investigation only)
 
 Date: 2026-12-04

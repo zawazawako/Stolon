@@ -8,7 +8,7 @@ namespace voxchord
 namespace
 {
     std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::single) };
-    std::atomic<int> detectorPeriodRuleSetting { static_cast<int> (DetectorPeriodRule::firstBelowThreshold) };
+    std::atomic<int> detectorPeriodRuleSetting { static_cast<int> (DetectorPeriodRule::continuity) };
     std::atomic<int> detectorWhiteningSetting { static_cast<int> (DetectorWhitening::off) };
     std::atomic<bool> detectorHarmonicCorrectionSetting { true };
     std::atomic<const float*> pitchOverrideHz { nullptr };
@@ -65,7 +65,7 @@ const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept
 {
     return rule == DetectorPeriodRule::ratio        ? "ratio"
          : rule == DetectorPeriodRule::continuity ? "continuity"
-                                                  : "current";
+                                                  : "first";
 }
 
 void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept
@@ -1090,9 +1090,10 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
         }
     }
 
-    // Test setting only (the plugin always uses firstBelowThreshold): the continuity
-    // rule may keep the dip near the last valid frame's lag instead
-    // (directions/2026-12-04-k1-continuity-listening.md item 1).
+    // The plugin's rule since 0.7.1 (continuity): keep the dip near the last valid
+    // frame's lag instead, while it stays deep enough
+    // (directions/2026-12-04-k1-continuity-listening.md item 1, adopted in
+    // directions/2026-12-04-k2-continuity-adoption.md).
     if (periodRule == DetectorPeriodRule::continuity && continuityLag > 0.0f && bestTau >= minLag)
         bestTau = chooseContinuityTau (bestTau, deepestValue, minLag, maxLag);
 
@@ -1222,8 +1223,8 @@ float SimpleChoirEngine::SimplePitchDetector::lowestWhitenedNear (float tau, int
 int SimpleChoirEngine::SimplePitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
                                                                  int minLag, int maxLag) const noexcept
 {
-    // DetectorPeriodRule::continuity (a test setting; directions/2026-12-04-k1-continuity-listening.md
-    // item 1, the K0 rule). A dip is a local minimum of d' in [minLag, maxLag], as in the
+    // DetectorPeriodRule::continuity (the plugin's rule since 0.7.1;
+    // directions/2026-12-04-k1-continuity-listening.md item 1, the K0 rule). A dip is a local minimum of d' in [minLag, maxLag], as in the
     // frame log, with its lag refined by the parabola. minLag >= 2 and d' is computed up
     // to maxLag + 1, so both neighbours exist.
     const auto trackRatio = std::exp2 (repeatedRawCents / 1200.0f);
