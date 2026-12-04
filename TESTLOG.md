@@ -1,5 +1,88 @@
 # VoxChord Test Log
 
+## 0.7.0 K1: blind listening result, the continuity rule is adopted (investigation only)
+
+Date: 2026-12-04
+
+The plugin's behaviour is unchanged in this entry, and the version stays 0.7.0. The adoption is the next entry. The setup is in the entry after this one.
+
+User answers: 24 presentations, with A/B revealed after all were in. "Frames" counts the frames in the 5 s window where the two rules choose different lags.
+
+| pair | group | material | window (s) | frames | 1st: A / B -> answer | 2nd: A / B -> answer | result |
+|---|---|---|---|---|---|---|---|
+| P01 | better expected | 12-02 far | 18.0-23.0 | 81 | 04: current / continuity -> continuity | 18: continuity / current -> continuity | continuity |
+| P02 | better expected | 12-02 far | 6.0-11.0 | 54 | 07: continuity / current -> continuity | 12: current / continuity -> continuity | continuity |
+| P03 | better expected | 12-02 far | 31.0-36.0 | 51 | 05: continuity / current -> continuity | 21: current / continuity -> continuity | continuity |
+| P04 | better expected | sung a D4-D5 (x3 after the breath) | 2.0-7.0 | 65 | 02: current / continuity -> continuity | 13: continuity / current -> continuity | continuity |
+| P05 | better expected | 11-29 low_u_pressed | 0.0-5.0 | 24 | 01: continuity / current -> continuity | 11: current / continuity -> continuity | continuity |
+| P06 | better expected | live-band background 0040, snr 6, `loud` take | 5.0-10.0 | 32 | 08: current / continuity -> continuity | 14: continuity / current -> continuity | continuity |
+| P07 | better expected | live-band background 0128, snr 6, `loud` take | 5.5-10.5 | 23 | 09: current / continuity -> can't tell | 17: continuity / current -> continuity | split |
+| P08 | may be worse | 12-02 near + follow-bass an octave below, snr 6 | 1.0-6.0 | 79 | 20: continuity / current -> current | 24: current / continuity -> current | current |
+| P09 | may be worse | 12-02 near + follow-bass an octave below, snr 12 | 0.0-5.0 | 71 | 15: current / continuity -> can't tell | 19: continuity / current -> can't tell | can't tell |
+| P10 | unknown | 12-02 near + follow-bass a twelfth below, snr 6 | 16.5-21.5 | 127 | 10: continuity / current -> continuity | 23: current / continuity -> continuity | continuity |
+| P11 | no difference expected | 12-02 near (formant side dip) | 15.0-20.0 | 126 | 06: continuity / current -> can't tell | 16: current / continuity -> can't tell | can't tell |
+| P12 | identical control | sung a G3-D5 | 1.5-6.5 | 0 | 03: can't tell | 22: can't tell | correct |
+
+The user's notes:
+
+- P05, 1st: the current rule's side "drops an octave at the end". In the frame log the current rule reads 201 Hz there (2.53-2.76 s), and the continuity rule stays on the voice at 100 Hz.
+- P08: "a slight difference" (both presentations). P10, 2nd: "slight?".
+- After the reveal: "This is very good; I was moved."
+
+Tallies by group (a pair counts for a rule only when both presentations picked it):
+
+| group | continuity | current | can't tell or split |
+|---|---|---|---|
+| far (3) | 3 | 0 | 0 |
+| sung a D4-D5 (1) | 1 | 0 | 0 |
+| low voice (1) | 1 | 0 | 0 |
+| live-band background (2) | 1 | 0 | 1 |
+| follow-bass an octave below (2) | 0 | 1 | 1 |
+| follow-bass a twelfth below (1) | 1 | 0 | 0 |
+| near (1) | 0 | 0 | 1 |
+| identical control (1) | both presentations "can't tell" | | |
+
+Reading (direction item 8, fixed before listening):
+
+- The control was judged identical both times. No pair picked one rule in one presentation and the other rule in the next, so these answers are reliable.
+- In the "better expected" groups, the continuity rule was picked consistently in 6 of 7 pairs. The seventh is split.
+- Under the follow-bass an octave below at snr 6, the current rule was picked consistently, with a slight difference. This is the "worse under the bass, better elsewhere" case, so the user decides which weighs more.
+
+Follow-up: why the continuity rule loses in P08 (tools `k1-stick.js` and `k1-stick-excerpts.js`, outside the repository):
+
+- In P08's window, the continuity rule keeps the voice on 70 frames where the current rule reads the bass (most of them at 1.1-1.8 s).
+- It also stays on the bass on 10 frames where the current rule has the voice:
+  - 2.23-2.25 s, 3 frames at 3x the period;
+  - 2.70-2.76 s, 7 frames at 2x.
+- Mechanism ("staying on the bass"):
+  1. The current rule itself takes the bass's period for about 3 frames. That lag becomes L.
+  2. The bass's dip is the deepest (d′ 0.02-0.03). The voice's dip (0.19-0.28) is above the leave limit 4 x (0.03 + 0.003) = 0.13, so the rule stays on the bass until the voice's dip deepens.
+  3. Against the clean voice through the current rule as reference, the continuity rule is more than 1000 cents below the voice on every reference frame of the 6 longest such episodes.
+- In a voice alone this does not happen: a waveform that repeats every T also repeats every 2T, so the dip at 2T is no deeper than the dip at T, and the leave condition fires. It needs a second sound periodic at 2T or 3T but not at T, nearly as loud as the voice.
+- Episodes where the continuity rule holds a 2x or 3x lag that the current rule has left, confirmed against the reference:
+
+  | material | episodes | frames |
+  |---|---|---|
+  | follow-bass an octave below, snr 6 (5 renders) | 27 | 192 of 8225 (2.3%); longest 41 (0.41 s) |
+  | follow-bass an octave below, snr 12 | 5 | 62 |
+  | follow-bass a twelfth below, snr 6 | 10 | 104 |
+  | live-band backgrounds, 8 renders | 2 | 1 frame each |
+
+- A blind page for the 6 longest episodes, each with and without the stay (https://claude.ai/artifact/PUnUEkJZN5qL4s3WGFVMEA), was prepared. The user decided without it.
+- Realistic situations that could cause it, none tested:
+  - the user's own harmony an octave or a twelfth below returning through stage monitors;
+  - singing in octaves with another singer, or an instrument doubling the melody an octave below;
+  - room reverb of the previous note just after an upward octave leap (expected: arrival delayed by a few frames);
+  - period-doubled phonation (vocal fry, growl).
+  
+  A bass playing chord roots under the voice, with independent tuning, is what the live-band backgrounds test: 2 single-frame episodes.
+
+Decision (user, 2026-12-04):
+
+- "There may be a slight difference, but a bass exactly an octave below in the background is far too narrow a case."
+- The continuity rule is adopted as the plugin's period rule. The stay on a pitch-locked lower sound is recorded as a known weakness, to watch for in live checks.
+- Next: switch the default, bump the version, build and test (the agent), then the user's live check.
+
 ## 0.7.0 K1: the continuity rule as a test setting, engine match check and blind listening setup (investigation only)
 
 Date: 2026-12-04
