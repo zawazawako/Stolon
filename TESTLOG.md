@@ -1,5 +1,133 @@
 # VoxChord Test Log
 
+## 0.7.0 K0: a continuity rule rebuilt offline from the W0 logs (investigation only)
+
+Date: 2026-12-04
+
+No code changed, and the version stays 0.7.0. Fable 5.2 formulated the rule and wrote the direction (directions/2026-12-04-k0-continuity-offline.md). This session wrote the scripts and ran them. The rule, the grid, the criteria and the counting were fixed before any result was seen.
+
+Tools (Node, outside the repository): `k0-analyse.js` (rule, identity checks, criteria, report), `make-s3.js` and `run-k0-s3.sh` (S3 leap signals), and two post-hoc scripts. The harness is the 5aef7db Release build, with whitening off.
+
+Rule (per frame, causal, no added latency; state = the last lag taken, L):
+
+- With no L, take the current rule's choice. L expires 100 ms after the last valid frame, at the same time the tracker goes idle.
+- Otherwise, find the deepest logged dip k within +-80 cents of L.
+  - **Leave** (take the current choice) if a shorter dip has d' < 0.30 and d' <= Re x (d'(k) + 0.003).
+  - **Stay** on k if d'(k) < 0.30, or if d'(k) < θs and d'(k) <= 20 x (deepest + 0.003).
+  - Otherwise take the current choice.
+- On a valid frame, set L to the lag taken.
+- Grid: θs {0.30, 0.35, 0.40, 0.45, 0.50} x Re {2, 4, 8}.
+
+Checks before evaluating:
+
+- The current rule rebuilt from the dip lists matches the logged lag on 166117 of 166123 voiced frames (99.996%, every set including S3).
+- The current-rule baseline matches W0's `window.csv`, and so does the ratio-rule row.
+- "Valid" rebuilt from the logged columns matches `periodic` on all but 112 of 253181 frames.
+  - All 112 sit at the 80 / 900 Hz edge, where the logged interpolated lag and the dip-list lag fall on opposite sides. The direction expected this.
+- L present vs the trace's `track_state` at the previous block: 0 mismatches on far, near, one band run and one follow-bass run.
+- S3 re-input: a harness-written synthetic vowel fed back through `--voice` gives identical frame rows (99 of 99).
+
+S3 (synthetic leaps): two 1.0 s harness vowels spliced, in 12 versions.
+
+- Leaps: 196 -> 392, 196 -> 588 and 392 -> 196 Hz, each on the vowels a and i.
+- Each with a hard switch and with a 30 ms linear crossfade. With the crossfade, the second note runs to its 1.03 s point.
+
+Window (criteria: 1 band err <= current + 0.2 pt; 2 far up frames <= 25% of current; 3 near down % <= current + 0.2 pt; 4 S1 and S2 all correct; 5 follow-bass down % <= current + 1.0 pt for ratio 2 and 3; 6 every S3 signal reaches the new pitch within current + 2 frames):
+
+| rule | band err % | far up frames | near down % | S1 / S2 | C down % (r2 / r3) | criteria failed |
+|---|---|---|---|---|---|---|
+| current | 4.28 | 200 | 0.00 | ok / ok | 16.81 / 6.25 | |
+| ratio R 20 (Loop 0) | 4.28 | 39 | 0.00 | ok / 168 wrong | 24.57 / 8.22 | 4, 5 |
+| θs 0.30, Re 2 | 4.62 | 2 | 0.00 | ok / ok | 23.31 / 8.59 | 1, 5 |
+| θs 0.30, Re 4 | 4.20 | 7 | 0.00 | ok / ok | 19.61 / 7.32 | 5 |
+| θs 0.30, Re 8 | 4.18 | 53 | 0.00 | ok / ok | 18.69 / 6.96 | 2, 5 |
+| θs 0.35, Re 2 | 3.80 | 2 | 0.00 | ok / ok | 22.51 / 8.08 | 5 |
+| θs 0.35, Re 4 | 3.52 | 7 | 0.00 | ok / ok | 18.67 / 6.75 | 5 |
+| θs 0.35, Re 8 | 3.51 | 54 | 0.00 | ok / ok | 17.71 / 6.34 | 2 |
+| θs 0.40, Re 2 | 3.30 | 2 | 0.00 | ok / ok | 21.80 / 7.72 | 5 |
+| θs 0.40, Re 4 | 3.07 | 7 | 0.00 | ok / ok | 17.94 / 6.43 | 5 |
+| θs 0.40, Re 8 | 3.06 | 55 | 0.00 | ok / ok | 16.94 / 6.00 | 2 |
+| θs 0.45, Re 2 | 2.91 | 2 | 0.00 | ok / ok | 20.81 / 7.22 | 5 |
+| **θs 0.45, Re 4** | **2.77** | **7** | 0.00 | ok / ok | **17.41 / 5.92** | **none** |
+| θs 0.45, Re 8 | 2.77 | 56 | 0.00 | ok / ok | 16.36 / 5.55 | 2 |
+| θs 0.50, Re 2 | 2.75 | 2 | 0.00 | ok / ok | 20.72 / 6.87 | 5 |
+| **θs 0.50, Re 4** | **2.62** | **7** | 0.00 | ok / ok | **17.21 / 5.37** | **none** |
+| θs 0.50, Re 8 | 2.65 | 56 | 0.00 | ok / ok | 16.17 / 4.99 | 2 |
+
+- **Window: (0.45, 4) and (0.50, 4). By the rule fixed in the direction, the K1 point is (0.45, 4).**
+- At (0.45, 4), band down errors fall from 1886 to 665 frames; band up errors rise from 36 to 64.
+- At (0.45, 4), criterion 5's margin is small: the octave-below follow-bass is 0.60 pt worse (limit 1.0), while the twelfth is 0.33 pt better.
+- S3, frames from the switch to the new pitch (current -> (0.45, 4)):
+
+| signal | hard switch | 30 ms crossfade |
+|---|---|---|
+| a, 196 -> 588 | 3 -> 3 | 4 -> 5 |
+| a, 392 -> 196 | 1 -> 3 (at the limit) | 3 -> 3 |
+| i, 196 -> 392 | 3 -> 3 | 4 -> 5 |
+| i, 196 -> 588 | 3 -> 3 | 4 -> 5 |
+| i, 392 -> 196 | 1 -> 1 | 2 -> 2 |
+| a, 196 -> 392 | never -> never (excluded) | never -> never (excluded) |
+
+  - The octave-down leap on a costs 2 frames at θs 0.45 and 1 frame at θs 0.40.
+  - **New finding: the current rule reads a steady synthetic a at 392 Hz as 789 Hz on every frame.** H2 (784 Hz) sits near F1 (730 Hz). So the a, 196 -> 392 leap could not be judged, and the octave-up legato leap was tested on i only. The continuity rule follows the error, because there is no correct history to hold.
+
+Report only:
+
+- Far with frames within 5 of an oracle change excluded: up errors 75 -> 0 at (0.45, 4).
+- Far at the breakdown seconds, current -> (0.45, 4):
+  - 7-9 s: 34.8% (x3 35) -> 11.0% (x3 0)
+  - 15-16 s: 21.2% -> 21.2% (its 3 x3 frames are fixed only at Re 2)
+  - 20-21 s: 72.0% -> 6.7%
+  - 33-36 s: 23.8% (x3 13) -> 18.5% (x3 0)
+  - What remains is "other" (17 and 46 frames).
+- Frames where (0.45, 4) differs from the current rule (wrong -> right / wrong -> other wrong / right -> wrong, of which the previous frame was already wrong):
+  - band 1403 / 169 / 88 (60)
+  - follow-bass 587 / 474 / 1017 (1010)
+  - far 136 / 62 / 34 (29)
+  - near 0 / 11 / 357 (353)
+  - S1 and S2: none wrong.
+- Hold-zone frames where the held dip is near 1/2 or 1/3 of the current choice (the octave-down risk):
+  - Band: 4314 frames. 1667 of them have an oracle: the held dip is right on 1520, the current choice on 19, neither on 128. The other 2647 have no oracle (the clean voice is unvoiced).
+  - Follow-bass: 718 frames; the held dip is right on 534, the current choice on 0.
+  - None on far, near, S3 or the clean takes.
+- Follow-bass down runs that the current rule leaves on the next frame (all SNRs): (0.45, 4) delays 76 of 165 at ratio 2 (690 frames; 60 still wrong when the current rule's correct stretch ends) and 38 of 103 at ratio 3 (268; 32).
+  - The direction quoted 91 and 46 runs from the proposal. That count was defined differently.
+- Low voices: low_u_pressed's 24 octave-up frames are fixed at every grid point; low_u_far 6 and low_i_breathy 2 frames.
+- Leap takes (no oracle):
+  - register_leaps_a, low_leaps_i and low_leaps_u: unchanged.
+  - register_leaps_i: changed on 132 frames, 0.37-1.84 s, about 269 -> 252 Hz.
+- Log limits: more than 24 dips on 206 frames (203 band, 3 clean); confidence shown as 0.7500 with periodic 0 on 20 frames.
+
+Post-hoc (after the criteria were applied; not part of them):
+
+- **Near's 357 right -> wrong frames are most likely oracle errors, not continuity errors.** They lift near's err % from 1.63 to 12.83, all in "other"; criterion 3 counts down errors only.
+  - On every one of them, the continuity lag is longer (median 12.3%, 8.1-13.4%) and its dip is much deeper (median d' 0.005 against 0.251 at the current choice).
+  - This is the current rule's side-dip error recorded after Loop 0 (E4 read as about F#4). The near oracle comes from the current rule and carries it.
+  - The stretches include 1.1-1.8, 16.8-17.4 and 19.2-19.6 s, the spots the user listened to in 486bb1c.
+- Far's 34 right -> wrong frames show the same pattern: lag 11.0% longer, d' 0.003 against 0.280. Far's oracle comes from near.
+  - Far "other" rises from 91 to 182 at (0.45, 4). 34 of the extra frames are these; the rest move from an upward error to "other" (62 frames, not examined one by one).
+- fal_i (112 frames) and register_leaps_i (132 frames) show the same side dip: the continuity lag is 8.5% longer, with d' 0.002-0.004 against 0.155-0.164.
+- Note on W0 (its entry is append-only and was not corrected): most of the "other" frames left at far 7-9 s and 33-36 s are frames where the near-derived oracle jumps at note transitions. They are not detector errors. The oracle is unreliable within about 50 ms of a note change.
+
+Against the proposal's predictions:
+
+- B mid-note errors are fixed: far 200 -> 7 up frames at Re 2 and 4. Re 8 leaves about 55, as expected from far's minimum ratio of 5.2.
+- Band mid-note errors are mostly fixed: err 4.28 -> 2.77%.
+- Octave-below follow-bass, sign unknown: slightly worse (+0.60 pt at ratio 2); the twelfth is better.
+- S2 passes, as predicted. The low pressed-u octave-up and near's side dip are fixed as well.
+- All figures are per-frame choices before harmonic correction and the tracker. K1 must confirm them in the engine.
+
+Deviations from the direction:
+
+- The 30 ms S3 version runs the second note to its 1.03 s point (total 2.03 s).
+- The follow-bass delay is counted over all SNRs.
+- Leap-take times are listed for the K1 point only.
+- The a, 196 -> 392 signals are excluded, as the direction specified for signals the current rule never reaches.
+
+Build status: Not built by agent; nothing to build (no code change). The existing 5aef7db Release harness was used.
+
+Next, by the owner's earlier decision: record real legato leaps (octave up, octave down, twelfth up) and check them the same way before any K1 listening. K1 itself needs its own direction and approval.
+
 ## 0.7.0 W0: whitened d' recorded, veto rule rebuilt offline (investigation only)
 
 Date: 2026-12-04
