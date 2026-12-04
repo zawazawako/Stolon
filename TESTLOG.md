@@ -1,5 +1,57 @@
 # VoxChord Test Log
 
+## 0.7.1 User check on the development machine, and the live-band backgrounds at four voice-to-band ratios (investigation only)
+
+Date: 2026-12-05
+
+User check (Standalone 0.7.1, development machine):
+
+- Singing alone: the rare distortion from detection errors no longer occurs at all.
+- No band was available. Instead, band audio played from a speaker behind the singer. On the input meter, which shows the peak, the band alone read about -30 dB.
+  - Band and voice at about -20 dB: clear distortion. The user's guess: from the voiced/unvoiced decision rather than from the pitch. For this level the user sang well away from the mic.
+  - Band and voice at about -10 dB: almost no problem.
+  - The user's view: in real use, with the mic at the mouth, this should rarely matter. Open point: the band's level in a vocal mic on a real stage is not known.
+- If the peaks of voice and band scale alike, the two cases are roughly 10 dB and 20 dB of voice over band (an estimate from peak readings).
+
+Harness check of the same question (0.7.1 default, no code change):
+
+- Material: the four real takes with the live-band backgrounds 0040/0128, at voice-to-band ratios of 6, 10, 15 and 20 dB.
+  - Ratio = voice active RMS over background RMS.
+  - Script: `tools/run-snr-0.7.1.sh`.
+  - Outputs: `replay/20261205-snr/<take>/bg<seg>-snr<dB>` (outside the repository).
+- Results. Each cell gives the range over the four takes.
+  - "Voiced" is the drop in voiced share during singing, against each take's clean run.
+  - "Gate" is gate toggles per second (clean: 1.82-2.40).
+  - "> 900 c" is the share of blocks more than 900 cents off.
+  - "Rests voiced" is the share of blocks without voice in which the band is taken as voice (clean: 1.4-3.2%).
+
+  | background | ratio | voiced, points lost | gate/s | > 900 c | rests voiced |
+  |---|---:|---:|---:|---:|---:|
+  | 0040 | 20 dB | 0-0.6 | 1.62-2.40 | 0% | 1.4-3.2% |
+  | 0040 | 15 dB | 0-1.4 | 1.68-2.53 | 0% | 2.7-53.4% |
+  | 0040 | 10 dB | 0.3-3.1 | 2.43-3.47 | 0-0.2% | 51.8-60.9% |
+  | 0040 | 6 dB | 5.6-10.1 | 4.20-5.00 | 0-1.0% | 52.9-59.9% |
+  | 0128 | 20 dB | 0-1.6 | 1.82-2.67 | 0% | 1.4-2.9% |
+  | 0128 | 15 dB | 0.9-1.7 | 1.68-2.80 | 0-0.3% | 1.8-22.0% |
+  | 0128 | 10 dB | 2.5-7.1 | 3.19-3.65 | 0-0.5% | 18.4-25.0% |
+  | 0128 | 6 dB | 10.7-18.2 | 3.78-6.38 | 0-1.8% | 21.4-25.6% |
+
+- While singing:
+  - At 20 dB the results match the clean runs.
+  - At 10 dB, pitch errors stay rare (> 900 c at most 0.5%; > 50 c at most 3.0%). The voiced share drops instead, and the gate toggles 1.3-1.9x as often. The harmony passes the dry copy for short stretches mid-phrase.
+  - This fits the user's guess that the voiced/unvoiced decision, not the pitch, causes the distortion.
+  - The 0.7.1 change does not touch the voiced decision.
+- During rests:
+  - Whether the band alone is taken as voice depends on the band's absolute level against the -45 dBFS RMS gate, not on the ratio.
+  - At 15 dB the band sits at -42.3 (loud), -44.9 (onchi), -47.3 (normal) and -47.7 dBFS (quiet). The 0040 rests are voiced 53.4%, 15.5%, 2.7% and 2.9% of the time.
+  - With keys held, the harmony then follows the band. Known since the 0.6.3-era test (2026-11-28 entry).
+- For scale: in the 0.6.3-era test, 0040 at 12 dB gave 5.9-7.8 gate toggles/s and 2-7% > 900 cents.
+
+Not settled:
+
+- The voice-to-band ratio in a vocal mic on a real stage. The show recording was made from the audience position, so it cannot tell.
+- A recording of the dry vocal track at a rehearsal or show would measure it. The harness can then replay that track directly.
+
 ## 0.7.1 The continuity rule becomes the plugin's period rule
 
 Date: 2026-12-04
