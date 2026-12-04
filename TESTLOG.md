@@ -1,5 +1,98 @@
 # VoxChord Test Log
 
+## 0.7.0 K1: the continuity rule as a test setting, engine match check and blind listening setup (investigation only)
+
+Date: 2026-12-04
+
+The plugin's behaviour is unchanged and the version stays 0.7.0. Fable 5.2 drafted the direction (directions/2026-12-04-k1-continuity-listening.md; proposal reports/K1 継続の規則 指示書案.md, outside git). The owner approved it, and chose to hear each pair twice.
+
+Code (test setting only; the plugin never calls it):
+
+- `DetectorPeriodRule::continuity`, reached by `VoxChordReplay --period-rule continuity`. It is K0's rule at (0.45, 4), described in SPEC.md under the detector's test settings.
+- `SimpleChoirEngine`:
+  - `chooseContinuityTau()` runs in `detectPitchYin()` after the current rule has chosen, only for this rule and only when L exists.
+  - Constants `continuityStayThreshold` 0.45 and `continuityLeaveRatio` 4. The tracking width, R, ε and the 0.30 cap reuse the existing constants (`repeatedRawCents`, `ratioRuleFactor`, `ratioRuleEpsilon`, `candidateThreshold`).
+  - State `continuityLag` (L): set from the raw pitch on every valid frame, cleared in `clearTracking()` and `reset()`. `clearContinuityHistory()` does not touch it.
+- Harness: `--period-rule` accepts `continuity`; the header line prints its constants.
+- Release build succeeded. In the changed files the only warning is C4819 at `SimpleChoirEngine.cpp:1451`, an existing em dash. The added lines are ASCII. ctest: 2 of 2 passed.
+- Old and new harness, current and ratio rules: 73 output files, 0 differ.
+
+Match check (direction item 4; tools `run-k1-match.sh` and `k1-match.js`, outside the repository). 143 run pairs in 8 groups: far, near, band A, clean A2, C, S1 + S2, S3, sung leaps.
+
+- Premise: the harness logged the same d′ as the K0 reference on all 258545 frames.
+- M1, the one-frame decision with L taken from the harness: 100.000% in every group. 0 mismatches needed the rounding explanation, and 0 are unexplained. Frames with more than 24 dips (not judged): 171 of 171 agree.
+- M2, the chained offline rule against the harness: 100.000% in every group except band A, 99.999% (1 frame).
+- K0's criteria on the harness choices: all met.
+
+  | choices | band err % | far up | near down % | S1 / S2 | C down % (r2 / r3) |
+  |---|---|---|---|---|---|
+  | current | 4.28 | 200 | 0.00 | ok / ok | 16.81 / 6.25 |
+  | offline (0.45, 4) | 2.77 | 7 | 0.00 | ok / ok | 17.41 / 5.92 |
+  | harness continuity | 2.75 | 7 | 0.00 | ok / ok | 17.41 / 5.89 |
+
+  - S3: the harness matches the offline rule on all 12 signals.
+  - Sung leaps: 41 of 41 pass L1-L3, max D 0, total E 0. Only a_D4D5 (65 frames) and i_D4D5 (17) differ from the current rule, as offline.
+- Voicing: `periodic` differs from the reference on 98 frames. All 98 have a pitch outside 80-900 Hz on one side; there are no other differences.
+- Result: pass. Listening material was made.
+
+Listening renders (item 5; `run-k1-listen.sh`): Loop 1's settings (8 voices, character 0, dry/wet 1, Glide 0.15, spread 0, output -3 dB), each material under both rules.
+
+- The far current render is byte-identical to Loop 1's.
+- Each continuity render's `selected_lag` column matches the match-check run on the same input. The band renders' dips match W0's reference.
+- The control (sung a G3-D5) renders are byte-identical under both rules. Three frames choose a different lag, but none of them is periodic (confidence 0.57-0.66).
+
+Report-only numbers (item 7; `k1-report.js`, `run-k1-time.sh`). These are not used to accept or reject the rule.
+
+1. Frames with a different lag (and with a different voiced flag), per group:
+
+   | group | frames | lag differs | voiced differs |
+   |---|---|---|---|
+   | far | 4166 | 240 (5.8%) | 5 |
+   | near | 4166 | 369 (8.9%) | 0 |
+   | low voice | 3087 | 25 (0.8%) | 0 |
+   | sung a D4-D5 | 894 | 69 (7.7%) | 0 |
+   | control, sung a G3-D5 | 894 | 3 (0.3%), none periodic | 0 |
+   | band, 8 renders | 8024 | 608 (7.6%) | 1 |
+   | follow-bass octave below snr 6, 5 renders | 8225 | 554 (6.7%) | 0 |
+   | follow-bass octave below snr 12, 5 renders | 8225 | 321 (3.9%) | 0 |
+   | follow-bass twelfth below snr 6, 5 renders | 8225 | 484 (5.9%) | 0 |
+
+2. far, driving pitch against the 12-02 oracle, counted as in the split test (blocks where both are voiced and the oracle pitch is valid):
+
+   | rule | off by more than x1.25 | 50-386 cents off |
+   |---|---|---|
+   | current | 8.2% (x3 472, x2 216, x1.5 148, x2/3 128, x1/2 28, other 4) | 0.1% |
+   | continuity | 1.9% (x2/3 128, other 48, x1/2 28, x3 16, x1.5 12, x2 4) | 4.5% |
+
+   - Share of blocks off by more than x1.25, current -> continuity:
+     - cleared: 7 s 21% -> 0%, 8 s 42% -> 0%, 20 s 69% -> 0%, 34 s 24% -> 0%, 40 s 31% -> 0%;
+     - reduced: 33 s 16% -> 2%, 31 s 37% -> 26%;
+     - unchanged: 13 s, 15 s and 37 s (14%, 17%, 17%).
+   - The x2/3 and x1/2 deviations are unchanged, as under the ratio rule. 31 s is where the oracle itself is known to be wrong.
+   - The 50-386 cent share rose, as under the ratio rule (3.4%). This is probably the oracle's own formant side dip (the oracle is the near take through the current rule); this was not checked.
+   - The recount of Loop 1's current render gives the same numbers. The split-test entry did not list the 4 "other" blocks.
+3. Sung a D4-D5 after the breath (6.07-6.7 s): blocks whose driving pitch is within +-100 cents of R_6 (286.5 Hz). Current 14 of 236 (5.9%); continuity 234 of 236 (99.2%). The other 2 blocks are unvoiced.
+4. Frames with harmonic correction active (`hc_mode != 0`), current -> continuity:
+   - band 121 -> 66;
+   - follow-bass octave below snr 6: 89 -> 60; snr 12: 28 -> 18;
+   - follow-bass twelfth below: 73 -> 66;
+   - far 1 -> 0;
+   - near, low voice and the sung takes: 0 under both.
+5. far (44.4 s) wall time, without the frame log, 3 runs per rule, alternating. Current: median 2.08 s (2.05-2.15). Continuity: median 2.03 s (1.97-2.03). No difference at this resolution. The time covers the whole render, including PSOLA and file I/O.
+
+Blind listening setup (item 6; `k1-excerpts.js`, seed 20261204):
+
+- 12 pairs: 11 test pairs and 1 control whose two sides are the same audio. Windows are 5 s, chosen mechanically as in Loop 1.
+- Each pair is presented twice, with A and B swapped the second time and the two presentations not adjacent. 24 presentations in all.
+- The continuity rule is A in the first presentation of 6 of the 11 test pairs.
+- The pair-to-material mapping and the A/B key are not recorded here until the owner has listened.
+- Page (private): https://claude.ai/artifact/1JCbvzmFQ4QJAkoWxTneCv
+  - Question: which side has less distortion, roughness and pitch wobble and sounds more natural.
+  - Answers: A, B, or cannot tell, with an optional one-line memo.
+  - The reveal summarises by the direction's 8 groups. A pair is "consistent" when both presentations picked the same rule; otherwise it reads as "cannot tell".
+
+Not as in the direction: none.
+
 ## 0.7.0 K0 follow-up: the continuity rule on sung legato leaps (investigation only)
 
 Date: 2026-12-04

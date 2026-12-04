@@ -78,12 +78,15 @@ DetectorGateMode getDetectorGateMode() noexcept;
 
 // How the period is chosen among the CMNDF dips. Test tools only: the plugin never
 // sets it, so it always uses firstBelowThreshold
-// (directions/2026-12-03-loop1-ratio-rule-listening.md).
+// (directions/2026-12-03-loop1-ratio-rule-listening.md,
+// directions/2026-12-04-k1-continuity-listening.md).
 enum class DetectorPeriodRule
 {
     firstBelowThreshold, // the first dip below candidateThreshold (the plugin's rule)
-    ratio                // the first dip below candidateThreshold and within
+    ratio,               // the first dip below candidateThreshold and within
                          // ratioRuleFactor x (deepest + ratioRuleEpsilon)
+    continuity           // firstBelowThreshold, but keep the dip near the last valid
+                         // frame's lag while it stays deep enough (K0's rule)
 };
 
 const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept;
@@ -281,6 +284,9 @@ private:
         float lowestDPrimeNear (float tau, int maxLag) const noexcept;
         // Same window as lowestDPrimeNear, on whitenedDPrime; -1 if out of range.
         float lowestWhitenedNear (float tau, int maxLag) const noexcept;
+        // DetectorPeriodRule::continuity only: the integer lag to take instead of the
+        // current rule's choice (currentTau when the rule does not apply).
+        int chooseContinuityTau (int currentTau, float deepestValue, int minLag, int maxLag) const noexcept;
         static float computeRmsDb (const std::array<float, 2048>& frame) noexcept;
         static float getParabolicOffset (float previous, float current, float next) noexcept;
         static float centsBetween (float a, float b) noexcept;
@@ -310,6 +316,14 @@ private:
         // criteria (directions/2026-12-03-detector-dip-logging.md item 5.3).
         static constexpr float ratioRuleFactor = 20.0f;
         static constexpr float ratioRuleEpsilon = 0.003f;
+        // DetectorPeriodRule::continuity only (a test setting, never used by the plugin):
+        // K0's chosen pair (directions/2026-12-04-k0-continuity-offline.md, TESTLOG
+        // 5dcb5dd and 85bdd3a). Stay on the tracked dip up to this d' when the frame's
+        // deepest dip is shallow (hysteresis zone), and leave it for a shorter dip with
+        // d' within this factor x (tracked d' + ratioRuleEpsilon). The tracking width is
+        // repeatedRawCents, the zone's gate ratioRuleFactor, the entry candidateThreshold.
+        static constexpr float continuityStayThreshold = 0.45f;
+        static constexpr float continuityLeaveRatio = 4.0f;
         // Detector-only high-pass (the PSOLA, dry and output paths never see it).
         // 4th-order Butterworth, two biquads. 120 Hz removes most of a synth bass
         // fundamental in E2-G#2 while keeping C3-D3 voices' fundamentals; 150 Hz
@@ -358,6 +372,10 @@ private:
         int correctionCandidateMode = 0;
         int correctionCandidateFrames = 0;
         int highConfidenceRawFrames = 0;
+        // DetectorPeriodRule::continuity's state L: the analysis-rate lag of the latest
+        // valid frame (0 = none). Kept for every rule; only the continuity rule reads it.
+        // Cleared with the tracker (clearTracking, reset), not by clearContinuityHistory().
+        float continuityLag = 0.0f;
         int holdSamples = 4410;
         bool harmonicCorrectionEnabled = true;
         float previousRawPitchHz = 0.0f;

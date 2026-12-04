@@ -63,7 +63,9 @@ DetectorGateMode getDetectorGateMode() noexcept
 
 const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept
 {
-    return rule == DetectorPeriodRule::ratio ? "ratio" : "current";
+    return rule == DetectorPeriodRule::ratio        ? "ratio"
+         : rule == DetectorPeriodRule::continuity ? "continuity"
+                                                  : "current";
 }
 
 void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept
@@ -735,6 +737,7 @@ void SimpleChoirEngine::SimplePitchDetector::reset() noexcept
     highConfidenceRawFrames = 0;
     previousRawPitchHz = 0.0f;
     lastUnproposedRawHz = 0.0f;
+    continuityLag = 0.0f;
     state = {};
 
     for (auto& biquad : detectorHighpass)
@@ -860,6 +863,10 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
     const auto valid = ! rmsGated && inRange && state.confidence >= confidenceThreshold;
     updatePeriodicState (valid, state.confidence, rmsGated);
 
+    // DetectorPeriodRule::continuity's L. Invalid frames leave it as it is.
+    if (valid)
+        continuityLag = static_cast<float> (analysisRateHz) / rawPitch;
+
     if (! valid)
     {
         state.correctedPitchHz = 0.0f;
@@ -963,6 +970,7 @@ void SimpleChoirEngine::SimplePitchDetector::clearTracking() noexcept
 {
     trackState = TrackState::idle;
     clearContinuityHistory();
+    continuityLag = 0.0f;
     state.correctionInputPitchHz = 0.0f;
     state.harmonyPitchHz = 0.0f;
     state.displayStablePitchHz = 0.0f;
@@ -1081,6 +1089,12 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
             }
         }
     }
+
+    // Test setting only (the plugin always uses firstBelowThreshold): the continuity
+    // rule may keep the dip near the last valid frame's lag instead
+    // (directions/2026-12-04-k1-continuity-listening.md item 1).
+    if (periodRule == DetectorPeriodRule::continuity && continuityLag > 0.0f && bestTau >= minLag)
+        bestTau = chooseContinuityTau (bestTau, deepestValue, minLag, maxLag);
 
     if (bestTau < minLag)
     {
@@ -1203,6 +1217,84 @@ float SimpleChoirEngine::SimplePitchDetector::lowestWhitenedNear (float tau, int
         lowest = juce::jmin (lowest, whitenedDPrime[static_cast<size_t> (t)]);
 
     return lowest;
+}
+
+int SimpleChoirEngine::SimplePitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
+                                                                 int minLag, int maxLag) const noexcept
+{
+    // DetectorPeriodRule::continuity (a test setting; directions/2026-12-04-k1-continuity-listening.md
+    // item 1, the K0 rule). A dip is a local minimum of d' in [minLag, maxLag], as in the
+    // frame log, with its lag refined by the parabola. minLag >= 2 and d' is computed up
+    // to maxLag + 1, so both neighbours exist.
+    const auto trackRatio = std::exp2 (repeatedRawCents / 1200.0f);
+    const auto isDip = [this] (int tau) noexcept
+    {
+        const auto value = cmndf[static_cast<size_t> (tau)];
+        return value < cmndf[static_cast<size_t> (tau - 1)] && value <= cmndf[static_cast<size_t> (tau + 1)];
+    };
+    const auto dipLag = [this] (int tau) noexcept
+    {
+        return static_cast<float> (tau) + getParabolicOffset (cmndf[static_cast<size_t> (tau - 1)],
+                                                              cmndf[static_cast<size_t> (tau)],
+                                                              cmndf[static_cast<size_t> (tau + 1)]);
+    };
+
+    // 1. The tracked dip k: the deepest dip within repeatedRawCents of L (the shorter on a tie).
+    //    The parabola moves a lag by at most half a sample, so only this span can qualify.
+    const auto lowLag = continuityLag / trackRatio;
+    const auto highLag = continuityLag * trackRatio;
+    const auto first = juce::jmax (minLag, static_cast<int> (std::floor (lowLag)) - 1);
+    const auto last = juce::jmin (maxLag, static_cast<int> (std::ceil (highLag)) + 1);
+    auto keptTau = -1;
+    auto keptLag = 0.0f;
+    auto keptValue = 1.0f;
+
+    for (auto tau = first; tau <= last; ++tau)
+    {
+        if (! isDip (tau))
+            continue;
+
+        const auto lag = dipLag (tau);
+        const auto value = cmndf[static_cast<size_t> (tau)];
+
+        if (lag >= lowLag && lag <= highLag && (keptTau < 0 || value < keptValue))
+        {
+            keptTau = tau;
+            keptLag = lag;
+            keptValue = value;
+        }
+    }
+
+    if (keptTau < 0)
+        return currentTau;
+
+    // 2. Leave: a shorter dip below candidateThreshold about as deep as k (a real upward leap).
+    const auto shorterThan = keptLag / trackRatio;
+    const auto leaveLimit = continuityLeaveRatio * (keptValue + ratioRuleEpsilon);
+
+    for (auto tau = minLag; tau <= maxLag; ++tau)
+    {
+        if (! isDip (tau))
+            continue;
+
+        if (dipLag (tau) >= shorterThan)
+            break;
+
+        const auto value = cmndf[static_cast<size_t> (tau)];
+
+        if (value < candidateThreshold && value <= leaveLimit)
+            return currentTau;
+    }
+
+    // 3. Stay on k: (a) below the entry threshold, or (b) in the hysteresis zone while the
+    //    frame's deepest dip is shallow enough (the pitch is moving or the frame is noisy).
+    if (keptValue < candidateThreshold)
+        return keptTau;
+
+    if (keptValue < continuityStayThreshold && keptValue <= ratioRuleFactor * (deepestValue + ratioRuleEpsilon))
+        return keptTau;
+
+    return currentTau;
 }
 
 float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept

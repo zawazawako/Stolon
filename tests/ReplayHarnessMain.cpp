@@ -198,7 +198,7 @@ void printUsage()
         "  --bench-yin                time the three kernels on one frame and exit\n"
         "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, single)\n"
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
-        "  --period-rule <current|ratio>        period choice among the d' dips (default: current, the plugin's).\n"
+        "  --period-rule <current|ratio|continuity> period choice among the d' dips (default: current, the plugin's).\n"
         "                             ratio: the first dip below 0.30 and within 20 x (deepest + 0.003)\n"
         "  --whitening <off|flat|cut> log whitened d' per frame (with --log-frames; default off).\n"
         "                             No decision reads it. cut: nu 0.33, q 0.10, 30 bands (Klapuri 2006)\n"
@@ -448,6 +448,7 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
         {
             if (value == "current")    options.periodRule = voxchord::DetectorPeriodRule::firstBelowThreshold;
             else if (value == "ratio") options.periodRule = voxchord::DetectorPeriodRule::ratio;
+            else if (value == "continuity") options.periodRule = voxchord::DetectorPeriodRule::continuity;
             else                       return bad();
         }
         else if (key == "--whitening")
@@ -1884,9 +1885,12 @@ std::string joinCommandLine (int argc, char* argv[])
 std::string periodRuleDescription()
 {
     const auto rule = voxchord::getDetectorPeriodRule();
-    return rule == voxchord::DetectorPeriodRule::ratio
-               ? std::string (voxchord::getDetectorPeriodRuleName (rule)) + " (R 20, eps 0.003, cap 0.30)"
-               : std::string (voxchord::getDetectorPeriodRuleName (rule));
+    if (rule == voxchord::DetectorPeriodRule::ratio)
+        return std::string (voxchord::getDetectorPeriodRuleName (rule)) + " (R 20, eps 0.003, cap 0.30)";
+    if (rule == voxchord::DetectorPeriodRule::continuity) // directions/2026-12-04-k1-continuity-listening.md
+        return std::string (voxchord::getDetectorPeriodRuleName (rule))
+             + " (stay 0.45, leave 4, track 80 cents, R 20, eps 0.003, cap 0.30)";
+    return std::string (voxchord::getDetectorPeriodRuleName (rule));
 }
 
 // The whitened-d' logging setting (directions/2026-12-04-w0-whitening-record.md).
