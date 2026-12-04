@@ -1,5 +1,67 @@
 # VoxChord Test Log
 
+## 0.7.1 H1: the hysteresis gate measured block by block, and the blind listening setup (investigation only)
+
+Date: 2026-12-05
+
+The user chose to start with the hysteresis gate (fix 1 of the previous entry). If it shows the problem is worth fixing, the next step is to separate the consonant decision from periodicity (fix 3). No code change: `--gate hysteresis` is an existing test setting.
+
+Measurement:
+
+- Settings: plugin defaults, `--gate single` and `--gate hysteresis`.
+  - Scripts: `tools/run-h1.sh` and `tools/h1-analyse.js`.
+  - Outputs: `replay/20261205-h1/` (outside the repository).
+- Reference: each material's single-gate run without the band. Per host block it gives:
+  - "sung": the voice is active and the clean gate is open;
+  - "wrong": the driven pitch differs from the clean one by more than 100 cents;
+  - "held": the tracker is holding, so the gate is open without a fresh observation.
+- Band materials: the four takes with the live-band backgrounds 0040/0128, pooled per row.
+
+  | background | ratio | gate | open while singing | open on a wrong pitch > 100 c (> 350 c) | wrong blocks that are held | open where the clean run is dry | rests open | toggles/s |
+  |---|---:|---|---:|---:|---:|---:|---:|---:|
+  | 0040 | 20 dB | single | 99.68% | 0.00% (0.00%) | - | 1.10% | 2.52% | 1.57 |
+  | 0040 | 20 dB | hysteresis | 99.91% | 0.14% (0.00%) | 12 of 12 | 2.85% | 2.61% | 1.48 |
+  | 0040 | 10 dB | single | 96.62% | 0.80% (0.14%) | - | 11.42% | 56.32% | 3.41 |
+  | 0040 | 10 dB | hysteresis | 98.27% | 1.02% (0.18%) | 20 of 91 | 22.19% | 62.84% | 1.93 |
+  | 0040 | 6 dB | single | 88.38% | 1.47% (0.50%) | - | 18.42% | 56.47% | 4.35 |
+  | 0040 | 6 dB | hysteresis | 95.72% | 2.61% (0.59%) | 101 of 232 | 24.31% | 63.17% | 1.93 |
+  | 0128 | 20 dB | single | 99.19% | 0.00% (0.00%) | - | 0.74% | 2.45% | 1.66 |
+  | 0128 | 20 dB | hysteresis | 99.55% | 0.14% (0.00%) | 12 of 12 | 4.42% | 2.82% | 1.48 |
+  | 0128 | 10 dB | single | 93.63% | 0.61% (0.23%) | - | 9.02% | 21.93% | 4.89 |
+  | 0128 | 10 dB | hysteresis | 96.83% | 1.87% (0.56%) | 112 of 166 | 20.99% | 38.01% | 2.92 |
+  | 0128 | 6 dB | single | 82.54% | 1.26% (0.68%) | - | 11.60% | 23.43% | 6.15 |
+  | 0128 | 6 dB | hysteresis | 90.75% | 3.16% (1.79%) | 169 of 281 | 21.36% | 39.50% | 3.41 |
+
+- Clean materials (27, no band): far, near, the 2026-11-29 voice set and the 2026-12-04 sung leaps.
+  - Hysteresis plays no wrong pitch on any of them.
+  - It keeps the gate open for 29 ms more per 10 s of voice, in runs of at most 54 ms, at note ends and leaps. Most are on the sung leaps (127-204 ms per 10 s on the a takes).
+  - Toggles fall slightly or stay the same.
+  - The consonant takes (cv_ha, cv_sa, cv_ta) and the falsetto takes are identical with both gates.
+  - low_i_far and low_u_far stay below the -45 dBFS gate with both gates, as before.
+- Reading:
+  - With the band, hysteresis opens the harmony on 1.7-8.2 points more of the singing and roughly halves the toggles.
+  - In exchange, wrong-pitch harmony with the gate open rises, most on 0128 (10 dB: 0.61% -> 1.87%), and most of the added wrong blocks are held frames. The likely mechanism: at a note change under the band, confidence stays between 0.55 and 0.75, so the old pitch is held. This is not checked frame by frame.
+  - Rests are open more often (0128 10 dB: 22% -> 38%).
+  - At 20 dB both gates are practically the same.
+
+Blind listening setup:
+
+- Renders use K1's listening settings (8 voices, character 0, wet only, glide 0.15, spread 0, -3 dB).
+  - Band materials re-use the single run's mixed input, so both gates hear the same mix.
+  - Script: `tools/run-h1-listen.sh`. Renders: `replay/20261205-h1-listen/renders/`.
+- Excerpts: `tools/h1-excerpts.js`, copied from `k1-excerpts.js`. Seed 20261205.
+  - The 5 s window with the most blocks whose gate differs is chosen mechanically.
+  - Each pair is presented twice, A/B swapped, never adjacent.
+- Pairs:
+  - band 0040 10 dB, band 0128 10 dB, band 0040 6 dB, band 0128 6 dB (expected better);
+  - far and the low-voice set (unknown; 36 and 24 differing blocks);
+  - a control with the same audio on both sides.
+  - The consonant pair was dropped: no block differs.
+- 14 presentations. Files and key in `replay/20261205-h1-listen/listen/`.
+- Listening page: https://claude.ai/artifact/UJmFzj6S7etB4KwG4XoQb5. Private; answers are stored in the page's database.
+
+User decision pending: the blind listening result.
+
 ## 0.7.1 Which sung frames turn unvoiced with the band, and the hysteresis gate re-measured (investigation only)
 
 Date: 2026-12-05
