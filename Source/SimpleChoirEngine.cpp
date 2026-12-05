@@ -286,7 +286,12 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             const auto i = static_cast<size_t> (index);
 
             if (overrideHz[i] > 0.0f)
+            {
                 pitchState.correctionInputPitchHz = overrideHz[i];
+                // The Lead Tune reads tunePitchHz; the oracle drives it too (2026-12-06 Lead Tune
+                // diagnosis). Lead Tune is off in every earlier oracle run, so they are unchanged.
+                pitchState.tunePitchHz = overrideHz[i];
+            }
 
             if (const auto* overrideVoiced = pitchOverrideVoiced.load (std::memory_order_relaxed))
                 if (overrideVoiced[i] >= 0)

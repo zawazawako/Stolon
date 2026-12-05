@@ -1,5 +1,56 @@
 # VoxChord Test Log
 
+## 0.7.2 Lead Tune diagnosis: no hard-tune sound because the tune pitch is about 10 ms too old (investigation only)
+
+Date: 2026-12-06
+
+The user and a friend hear no hard-tune ("kero") character in Auto Tune. This loop finds the cause without changing the plugin. Tooling change only: the replay oracle (`setPitchOverrideTrack`) now also drives `tunePitchHz`, the pitch the Lead Tune reads. Lead Tune is off in every earlier oracle run, so they are unchanged; the plugin never sets the oracle.
+
+Method:
+
+- Lead-only renders: `--lead-tune 1 --dry-wet 0`, plugin defaults otherwise (Retune 1.00, the fastest).
+- Pitch of input and output from an offline, non-causal YIN, independent of the plugin's detector: 1024-sample window at 48 kHz, 5 ms hop.
+  - Output is aligned to input by the best lag.
+  - "Snapped": output within +-10 cents of a semitone.
+  - Deviation SD: the spread of the output around its nearest semitone. A hard tune drives it towards 0.
+- Synthetic voices (`tools/make-tune-synth.js`, `inbox/20261206-synth/`): a 30-cent offset, vibrato (5.5 Hz) centred on G3 and off-centre, and glides G3 -> G4 over 3 s and over 0.6 s.
+- Real takes: falls, sustained leaps, low voice, falsetto, and two song takes.
+- Scripts: `run-tune.sh`, `pitch-track.js`, `tune-metrics.js`, `tune-lagfit.js`, `tune-oracle.js`, `tune-oracle-exact.js`, `run-tune-oracle.sh`. Outputs: `replay/20261206-tune/`.
+
+Results:
+
+- The mechanics work:
+  - A steady offset is corrected exactly (99.5% snapped, SD 2.2 cents).
+  - A slow glide becomes a clean staircase of semitone steps (95% snapped).
+- Natural pitch movement is only half removed:
+
+  | material | output snapped | output deviation SD | input deviation SD |
+  |---|---:|---:|---:|
+  | vibrato centred on G3 (+-35 c) | 60.6% | 8.8 c | 24.3 c |
+  | song takes (2) | 74.4-74.7% | 13.9-14.8 c | 26.5-30.7 c |
+  | sustained leaps, low voice, falsetto | 66.5-91.7% | 7.3-15.0 c | 22.2-28.6 c |
+
+  Passing the dry voice where the gate is closed accounts for only 0.8-3.1% of frames.
+- Cause: the age of the tune pitch.
+  - Fitting the off-centre vibrato output: the pitch used for the ratio is about 10.5 ms older than the audio it shifts (residual 7.1 c).
+  - It is also updated only once per 512-sample hop.
+  - Exact oracle on the centred vibrato (the known pitch, shifted by L to match the shifter's audio delay):
+
+    | L | output snapped | output deviation SD |
+    |---:|---:|---:|
+    | 5 ms | 97.3% | 6.6 c |
+    | 10 ms | 99.8% | 2.6 c |
+    | 15 ms | 99.8% | 1.9 c |
+    | 20 ms | 99.5% | 5.9 c |
+
+  - With a pitch of the right age, the same window shifter flattens the vibrato completely. The shifter is not the limit; the detector's pitch reaches it too late. That pitch is the centre of a 2048-sample frame plus up to one hop, while the shifter's own audio delay is shorter.
+  - On the song take, an offline oracle (L 20 ms) improves the deviation SD from 14.8 to 12.4 c only. Note changes, half-semitone crossings and the offline tracker's own 21 ms window limit this check, so the synthetic result is the clean evidence.
+- The first off-centre vibrato test crossed the half-semitone, so its target switched between G3 and G#3. It is kept in the outputs but not used as evidence.
+
+Checks: Release build, ctest 2 of 2 passed (Release). The installed Waveform copy (0.7.2, placed earlier the same night) predates this tooling change; the plugin behaviour is identical.
+
+User decision pending: listening check (current vs oracle) and the fix direction.
+
 ## 0.7.2 Is the glide loss worth fixing: occurrence in ordinary singing, and the off threshold simulated (investigation only)
 
 Date: 2026-12-06
