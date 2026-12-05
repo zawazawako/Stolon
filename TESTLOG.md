@@ -1,5 +1,53 @@
 # VoxChord Test Log
 
+## 0.7.2 Lead Tune against the user's hard-tune reference (investigation only)
+
+Date: 2026-12-06
+
+The user did not hear a difference on the synthetic vibrato pair. They heard a difference on the song and leap pairs, but neither side was the sound they want.
+
+Decisions:
+
+- Target: when the voice moves, it jumps along the semitone grid in steps.
+- Stay chromatic for now; no scale or key input.
+
+The user supplied a take with offline hard-tuned versions (2026-12-06, outside the repository): the raw take, a chromatic hard tune and a major-scale hard tune, 25 s each. They are satisfied with the chromatic one; it is the target for speed of movement and snapping. No code change.
+
+Measurement:
+
+- Offline YIN at a 5 ms hop. Scripts: `tools/tune-ref.js`, `tune-ref-why.js`.
+- "In-note SD": deviation SD inside steady notes, runs of at least 40 ms within +-15 c.
+- "Step time": time outside +-15 c between two steady notes. The tracker's 21 ms window limits its resolution.
+
+| output | snapped (+-10 c) | in-note SD | step time median / 90% |
+|---|---:|---:|---:|
+| raw take | 33.1% | 7.5 c | - |
+| reference, chromatic | 89.4% | 2.8 c | 15 / 60 ms |
+| Stolon 0.7.2 lead | 71.5% | 5.3 c | 35 / 110 ms |
+| Stolon lead, zero-lag oracle pitch, L 10 ms | 78.7% | 4.4 c | 35 / 115 ms |
+| Stolon lead, zero-lag oracle pitch, L 15 ms | 83.0% | 2.9 c | 35 / 130 ms |
+| Stolon lead, zero-lag oracle pitch, L 20 ms | 80.6% | 3.7 c | 15 / 105 ms |
+
+Where the reference is snapped and Stolon's lead is not (24.4% of the reference's snapped frames):
+
+| reason | share of the reference's snapped frames |
+|---|---:|
+| input moving faster than 1500 c/s while voiced | 10.7% |
+| steady, right semitone, more than 10 c off | 9.4% |
+| steady, a different semitone | 2.9% |
+| detector unvoiced (dry passed) | 1.1% |
+| output unpitched | 0.3% |
+
+Reading:
+
+- On this take the misses are the pitch age again. During moves the late ratio lets the output follow the input's slide instead of jumping; inside notes it leaves wobble.
+- A pitch of the right age (L 15 ms) brings the in-note SD to the reference's level and the snapped share to 83%. Voicing loss matters little here.
+- The oracle uses an offline window, so it is a ceiling, not a design.
+
+Listening files: `replay/20261206-tune/listen-ref/` (raw, reference, Stolon now, Stolon with the fresh pitch).
+
+User decision pending: whether the fresh-pitch render is close enough to the reference to pursue a low-latency tune pitch for the lead.
+
 ## 0.7.2 Lead Tune diagnosis: no hard-tune sound because the tune pitch is about 10 ms too old (investigation only)
 
 Date: 2026-12-06
