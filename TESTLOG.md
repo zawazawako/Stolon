@@ -1,5 +1,38 @@
 # VoxChord Test Log
 
+## 0.7.2 Scoops re-recorded: the same glide loss (investigation only)
+
+Date: 2026-12-06
+
+The user re-recorded the a, e, i and u scoops that were silent in the previous entry. All five scoops now have sound; the whole set was re-run with the same scripts. No code change.
+
+- In these takes each note is held for about 0.4 s and then rises fast at its end, more than an octave in about 0.15 s (for example 160 -> 430 Hz). The loss sits in that rise.
+- Sung blocks with the harmony gate closed, wet-only renders:
+
+  | take | sung blocks | dry in 0.7.1 | dry in 0.7.2 | dry with oracle voicing |
+  |---|---:|---:|---:|---:|
+  | a scoop | 1204 | 200 | 90 | 0 |
+  | e scoop | 1196 | 100 | 28 | 0 |
+  | i scoop | 1096 | 36 | 20 | 0 |
+  | o scoop | 1204 | 100 | 48 | 0 |
+  | u scoop | 1196 | 12 | 12 | 0 |
+
+  The falls are unchanged from the previous entry. No ratio clamp hits.
+- All ten takes, sung frames turned unvoiced:
+  - 0.7.0: 263 of 3048 (8.6%).
+  - 0.7.1: 263 (8.6%), the same frames.
+  - 0.7.2: 119 (3.9%).
+  - Of 0.7.2's 119: 48 below confidence 0.55, 70 between 0.55 and 0.75 after the gate had closed, and 1 pitch out of range. 112 lie where the pitch moves faster than 1500 cents/s.
+- Confidence against slope, all ten takes, 0.7.2:
+  - below 4000 cents/s: under 0.5% of frames below 0.75;
+  - 4000-6000 cents/s: 10.1%;
+  - above 6000 cents/s: 30.3%, with 5.8% below 0.55.
+- Conclusions unchanged:
+  - It is the voiced decision on fast glides, rising or falling.
+  - It was present in 0.7.0 and 0.7.1, and 0.7.2 roughly halves it.
+
+User decision pending: whether and how to address the glide loss.
+
 ## 0.7.2 Falls that turn dry at the end: a voicing loss on fast glides, present since before 0.7.2 (investigation only)
 
 Date: 2026-12-06
