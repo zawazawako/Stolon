@@ -1,5 +1,62 @@
 # VoxChord Test Log
 
+## 0.7.2 Falls that turn dry at the end: a voicing loss on fast glides, present since before 0.7.2 (investigation only)
+
+Date: 2026-12-06
+
+The user, testing 0.7.2 standalone on the development machine, heard the end of falling notes turn dry. They recorded falls and scoops on every vowel (2026-12-06; falls from about A2-E2, scoops from about D2-G2, Live naming) and asked two questions: is it really the voiced decision, and did it start in 0.7.2? No code change.
+
+Material:
+
+- Five falls (a, e, i, o, u) and one scoop (o) are usable. The a, e, i and u scoop files are digital silence on both channels.
+- The files are stereo with the voice on one channel; the louder channel was copied to mono (`inbox/20261206-mono/`, outside the repository).
+- Versions compared with the same harness build:
+  - 0.7.2: defaults.
+  - 0.7.1: `--gate single`.
+  - 0.7.0: `--gate single --period-rule first`.
+- Scripts: `tools/run-fall.sh`, `fall-analyse.js`, `fall-slope.js`, `run-fall-listen.sh`, `fall-gate.js`. Outputs: `replay/20261206-fall/`.
+
+Is it the voiced decision?
+
+- In the wet-only renders (8 voices, character 0, glide 0.15, spread 0), sung blocks with the harmony gate closed:
+
+  | take | sung blocks | dry in 0.7.1 | dry in 0.7.2 | dry with oracle voicing |
+  |---|---:|---:|---:|---:|
+  | a fall | 1364 | 300 | 176 | 0 |
+  | e fall | 1244 | 76 | 40 | 0 |
+  | i fall | 1172 | 4 | 0 | 0 |
+  | o fall | 1240 | 184 | 46 | 0 |
+  | o scoop | 1204 | 100 | 48 | 0 |
+  | u fall | 1276 | 40 | 20 | 0 |
+
+  - Oracle voicing: voiced on every block whose frame is above the RMS gate, with the pitch interpolated in log between confident frames.
+  - No ratio clamp hits in any run.
+  - So the dry endings come from the voiced decision alone.
+- Frame level (0.7.2): every unvoiced sung frame has a raw pitch inside 80-900 Hz and an RMS above the gate. None is an out-of-range pitch or a level-gate drop.
+  - 35 of the 82 frames are below confidence 0.55.
+  - 47 are between 0.55 and 0.75, after the gate had already closed.
+  - 77 of the 82 lie where the pitch moves faster than 1500 cents/s.
+- Confidence against the pitch slope, all sung frames of 0.7.2:
+
+  | slope (cents/s) | frames | median confidence | below 0.75 | below 0.55 |
+  |---|---:|---:|---:|---:|
+  | 0-3000 | 1004 | 0.955-0.997 | 0.0-0.5% | 0% |
+  | 3000-4000 | 178 | 0.928 | 0.6% | 0% |
+  | 4000-6000 | 269 | 0.903 | 11.9% | 0.4% |
+  | > 6000 | 304 | 0.837 | 31.3% | 6.6% |
+
+- Reading:
+  - A fall faster than about 4000 cents/s (an octave in 0.3 s) changes the period within the 2048-sample frame (43 ms at 48 kHz) by more than about 170 cents.
+  - The frame is then not periodic at any single lag, d' rises and confidence falls below 0.75. The voice is still voiced.
+  - Falls speed up toward their end, so the loss sits at the end of the note: 42 of 0.7.2's 82 frames are in the last 40% of the note.
+
+Did it start in 0.7.2?
+
+- No. 0.7.0 and 0.7.1 lose the same 176 of 1875 sung frames (9.4%). 0.7.2 loses 82 (4.4%), and its dry blocks are about half of 0.7.1's in every take.
+- The period rule does not change the voicing (0.7.0 = 0.7.1 frame for frame here). It did fix 0.7.0's octave-up errors in the a fall's third note.
+
+User decision pending: whether and how to address the remaining glide loss.
+
 ## 0.7.2 The hysteresis gate becomes the plugin's default
 
 Date: 2026-12-05
