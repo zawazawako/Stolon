@@ -134,6 +134,7 @@ struct Options
     std::optional<voxchord::YinKernel> yinKernel; // empty = the plugin default
     std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
+    std::optional<float> leadNoteHysteresisCents;      // empty = the plugin default (0)
     std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (continuity)
     std::optional<voxchord::DetectorWhitening> whitening;   // empty = off (the plugin never whitens)
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
@@ -198,6 +199,8 @@ void printUsage()
         "  --bench-yin                time the three kernels on one frame and exit\n"
         "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, hysteresis since 0.7.2)\n"
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
+        "  --lead-note-hysteresis <cents>       Lead Tune keeps its semitone until the pitch is 50 + this\n"
+        "                                       many cents away (0-50; default: the plugin's, 0)\n"
         "  --period-rule <first|ratio|continuity> period choice among the d' dips (default: continuity, the plugin's;\n"
         "                     first = the plugin's rule up to 0.7.0, also accepted as current).\n"
         "                             ratio: the first dip below 0.30 and within 20 x (deepest + 0.003)\n"
@@ -445,6 +448,7 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             else if (value == "off") options.harmonicCorrection = false;
             else                     return bad();
         }
+        else if (key == "--lead-note-hysteresis") { if (! parseRanged (value, 0.0, 50.0, number)) return bad(); options.leadNoteHysteresisCents = static_cast<float> (number); }
         else if (key == "--period-rule")
         {
             // "current" is the old name of "first" (the plugin's rule up to 0.7.0), kept for older scripts.
@@ -2569,6 +2573,8 @@ int main (int argc, char* argv[])
         voxchord::setDetectorGateMode (*options.gateMode);
     if (options.harmonicCorrection.has_value())
         voxchord::setDetectorHarmonicCorrection (*options.harmonicCorrection);
+    if (options.leadNoteHysteresisCents.has_value())
+        voxchord::setLeadNoteHysteresisCents (*options.leadNoteHysteresisCents);
     if (options.periodRule.has_value())
         voxchord::setDetectorPeriodRule (*options.periodRule);
     if (options.whitening.has_value())
@@ -2833,12 +2839,12 @@ int main (int argc, char* argv[])
                  sampleRate, static_cast<double> (length) / sampleRate, length, trailingSilenceSeconds, block);
     std::printf ("midi       : %s\n", midiDescription.toRawUTF8());
     std::printf ("params     : voices %d, HQ %s, dryWet %.2f, character %s %.2f, spread %.2f, glide %.2f, "
-                 "inputGain %.1f dB, output %.1f dB, leadTune %s\n",
+                 "inputGain %.1f dB, output %.1f dB, leadTune %s (note hysteresis %.0f c)\n",
                  options.voices, options.highQuality ? "on" : "off", static_cast<double> (options.dryWet),
                  characterNames[options.characterType], static_cast<double> (options.character),
                  static_cast<double> (options.spread), static_cast<double> (options.glide),
                  static_cast<double> (options.inputGainDb), static_cast<double> (options.outputDb),
-                 options.leadTune ? "on" : "off");
+                 options.leadTune ? "on" : "off", static_cast<double> (voxchord::getLeadNoteHysteresisCents()));
     std::printf ("yinKernel  : %s%s\n", voxchord::getYinKernelName (voxchord::getYinKernel()),
                  options.yinKernel.has_value() ? "" : " (plugin default)");
     std::printf ("detector   : gate %s, harmonic correction %s, period rule %s, whitening %s\n",

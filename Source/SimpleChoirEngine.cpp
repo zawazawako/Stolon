@@ -11,6 +11,7 @@ namespace
     std::atomic<int> detectorPeriodRuleSetting { static_cast<int> (DetectorPeriodRule::continuity) };
     std::atomic<int> detectorWhiteningSetting { static_cast<int> (DetectorWhitening::off) };
     std::atomic<bool> detectorHarmonicCorrectionSetting { true };
+    std::atomic<float> leadNoteHysteresisSetting { 0.0f };
     std::atomic<const float*> pitchOverrideHz { nullptr };
     std::atomic<const signed char*> pitchOverrideVoiced { nullptr };
     std::atomic<int> pitchOverrideCount { 0 };
@@ -27,6 +28,16 @@ void setPitchOverrideTrack (const float* hz, const signed char* voiced, int coun
     pitchOverrideHopSamples.store (hopSamples, std::memory_order_relaxed);
     pitchOverrideVoiced.store (voiced, std::memory_order_relaxed);
     pitchOverrideHz.store (hz, std::memory_order_release);
+}
+
+void setLeadNoteHysteresisCents (float cents) noexcept
+{
+    leadNoteHysteresisSetting.store (juce::jlimit (0.0f, 50.0f, cents), std::memory_order_relaxed);
+}
+
+float getLeadNoteHysteresisCents() noexcept
+{
+    return leadNoteHysteresisSetting.load (std::memory_order_relaxed);
 }
 
 void setDetectorFrameLogging (bool enabled) noexcept
@@ -134,6 +145,7 @@ void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
 
     delayBuffer.setSize (1, delayBufferSize, false, false, true);
     pitchDetector.prepare (currentSampleRate);
+    leadNoteHysteresisCents = getLeadNoteHysteresisCents();
 
     // D3 A/B experiment: PSOLA bank for the harmony voices (see
     // directions/0708_4.md); the lead uses the window shifter (0708_9.md).
@@ -167,6 +179,7 @@ void SimpleChoirEngine::reset() noexcept
         resetVoice (voice);
 
     resetVoice (leadVoiceState);
+    leadNote = -1;
     characterLfoPhases.fill (0.0f);
 
     psolaScratch.clear();
@@ -316,7 +329,14 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                               : pitchWindowSamples;
     // Lead Tune uses the un-smoothed tune pitch path (directions/0708_9.md).
     const auto leadCanTune = leadTuneEnabled && pitchState.voiced && pitchState.tunePitchHz > 0.0f;
-    const auto leadTargetRatio = leadCanTune ? getChromaticLeadPitchRatio (pitchState.tunePitchHz) : 1.0f;
+    // Note hysteresis (a test setting, 0 in the plugin): the note is forgotten when the
+    // tracker returns to idle, so a new phrase starts at its nearest semitone.
+    if (pitchState.trackState == 0)
+        leadNote = -1;
+    const auto leadTargetRatio = ! leadCanTune ? 1.0f
+                               : leadNoteHysteresisCents > 0.0f
+                                   ? getChromaticLeadPitchRatioWithHysteresis (pitchState.tunePitchHz, leadNoteHysteresisCents, leadNote)
+                                   : getChromaticLeadPitchRatio (pitchState.tunePitchHz);
 
     if (leadTuneEnabled)
     {
@@ -1510,6 +1530,19 @@ float SimpleChoirEngine::getChromaticLeadPitchRatio (float inputFrequencyHz) noe
     const auto midiFloat = 69.0f + 12.0f * std::log2 (inputFrequencyHz / 440.0f);
     const auto nearestMidi = juce::roundToInt (midiFloat);
     const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (nearestMidi));
+    return juce::jlimit (minPitchRatio, maxPitchRatio, targetHz / inputFrequencyHz);
+}
+
+float SimpleChoirEngine::getChromaticLeadPitchRatioWithHysteresis (float inputFrequencyHz, float hysteresisCents, int& note) noexcept
+{
+    if (inputFrequencyHz <= 0.0f)
+        return 1.0f;
+
+    const auto midiFloat = 69.0f + 12.0f * std::log2 (inputFrequencyHz / 440.0f);
+    if (note < 0 || std::abs (midiFloat - static_cast<float> (note)) * 100.0f > 50.0f + hysteresisCents)
+        note = juce::roundToInt (midiFloat);
+
+    const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (note));
     return juce::jlimit (minPitchRatio, maxPitchRatio, targetHz / inputFrequencyHz);
 }
 

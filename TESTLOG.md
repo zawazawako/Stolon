@@ -1,5 +1,52 @@
 # VoxChord Test Log
 
+## 0.7.2 Lead Tune note hysteresis as a test setting (investigation only)
+
+Date: 2026-12-06
+
+On the fresh-pitch render the user heard the pitch flicker in uncertain places (0:03, 0:08, 0:19 of their take). There, the input sits near the half-semitone, and the nearest-semitone choice flips between two notes. The reference keeps the current note.
+
+Change (test setting; plugin behaviour unchanged):
+
+- `setLeadNoteHysteresisCents`, harness flag `--lead-note-hysteresis <cents>` (0-50, default 0), read in `prepare()`.
+- With H > 0, the tuned lead keeps its semitone until the pitch is more than 50 + H cents from it. The note is forgotten when the tracker returns to idle, and on reset.
+- With H = 0 the old stateless nearest-semitone function runs, so default renders are byte-identical to the earlier ones (checked on the reference take, with and without the oracle).
+- Harmony and detector untouched; no CPU or latency change.
+
+Offline check first (`tools/tune-hyst-sim.js`, the take's offline pitch, frames on the reference's semitone):
+
+| H | frames on the reference's semitone | note changes | quick flips |
+|---:|---:|---:|---:|
+| 0 | 89.8% | 198 | 31 |
+| 20 | 92.5% | 142 | 7 |
+| 40 | 82.8% | 129 | 4 |
+
+The reference makes 127 changes. H 20 is the best match.
+
+Renders (`tools/run-tune-hyst.sh`, `tune-hyst-metrics.js`, `tune-spots2.js`; outputs `replay/20261206-tune/hyst/`). Columns: quick flips (output semitone changes undone within 60 ms) per second, the share of frames whose output is not on the input's nearest semitone, and the longest such run.
+
+| material | H | quick flips/s | output not on the input's nearest semitone (longest) | on the reference's semitone |
+|---|---:|---:|---:|---:|
+| reference take, detector pitch | 0 | 1.67 | 5.8% (25 ms) | 90.9% |
+| reference take, detector pitch | 20 | 1.19 | 10.9% (155 ms) | 89.6% |
+| reference take, oracle pitch (L 15 ms) | 0 | 1.67 | 3.1% (20 ms) | 89.9% |
+| reference take, oracle pitch (L 15 ms) | 20 | 0.84 | 6.3% (80 ms) | 93.4% |
+| song, normal take | 0 / 20 | 1.97 / 0.17 | 7.5% (25 ms) / 13.2% (195 ms) | - |
+| song, off-pitch take | 0 / 20 | 2.25 / 0.90 | 6.4% (20 ms) / 20.6% (180 ms) | - |
+| falls and scoops (4) | 0 / 20 | 0-2.12 / 0-1.05 | 12-17% / 17-22% (up to 70 ms) | - |
+| leaps a G3-D5, i G3-G4 | 0 / 20 | 1.18-1.64 / 0.55-0.66 | 7-9% / 13-17% (up to 100 ms) | - |
+
+- At the user's three spots, H 20 keeps the note with the detector pitch: 8.28-8.30 s stays at -1006 c, 8.45-8.48 s near -100 c, 19.47-19.49 s near -900 c.
+- With the oracle pitch and H 20 the output matches the reference there within a few cents.
+- The cost is by design: the output stays on the old note while the input is 50-70 c away. On the off-pitch song take this is 20.6% of frames, in runs of up to 180 ms.
+- With the detector pitch the share on the reference's semitone does not rise (90.9% -> 89.6%): the late pitch and the hold add up at note changes. With a fresh pitch it rises (89.9% -> 93.4%).
+
+Listening files: `replay/20261206-tune/listen-hyst/` (reference; now; H 20; fresh pitch + H 20; two songs, now vs H 20).
+
+Checks: Release build, ctest 2 of 2 passed (Release).
+
+User decision pending: the listening result, and whether to pursue the fresh tune pitch together with the hysteresis.
+
 ## 0.7.2 Lead Tune against the user's hard-tune reference (investigation only)
 
 Date: 2026-12-06

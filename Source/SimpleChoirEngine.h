@@ -112,6 +112,12 @@ DetectorWhitening getDetectorWhitening() noexcept;
 void setDetectorHarmonicCorrection (bool enabled) noexcept;
 bool getDetectorHarmonicCorrection() noexcept;
 
+// Lead Tune note hysteresis in cents (test setting, 2026-12-06 Lead Tune loop; not user-visible).
+// The tuned lead keeps its current semitone until the pitch is more than 50 + H cents from it;
+// 0 (the default, the plugin's behaviour) picks the nearest semitone on every block.
+void setLeadNoteHysteresisCents (float cents) noexcept;
+float getLeadNoteHysteresisCents() noexcept;
+
 // Replay harness only, never set by the plugin: drive the harmony from a given
 // pitch track instead of the detector's output (an "oracle" pitch), to test
 // whether a distortion comes from detection errors. One entry per `hopSamples`
@@ -444,6 +450,9 @@ private:
     static float getEnvelopeCoefficient (float timeSeconds, double sampleRate) noexcept;
     static int sanitizeCharacterMode (int characterMode) noexcept;
     static float getChromaticLeadPitchRatio (float inputFrequencyHz) noexcept;
+    // The same with note hysteresis (setLeadNoteHysteresisCents): keeps note (a MIDI number,
+    // -1 = none) until the pitch is more than 50 + hysteresisCents from it, and updates it.
+    static float getChromaticLeadPitchRatioWithHysteresis (float inputFrequencyHz, float hysteresisCents, int& note) noexcept;
     static float getCharacterPitchRatio (int slot, int characterMode, float characterAmount) noexcept;
     static float getCharacterGain (int slot, int characterMode, float characterAmount) noexcept;
     static float getCharacterDelayOffsetSamples (int slot, int characterMode, float characterAmount, double sampleRate) noexcept;
@@ -504,6 +513,8 @@ private:
 
     std::array<VoicePitchState, MidiVoiceState::maxVoices> voiceStates {};
     VoicePitchState leadVoiceState;
+    int leadNote = -1;              // Lead Tune note hysteresis state (-1 = none)
+    float leadNoteHysteresisCents = 0.0f; // read in prepare(), like the detector settings
     // Character "Vowel" formant sweep LFOs, one slow free-running phase per
     // slot (block-rate; directions/0708_6.md).
     std::array<float, MidiVoiceState::maxVoices> characterLfoPhases {};
