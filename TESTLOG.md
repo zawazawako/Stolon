@@ -1,5 +1,30 @@
 # VoxChord Test Log
 
+## 0.7.1 H1 blind listening result: hysteresis is heard only at 6 dB (investigation only)
+
+Date: 2026-12-05
+
+The user listened to the 14 presentations of the previous entry's page (key: `replay/20261205-h1-listen/listen/key/`). No code change.
+
+| pair | material | round 1 | round 2 | verdict |
+|---|---|---|---|---|
+| P04 | band 0040, 6 dB | hysteresis | hysteresis | hysteresis |
+| P05 | band 0128, 6 dB | hysteresis | hysteresis | hysteresis |
+| P02 | band 0040, 10 dB | can't tell | can't tell | can't tell |
+| P03 | band 0128, 10 dB | can't tell | can't tell | can't tell |
+| P01 | far | can't tell | can't tell | can't tell |
+| P06 | low voice (low_i_pressed) | can't tell | can't tell | can't tell |
+| P07 | control, same audio | can't tell | can't tell | correct |
+
+Reading:
+
+- Hysteresis was picked in both rounds of both 6 dB pairs, with A/B swapped. These are the windows with the most differing blocks (214 and 269).
+- At 10 dB the two gates are not told apart, although their windows differ in 131 and 233 blocks. The added wrong-pitch time measured at 10 dB (0128: 0.61% -> 1.87%) is not heard either.
+- Far and the low voice are not told apart. The control was answered correctly.
+- So the voiced-decision loss is an audible problem only when the band is about 6 dB below the voice. This matches the user's development-machine check (much distortion at the far position, almost none at the near one). Whether a real stage reaches 6 dB is still unknown; a dry vocal-track recording at a rehearsal or show would settle it.
+
+User decision pending: whether hysteresis becomes the plugin's default (a 0.7.2 change), and whether fix 3 (the consonant decision separated from periodicity) is pursued now or after the stage ratio is known.
+
 ## 0.7.1 H1: the hysteresis gate measured block by block, and the blind listening setup (investigation only)
 
 Date: 2026-12-05
