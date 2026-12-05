@@ -1,5 +1,42 @@
 # VoxChord Test Log
 
+## 0.7.2 Is the glide loss worth fixing: occurrence in ordinary singing, and the off threshold simulated (investigation only)
+
+Date: 2026-12-06
+
+The user doubts that the glide loss is worth fixing: real singing, especially with a digital choir or vocoder, rarely glides this fast. They asked for a neutral look. A simple fix is welcome only if it costs no CPU or latency and does not change other behaviour. No code change.
+
+How often ordinary singing is that fast (0.7.2 block traces, slope from the raw pitch 8 blocks either side; `tools/glide-in-songs.js`, `glide-runs.js`):
+
+| material | sung s | time above 4000 c/s | dry while sung | dry while sung and gliding > 1500 c/s |
+|---|---:|---:|---:|---:|
+| one song, 4 takes (2026-11-28) | 27 | 5.2% | 3.21% | 1.46% |
+| near (2026-12-02) | 36 | 11.3% | 7.01% | 3.83% |
+| sung leaps (2026-11-29, 2026-12-04) | 119 | 5.4% | 1.04% | 0.76% |
+| falls and scoops (2026-12-06) | 33 | 29.2% | 3.84% | 2.20% |
+
+- The songs have lyrics. A dry block at a note change can be a consonant, which is correct, or a glide loss. These traces cannot tell them apart. So the song rows are an upper bound, not a count of errors.
+- The fast stretches in the songs are mostly note changes, not slides.
+- The user heard 0.7.1 on real singing as very good (TESTLOG c20af57), and 0.7.2 halves the glide loss.
+- Dry runs touching a fast glide:
+  - falls and scoops: median 32 ms, 90th percentile 76 ms, longest 184 ms;
+  - songs: median 58 ms, longest 81 ms.
+
+The simplest fix, a lower hysteresis off threshold, simulated offline on the same traces (`tools/offthr-sim.js`). The simulation matches the harness gate on 99.67% of blocks. Valid frames, and so the pitch path, are unchanged; only the open state changes.
+
+| off threshold | falls and scoops: sung blocks dry | band 0128 6 dB: open while singing | band 0128 6 dB: open on a wrong pitch > 100 c | band 0128 6 dB: rests open |
+|---|---:|---:|---:|---:|
+| 0.55 (0.7.2) | 3.90% | 90.68% | 3.07% | 40.1% |
+| 0.45 | 3.07% | 92.99% | 4.21% | 44.7% |
+| 0.35 | 2.53% | 94.44% | 5.26% | 50.5% |
+
+- Band 0040 and 10 dB move the same way, by smaller amounts.
+- Consonant and falsetto takes are unchanged. far and near stay open 54-227 ms longer.
+- Reading: the threshold would remove about a fifth (0.45) to a third (0.35) of the glide loss. It costs no CPU or latency, but it raises the wrong-pitch time under the band. That is the side effect 0.6.7 rejected, so it is not a fix that leaves other behaviour alone.
+- No other fix without CPU or latency cost was found. A shorter analysis frame reduces the period change within a frame, but it changes the low range (A1 needs the current frame) and every other decision.
+
+User decision pending: whether to leave the glide loss as a known limitation.
+
 ## 0.7.2 Scoops re-recorded: the same glide loss (investigation only)
 
 Date: 2026-12-06
