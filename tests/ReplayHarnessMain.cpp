@@ -196,7 +196,7 @@ void printUsage()
         "pitch detector\n"
         "  --yin-kernel <reference|simd|fft>   YIN difference-function kernel (default: the plugin's, fft)\n"
         "  --bench-yin                time the three kernels on one frame and exit\n"
-        "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, single)\n"
+        "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, hysteresis since 0.7.2)\n"
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
         "  --period-rule <first|ratio|continuity> period choice among the d' dips (default: continuity, the plugin's;\n"
         "                     first = the plugin's rule up to 0.7.0, also accepted as current).\n"

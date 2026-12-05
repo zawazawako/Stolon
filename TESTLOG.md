@@ -1,5 +1,31 @@
 # VoxChord Test Log
 
+## 0.7.2 The hysteresis gate becomes the plugin's default
+
+Date: 2026-12-05
+
+The user chose to make hysteresis the default gate after the H1 blind listening (previous entry): it was heard better with the band 6 dB below the voice and not told apart elsewhere. Fix 3 (the consonant decision separated from periodicity) is not started.
+
+Changes:
+
+- `DetectorGateMode` default: `single` -> `hysteresis`. Changed in the process-wide setting and in the detector's member default. The thresholds are unchanged: on at 0.75, off below 0.55 or at the RMS gate, and the 100 ms hold still ends a run. `single` stays as a test setting (`VoxChordReplay --gate single`).
+- Regression tests (`tests/ProcessorRegressionMain.cpp`):
+  - The default check now expects hysteresis.
+  - New check: a vowel a at 220 Hz with 40 ms white-noise bursts every 120 ms (noise RMS 0.09 against 0.1; fixed seed).
+    - Premise: every burst block sits at confidence 0.55-0.75, and the single gate drops 76 blocks.
+    - The hysteresis gate drops none and plays no wrong pitch.
+    - Noise alone after the vowel closes the gate after 25 ms (limit 60 ms).
+    - Level margin: 0.06 puts no block in the zone; 0.11 puts some below 0.55.
+- Harness usage text and comments updated. SPEC: Axis A in Pitch Detector, version 0.7.2.
+- Version 0.7.1 -> 0.7.2.
+
+Checks:
+
+- Build status: Debug and Release built by agent, no errors. Warnings are the existing ones (unused variables in `SimpleChoirDiagnostics.cpp`, JUCE code-page C4819); none are new.
+- ctest: 2 of 2 passed, in Debug and in Release.
+- Harness with no `--gate`: byte-identical to the H1 hysteresis runs for band 0128 at 6 dB (onchi take) and far (CSVs and WAVs). Output: `replay/20261205-072check/` (outside the repository).
+- Not checked by the agent: the plugin in a host, and the sound on the stage. The user checks those.
+
 ## 0.7.1 H1 blind listening result: hysteresis is heard only at 6 dB (investigation only)
 
 Date: 2026-12-05

@@ -686,6 +686,38 @@ std::vector<voxchord::PitchState> runDetectorTrace (const std::vector<float>& si
     return trace;
 }
 
+// A vowel a at 220 Hz (0.1 RMS) for 1.6 s with white-noise bursts from noiseBurstStart to
+// noiseBurstEnd: 40 ms each (5 ms ramps) every 120 ms, at noiseBurstRms. Then
+// noise alone at the same level for 0.3 s from noiseOnlyStart. Fixed seed. 0.09 puts every
+// burst frame in 0.55-0.75 (0.06: none; 0.11: some below 0.55, which ends the gate by design).
+constexpr double noiseBurstStart = 0.5, noiseBurstEnd = 1.3, noiseOnlyStart = 1.6;
+constexpr double noiseBurstRms = 0.09;
+
+std::vector<float> makeVowelWithNoiseBursts (double sampleRate)
+{
+    auto signal = makeVowelSequence ({ { 220.0, noiseOnlyStart }, { 0.0, 0.3 } }, vowelA, sampleRate, 0.1);
+    juce::Random random (20261205);
+    const auto noiseScale = noiseBurstRms * std::sqrt (3.0); // uniform [-1, 1] has RMS 1/sqrt(3)
+    for (size_t i = 0; i < signal.size(); ++i)
+    {
+        const auto t = static_cast<double> (i) / sampleRate;
+        auto gain = 0.0;
+        if (t >= noiseOnlyStart)
+        {
+            gain = 1.0;
+        }
+        else if (t >= noiseBurstStart && t < noiseBurstEnd)
+        {
+            const auto inBurst = std::fmod (t - noiseBurstStart, 0.12);
+            if (inBurst < 0.04)
+                gain = juce::jmin (1.0, inBurst / 0.005, (0.04 - inBurst) / 0.005);
+        }
+        const auto noise = 2.0 * random.nextDouble() - 1.0;
+        signal[i] += static_cast<float> (gain * noiseScale * noise);
+    }
+    return signal;
+}
+
 void trackerChecks()
 {
     constexpr double rate = 44100.0;
@@ -755,8 +787,50 @@ void trackerChecks()
                "tracker: a silence longer than the hold clears the pitch; the next note starts at its own pitch");
     }
 
-    check (voxchord::getDetectorGateMode() == voxchord::DetectorGateMode::single && voxchord::getDetectorHarmonicCorrection(),
-           "tracker: defaults are single gate and harmonic correction on");
+    // Hysteresis gate (the plugin's since 0.7.2): short noise bursts over a sung vowel, as
+    // band peaks over a voice, pull confidence into 0.55-0.75 without ending the note. The
+    // gate stays open on the held pitch, and noise alone after the vowel closes it. The
+    // premise check runs the same signal with the single gate (the plugin's up to 0.7.1),
+    // which must drop the gate in the bursts; otherwise the signal no longer tests anything.
+    {
+        const auto signal = makeVowelWithNoiseBursts (rate);
+        const auto pluginGate = voxchord::getDetectorGateMode();
+        voxchord::setDetectorGateMode (voxchord::DetectorGateMode::single);
+        const auto singleTrace = runDetectorTrace (signal, rate);
+        voxchord::setDetectorGateMode (pluginGate);
+        const auto trace = runDetectorTrace (signal, rate);
+
+        auto singleDrops = 0, drops = 0, wrong = 0, zoneBlocks = 0, belowZone = 0;
+        auto closedAt = -1.0;
+        for (size_t b = 0; b < trace.size(); ++b)
+        {
+            const auto t = static_cast<double> (b + 1) * blockSeconds;
+            if (t > noiseBurstStart && t <= noiseBurstEnd)
+            {
+                singleDrops += singleTrace[b].voiced ? 0 : 1;
+                drops += trace[b].voiced ? 0 : 1;
+                if (trace[b].voiced && ! pitchWithin (trace[b].correctionInputPitchHz, 220.0, 50.0))
+                    ++wrong;
+                if (trace[b].confidence >= 0.55f && trace[b].confidence < 0.75f)
+                    ++zoneBlocks;
+                if (trace[b].confidence < 0.55f)
+                    ++belowZone;
+            }
+            if (closedAt < 0.0 && t > noiseOnlyStart && ! trace[b].voiced)
+                closedAt = t - noiseOnlyStart;
+        }
+        std::printf ("  noise bursts: single drops %d, hysteresis drops %d, wrong %d, zone blocks %d, below zone %d, "
+                     "closed %.3f s into noise alone\n", singleDrops, drops, wrong, zoneBlocks, belowZone, closedAt);
+        check (singleDrops >= 20 && zoneBlocks >= 20 && belowZone == 0,
+               "tracker: premise, noise bursts over a vowel put confidence in 0.55-0.75 and drop the single gate");
+        check (drops == 0 && wrong == 0,
+               "tracker: the hysteresis gate stays open on the sung pitch through noise bursts");
+        check (closedAt >= 0.0 && closedAt <= 0.06,
+               "tracker: noise alone after the vowel closes the hysteresis gate within 60 ms");
+    }
+
+    check (voxchord::getDetectorGateMode() == voxchord::DetectorGateMode::hysteresis && voxchord::getDetectorHarmonicCorrection(),
+           "tracker: defaults are hysteresis gate (since 0.7.2) and harmonic correction on");
 }
 
 // Harmonic tone with a slow vibrato and 20 ms fades. levelsDb gives each harmonic's

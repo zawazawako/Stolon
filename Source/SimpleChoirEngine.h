@@ -65,11 +65,14 @@ struct PitchState
 
 // Process-wide detector settings used to compare variants in the replay harness
 // and tests (not user-visible). Read in SimplePitchDetector::prepare(), like the
-// YIN kernel. Defaults: single gate, harmonic correction on.
+// YIN kernel. Defaults: hysteresis gate (since 0.7.2), harmonic correction on.
 enum class DetectorGateMode
 {
     single,     // periodic = RMS >= -45 dBFS and confidence >= 0.75, decided per frame
-    hysteresis  // on at confidence >= 0.75, off below 0.55 (or RMS gate)
+                // (the plugin's rule up to 0.7.1)
+    hysteresis  // on at confidence >= 0.75, off below 0.55 (or RMS gate); the plugin's
+                // rule since 0.7.2 (TESTLOG: H1 blind listening, heard better with the
+                // band 6 dB below the voice, not told apart elsewhere)
 };
 
 const char* getDetectorGateModeName (DetectorGateMode mode) noexcept;
@@ -346,6 +349,9 @@ private:
         // Harmonic correction: a raw pitch this far from the reference at very high
         // confidence is taken as a new note, not corrected (unchanged since 0.1).
         static constexpr float newNoteCents = 350.0f;
+        // DetectorGateMode::hysteresis (the plugin's gate since 0.7.2): the periodic state
+        // stays on down to this confidence. Frames between it and 0.75 keep the gate open
+        // on the held pitch and never update it; the 100 ms hold still ends a run.
         static constexpr float hysteresisOffConfidence = 0.55f;
         static constexpr float fallbackMinimumTolerance = 0.02f;
         static constexpr float correctionNearCents = 120.0f;
@@ -363,7 +369,7 @@ private:
         enum class TrackState { idle = 0, tracking = 1, holding = 2 };
         TrackState trackState = TrackState::idle;
         bool periodicOn = false;
-        DetectorGateMode gateMode = DetectorGateMode::single;
+        DetectorGateMode gateMode = DetectorGateMode::hysteresis;
         DetectorPeriodRule periodRule = DetectorPeriodRule::continuity;
         bool harmonicCorrectionSetting = true;
         // Reference for harmonic correction: the raw pitch of the latest frame that

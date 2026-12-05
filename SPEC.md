@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
-Last updated: 2026-12-01
-Project version: 0.7.1
-Status: 0.7.1 (after the 0.7.0 first public beta), Electronica UI system
+Last updated: 2026-12-05
+Project version: 0.7.2
+Status: 0.7.2 (after the 0.7.0 first public beta), Electronica UI system
 
-This document describes the current VoxChord 0.7.1 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.7.2 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -25,7 +25,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.7.1`
+- CMake project version: `0.7.2`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).
@@ -530,7 +530,9 @@ Character diagnostics:
   - Harmonic correction cannot catch this error mid-note: confidence comes from the deepest dip, at the true period, so the jump counts as a new note.
 - Post-processing (since 0.6.7, `directions/2026-11-29-tracker-two-axes.md`) has two independent axes. There is no jump guard and no median.
   - Valid observation: RMS >= `-45 dBFS`, `confidence >= 0.75` and a raw pitch inside `80-900 Hz`.
-  - Axis A, periodic state (drives the gate): `single` (default) makes it equal to "valid observation" on every frame. `hysteresis` turns it on with a valid observation and off when the RMS gate trips or confidence falls below `0.55`, and keeps it in between.
+  - Axis A, periodic state (drives the gate): `hysteresis` (default since 0.7.2) turns it on with a valid observation and off when the RMS gate trips or confidence falls below `0.55`, and keeps it in between. `single` (the default up to 0.7.1) makes it equal to "valid observation" on every frame.
+    - Why hysteresis: with a band about 6 dB below the voice, band peaks pull sung frames into 0.55-0.75 and the single gate drops the harmony to the dry voice mid-note. In the H1 blind listening (TESTLOG 2026-12-05), hysteresis was heard better in both 6 dB pairs; at 10 dB, off-axis singing and a low voice the two gates were not told apart.
+    - Cost (measured, not heard): more held-pitch time while open (0128 10 dB: wrong-pitch harmony 0.61% -> 1.87% of sung blocks) and more rests open (22% -> 38%). Clean voice: no wrong pitch, about 29 ms more open per 10 s.
   - Axis B, tracker (drives the pitch): states idle, tracking and holding. A valid observation from idle or holding sets the confirmed pitch directly to the candidate; while tracking it is log-smoothed `0.7`. A frame that is not a valid observation moves tracking to holding: the confirmed pitch is kept and the continuity history (harmonic-correction reference and counters) is cleared. 100 ms (host samples) after the last valid observation the tracker returns to idle and clears the confirmed pitch, the display pitch and all history.
   - `voiced` = periodic and not idle. Frames between `0.55` and `0.75` under `hysteresis` keep the gate open on the held pitch; they never update it.
   - Harmonic correction (default on): candidates raw, raw/2, raw/3, raw*2, raw*3 inside the range; the one nearest to the reference in cents is used if it is not raw, lies within 120 cents of the reference, and the same choice repeats on 2 frames. Not applied when raw is more than 350 cents from the reference at confidence >= 0.9 (a new note), or after 3 frames of raw within 80 cents at confidence >= 0.9. The reference is the raw pitch of the latest frame that agreed within 80 cents with the previous frame, both with no correction proposed, in the current unbroken run of valid frames. Frames with a correction proposed (confirmed or waiting) never update it, so a correction never supports itself and a single wrong frame at the start of a run cannot become the reference; the first two frames of a run are never corrected.

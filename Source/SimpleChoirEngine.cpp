@@ -7,7 +7,7 @@ namespace voxchord
 {
 namespace
 {
-    std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::single) };
+    std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::hysteresis) };
     std::atomic<int> detectorPeriodRuleSetting { static_cast<int> (DetectorPeriodRule::continuity) };
     std::atomic<int> detectorWhiteningSetting { static_cast<int> (DetectorWhitening::off) };
     std::atomic<bool> detectorHarmonicCorrectionSetting { true };
