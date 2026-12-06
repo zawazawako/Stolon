@@ -13,177 +13,176 @@
 
 namespace voxchord
 {
+// エンジンがブロックごとに作るピッチと診断の値。Debug の UI とテスト用の道具が読む
+// 検出器の値は、最後に解析したフレームのもの
 struct PitchState
 {
-    float inputRmsDb = -100.0f;
-    float rawPitchHz = 0.0f;
-    float correctedPitchHz = 0.0f;
-    float displayStablePitchHz = 0.0f;
-    float correctionInputPitchHz = 0.0f;
-    float stablePitchHz = 0.0f;
-    float harmonyPitchHz = 0.0f;
-    // Lead Tune (Retune) path: harmonic-corrected pitch with no median/smoothing,
-    // so the tuner snaps directly (0 when unvoiced). See directions/0708_9.md.
+    // 検出器の出力
+    float inputRmsDb = -100.0f; // 高域通過フィルタをかける前の入力の RMS (dBFS)
+    float rawPitchHz = 0.0f; // YIN のピッチ。RMS ゲートにかかったときや谷がないときは 0
+    float correctedPitchHz = 0.0f; // 倍音の補正をかけたピッチ。有効な観測でなければ 0
+    float displayStablePitchHz = 0.0f; // correctionInputPitchHz をさらに平滑化した表示用のピッチ
+    float correctionInputPitchHz = 0.0f; // ハーモニーが使うピッチ。保持中は前の値のまま、追跡が idle に戻ると 0
+    float stablePitchHz = 0.0f; // displayStablePitchHz と同じ値
+    float harmonyPitchHz = 0.0f; // correctionInputPitchHz と同じ値
+    // Lead Tune が使うピッチ。倍音の補正だけをかけ、平滑化しない。有効な観測でなければ 0
     float tunePitchHz = 0.0f;
+
+    // 診断: ハーモニーの比が目標に追いつく 1 サンプルあたりの係数と、Character の効き具合
     float ratioSmoothingCoefficient = 0.0f;
     float characterAmountRaw = 0.0f;
     float characterAmountSmoothed = 0.0f;
-    float characterDeltaRms = 0.0f;
+    float characterDeltaRms = 0.0f; // Character をかける前後の差
     float characterDeltaPeak = 0.0f;
-    float characterDeltaRatioDb = -100.0f;
-    float confidence = 0.0f;
-    bool voiced = false;
-    int harmonicCorrectionMode = 0;
-    // Tracker state and d' diagnostics (directions/2026-11-29-tracker-two-axes.md).
-    // The d' values are for logging only; -1 means out of range or not available.
-    bool periodic = false;
+    float characterDeltaRatioDb = -100.0f; // 差の RMS を入力の RMS との比にしたもの
+
+    float confidence = 0.0f; // 1 - 範囲内で最も深い d'
+    bool voiced = false; // periodic で、追跡が idle でない
+    int harmonicCorrectionMode = 0; // 0 は補正なし。2 と 3 は 1/2 倍と 1/3 倍、-2 と -3 は 2 倍と 3 倍
+
+    // 追跡器の状態と d' の記録。d' は記録用で、-1 は範囲外か値なし
+    bool periodic = false; // DetectorGateMode で決める周期性のゲート
     int trackState = 0; // 0 idle, 1 tracking, 2 holding
-    float selectedDipValue = -1.0f;
+    float selectedDipValue = -1.0f; // 選んだ周期の d'
+    // 選んだ周期の 1/2 倍・2 倍・3 倍と、前のピッチの周期の近くで最も小さい d'
     float dPrimeAtHalf = -1.0f;
     float dPrimeAtDouble = -1.0f;
     float dPrimeAtTriple = -1.0f;
     float dPrimeAtPrevious = -1.0f;
-    int characterModeRaw = 0;
+    int characterModeRaw = 0; // 診断: 受け取った Character のモードと、範囲に収めた値
     int characterModeSanitized = 0;
 
-    // D1 low-pitch diagnostics (observation only, see directions/0703_1.md)
-    float windowPitchHz = 0.0f;
-    int representativeVoiceMidiNote = -1;
-    int representativeGrainWindowSamples = 0;
-    float representativePitchRatioRaw = 0.0f;
-    float representativePitchRatioClamped = 0.0f;
-    float outputPeriodToWindowRatio = 0.0f;
+    // 診断: 最も低い音の声部を代表として見る。音には影響しない
+    float windowPitchHz = 0.0f; // 窓方式のシフターの窓の長さを決めるピッチ
+    int representativeVoiceMidiNote = -1; // -1 は鳴っている声部なし
+    int representativeGrainWindowSamples = 0; // 代表の声部の、窓方式のシフターの窓の長さ
+    float representativePitchRatioRaw = 0.0f; // 制限する前の比
+    float representativePitchRatioClamped = 0.0f; // 使っているエンジンの範囲に制限した比
+    float outputPeriodToWindowRatio = 0.0f; // 目標の音の周期と窓の長さの比
     uint32_t ratioClampHitCount = 0;
-    // PSOLA analysis marks of voice slot 0 since the last reset (diagnostics
-    // only; directions/2026-11-30-psola-mark-correlation.md).
+    // 診断: 声部 0 の PSOLA の分析マークの数。prepare() からの累計
     uint32_t psolaMarkCount = 0;
     uint32_t psolaMarkFallbackCount = 0;
     uint32_t psolaMarkSlipCount = 0;
+    // 診断: 代表の声部の wet を零交差で測った周波数と、目標の音とのずれ (セント)
     float wetZeroCrossingHz = 0.0f;
     float wetZeroCrossingCentsDeviation = 0.0f;
-    // The pitch the Lead Tune used this block (0 when it did not tune) and whether the
-    // fast pitch measured it (diagnostics only; setLeadFastPitchCentreMs).
+    // Lead Tune がこのブロックで使ったピッチと、それを速いピッチで測ったか。音程を直さなかったブロックでは 0
     float leadPitchHz = 0.0f;
     bool leadPitchFast = false;
-    // The semitone the Lead Tune aims at this block, in Hz (0 when it did not tune).
+    // Lead Tune がこのブロックで目指す半音 (Hz)。音程を直さなかったブロックでは 0
     float leadTargetHz = 0.0f;
 };
 
-// Process-wide detector settings used to compare variants in the replay harness
-// and tests (not user-visible). Read in SimplePitchDetector::prepare(), like the
-// YIN kernel. Defaults: hysteresis gate (since 0.7.2), harmonic correction on.
+// 検出器の設定。プロセス全体で共有し、テスト用の道具やリプレイのハーネスで比べるのに使う
+// ユーザーには見えない。SimplePitchDetector::prepare() で読む。既定はプラグインの動作
+
+// 周期性のゲートの決め方
 enum class DetectorGateMode
 {
-    single,     // periodic = RMS >= -45 dBFS and confidence >= 0.75, decided per frame
-                // (the plugin's rule up to 0.7.1)
-    hysteresis  // on at confidence >= 0.75, off below 0.55 (or RMS gate); the plugin's
-                // rule since 0.7.2 (TESTLOG: H1 blind listening, heard better with the
-                // band 6 dB below the voice, not told apart elsewhere)
+    single,     // フレームごとに判定する。RMS が -45 dBFS 以上、confidence が 0.75 以上、ピッチが範囲内なら周期的
+                // 0.7.1 までの規則
+    hysteresis  // 有効な観測で開き、confidence が 0.55 未満になるか RMS ゲートにかかると閉じる
+                // 0.7.2 からのプラグインの規則。聴き比べで決めた
 };
 
 const char* getDetectorGateModeName (DetectorGateMode mode) noexcept;
 void setDetectorGateMode (DetectorGateMode mode) noexcept;
 DetectorGateMode getDetectorGateMode() noexcept;
 
-// How the period is chosen among the CMNDF dips. The plugin never sets it, so it
-// always uses the default, continuity (since 0.7.1). Test tools may choose another
-// (directions/2026-12-03-loop1-ratio-rule-listening.md,
-// directions/2026-12-04-k1-continuity-listening.md,
-// directions/2026-12-04-k2-continuity-adoption.md).
+// CMNDF の谷から周期を選ぶ規則。プラグインは設定しないので、常に既定の continuity を使う
 enum class DetectorPeriodRule
 {
-    firstBelowThreshold, // the first dip below candidateThreshold (the plugin's rule up to 0.7.0)
-    ratio,               // the first dip below candidateThreshold and within
-                         // ratioRuleFactor x (deepest + ratioRuleEpsilon)
-    continuity           // firstBelowThreshold, but keep the dip near the last valid
-                         // frame's lag while it stays deep enough (K0's rule; the plugin's rule)
+    firstBelowThreshold, // candidateThreshold を下回る最初の谷。0.7.0 までの規則
+    ratio,               // candidateThreshold を下回り、かつ
+                         // ratioRuleFactor x (最も深い谷 + ratioRuleEpsilon) 以下の最初の谷
+    continuity           // firstBelowThreshold で選び、前の有効なフレームの lag の近くの谷が
+                         // 十分深い間はそちらを使う。プラグインの規則
 };
 
 const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept;
 void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept;
 DetectorPeriodRule getDetectorPeriodRule() noexcept;
 
-// Whitened d' (d'w) for the frame log. Test tools only: the plugin never sets it,
-// and no detector decision reads d'w (directions/2026-12-04-w0-whitening-record.md).
+// フレームの記録に白色化した d' (d'w) を加える。テスト用の道具だけが設定し、検出器の判断には使わない
 enum class DetectorWhitening
 {
     off = 0,
-    flat, // band gains 1: a check of the scale against d'
-    cut   // bands above 10% of the band power are attenuated (WhitenedPeriodicity)
+    flat, // 帯域のゲインを 1 にする。d' と尺度が合っているかの確認用
+    cut   // 帯域のパワーの 10% を超える帯域を減衰させる (WhitenedPeriodicity)
 };
 
 const char* getDetectorWhiteningName (DetectorWhitening mode) noexcept;
 void setDetectorWhitening (DetectorWhitening mode) noexcept;
 DetectorWhitening getDetectorWhitening() noexcept;
+
+// 倍音の補正を使うか。既定は使う
 void setDetectorHarmonicCorrection (bool enabled) noexcept;
 bool getDetectorHarmonicCorrection() noexcept;
 
-// Lead Tune note hysteresis in cents (not user-visible; 2026-12-06 Lead Tune loop).
-// The tuned lead keeps its current semitone until the pitch is more than 50 + H cents from it.
-// The plugin uses 20 since 0.7.3 (TESTLOG: blind A/B); 0 picks the nearest semitone on every
-// block (the plugin's behaviour up to 0.7.2).
+// Lead Tune の音のヒステリシス (セント)。ユーザーには見えない設定で、エンジンの prepare() で読む
+// 直したリードは、ピッチが今の半音から 50 + H セント離れるまでその半音を保つ
+// プラグインは 20 を使う。0 にすると毎ブロック最も近い半音を選ぶ
 void setLeadNoteHysteresisCents (float cents) noexcept;
 float getLeadNoteHysteresisCents() noexcept;
 
-// Lead Tune fast pitch (test setting, 2026-12-06 Lead Tune loop; not user-visible).
-// 0 (the default, the plugin's behaviour) tunes the lead from the detector's pitch, which
-// is about 10 ms older than the audio the lead shifter reads and changes once per hop.
-// A value > 0 re-measures the lead's pitch on every block from a short segment centred
-// this many milliseconds before the newest input sample, searching only periods within
-// +-150 cents of the detector's (SimpleChoirEngine::LeadPitchRefiner). The detector still
-// decides voicing and the octave; the harmony is unaffected.
+// Lead Tune の速いピッチ (ミリ秒)。テスト用の設定で、エンジンの prepare() で読む
+// 既定の 0 では検出器のピッチでリードの音程を直す。このピッチはリードのシフターが読む音より約 10 ms 古く、
+// ホップごとにしか変わらない
+// 0 より大きくすると、最新の入力からこの時間だけ前を中心にした短い区間で、ブロックごとにリードのピッチを測り直す
+// 探すのは検出器のピッチの +-150 セントの周期だけ (LeadPitchRefiner)。有声かどうかとオクターブは検出器が決め、
+// ハーモニーには影響しない
 void setLeadFastPitchCentreMs (float ms) noexcept;
 float getLeadFastPitchCentreMs() noexcept;
 
-// Replay harness only, never set by the plugin: drive the harmony from a given
-// pitch track instead of the detector's output (an "oracle" pitch), to test
-// whether a distortion comes from detection errors. One entry per `hopSamples`
-// input samples since the engine's last reset(). `hz` <= 0 keeps the detector's
-// pitch; `voiced` (may be nullptr) is 1 or 0 to force the voiced/unvoiced split,
-// -1 to keep the detector's. The detector itself still runs unchanged. The
-// tables must outlive every engine that reads them; hz == nullptr turns it off.
+// リプレイのハーネス専用で、プラグインは設定しない。検出器の出力の代わりに、与えたピッチの列 (正解ピッチ) で
+// ハーモニーを動かす。歪みが検出の誤りから来ているかを確かめるのに使う
+// エンジンの最後の reset() から hopSamples 入力サンプルごとに 1 要素
+// hz が 0 以下の要素は検出器のピッチのまま。voiced (nullptr でもよい) は 1 か 0 で有声と無声を強制し、-1 で検出器のまま
+// 検出器そのものは変わらず動く。配列は読むエンジンより長く生きていること。hz == nullptr で無効になる
 void setPitchOverrideTrack (const float* hz, const signed char* voiced, int count, int hopSamples) noexcept;
 
-// Detector frame diagnostics for test tools only (directions/2026-12-03-detector-dip-logging.md).
-// Filled only when setDetectorFrameLogging (true) was set before prepare(); never read by the plugin.
+// テスト用の道具だけが読む、検出器のフレームごとの記録。プラグインは読まない
+// prepare() より前に setDetectorFrameLogging (true) を設定したときだけ埋まる
+// 谷は 0.6 より低い d' の極小値。lag は解析レートのサンプル数。T_o は正解ピッチの周期
 struct DetectorFrameDiagnostics
 {
     static constexpr int maxDips = 24;
     static constexpr int probeCount = 7; // T_o x 1/3, 1/2, 2/3, 1, 3/2, 2, 3
-    uint32_t frameIndex = 0;   // analysis frames since reset; 0 = none yet
+    uint32_t frameIndex = 0;   // reset からの解析フレームの番号。0 はまだなし
     float analysisRateHz = 0.0f;
     bool rmsGated = false;
     float rmsDb = -100.0f;
     int minLag = 0;
     int maxLag = 0;
-    bool fallbackUsed = false; // no dip below candidateThreshold: the global-minimum fallback chose
-    float selectedLag = -1.0f; // interpolated lag behind rawPitchHz; -1 = none
+    bool fallbackUsed = false; // candidateThreshold を下回る谷がなく、範囲全体の最小値で選んだ
+    float selectedLag = -1.0f; // rawPitchHz の元になった補間後の lag。-1 はなし
     float selectedValue = -1.0f;
-    int deepestLag = -1;       // lag of the smallest d' in [minLag, maxLag]
+    int deepestLag = -1;       // [minLag, maxLag] で d' が最も小さい lag
     float deepestValue = -1.0f;
-    float probeHz = 0.0f;      // oracle pitch used for the probes; 0 = none
-    std::array<float, probeCount> probe {}; // lowest d' within +-3% of T_o x m; -1 = n/a
-    int dipCount = 0;          // dips found; may exceed maxDips (only the first maxDips are kept)
-    std::array<float, maxDips> dipLag {};   // parabolic-interpolated, in analysis-rate samples
+    float probeHz = 0.0f;      // probe に使う正解ピッチ。0 はなし
+    std::array<float, probeCount> probe {}; // T_o x m の +-3% で最も小さい d'。-1 は値なし
+    int dipCount = 0;          // 見つけた谷の数。maxDips を超えることがあり、記録するのは最初の maxDips 個
+    std::array<float, maxDips> dipLag {};   // 放物線で補間した lag
     std::array<float, maxDips> dipValue {};
-    // Whitened d' (setDetectorWhitening); -1 = n/a, and all -1 when whitening is off.
+    // 白色化した d' (setDetectorWhitening)。-1 は値なしで、白色化が off ならすべて -1
     int whitening = 0;                                // 0 off, 1 flat, 2 cut
-    std::array<float, probeCount> whitenedProbe {};   // lowest d'w within +-3% of T_o x m
-    std::array<float, maxDips> dipWhitened {};        // lowest d'w within +-3% of the dip's integer lag
+    std::array<float, probeCount> whitenedProbe {};   // T_o x m の +-3% で最も小さい d'w
+    std::array<float, maxDips> dipWhitened {};        // 谷の整数の lag の +-3% で最も小さい d'w
 };
 
-// Test tools only, never set by the plugin: record DetectorFrameDiagnostics on every
-// analysis frame. Read in SimplePitchDetector::prepare(), like the gate mode. Default off.
+// テスト用の道具専用で、プラグインは設定しない。解析フレームごとに DetectorFrameDiagnostics を記録する
+// SimplePitchDetector::prepare() で読む。既定は無効
 void setDetectorFrameLogging (bool enabled) noexcept;
 bool getDetectorFrameLogging() noexcept;
 
-// Test tools only, never set by the plugin: the oracle pitch for the frame
-// diagnostics' probes (d' at multiples of the oracle period). Same layout as
-// setPitchOverrideTrack: one entry per `hopSamples` input samples since the engine's
-// last reset(); entries <= 0 mean no probe; hz == nullptr turns it off. The table
-// must outlive every engine that reads it. It never changes the detector's output.
+// テスト用の道具専用で、プラグインは設定しない。フレームの記録で、正解の周期の倍数の d' を測るための正解ピッチ
+// 並びは setPitchOverrideTrack と同じで、エンジンの最後の reset() から hopSamples 入力サンプルごとに 1 要素
+// 0 以下の要素は探らない。hz == nullptr で無効になる。配列は読むエンジンより長く生きていること
+// 検出器の出力は変わらない
 void setDipProbeTrack (const float* hz, int count, int hopSamples) noexcept;
 
+// 窓方式のシフターの自己診断の結果。固定の窓と入力に同期した窓の 2 通りを測る
 struct PitchShifterSelfTestModeSummary
 {
     bool hasRun = false;
@@ -201,15 +200,19 @@ struct PitchShifterSelfTestSummary
     PitchShifterSelfTestModeSummary inputSyncedWindow;
 };
 
+// ハーモニーのエンジン。入力のピッチを検出し、押鍵の声部ごとに音程を変えたハーモニー (wet) と、
+// Lead Tune で音程を直したリードを作る
 class SimpleChoirEngine final
 {
 public:
     void prepare (double sampleRate, int maxBlockSize);
     void reset() noexcept;
+    // 起動時の自己診断。結果は DBG に出す
     static void runPitchDetectorSelfTest();
     static void runPitchShifterSelfTest();
     static PitchShifterSelfTestSummary getPitchShifterSelfTestSummary() noexcept;
 
+    // psolaEnabled: プラグインは常に true。false では窓方式のシフターでハーモニーを作り、テスト用の道具だけが使う
     void render (const juce::AudioBuffer<float>& dryInput,
                  juce::AudioBuffer<float>& wetOutput,
                  juce::AudioBuffer<float>& tunedLeadOutput,
@@ -225,12 +228,14 @@ public:
                  bool psolaEnabled = false) noexcept;
     float getLastDetectedInputFrequencyHz() const noexcept { return lastDetectedInputFrequencyHz; }
     PitchState getPitchState() const noexcept { return pitchState; }
-    // Test tools only: call from the thread that runs render().
+    // テスト用の道具だけが使う。render() と同じスレッドから呼ぶ
     const DetectorFrameDiagnostics& getDetectorFrameDiagnostics() const noexcept { return pitchDetector.getFrameDiagnostics(); }
 
 private:
+    // 声部 1 つの状態
     struct VoicePitchState
     {
+        // Character の音色に使う双二次フィルタ (転置直接形 II)
         struct CharacterBiquad
         {
             void reset() noexcept
@@ -267,9 +272,11 @@ private:
 
         int lastMidiNote = -1;
         bool wasActive = false;
-        int lastCharacterMode = -1;
+        int lastCharacterMode = -1; // モードが変わったらフィルタの状態を消す
+        // Character の Digital のサンプルホールド
         float decimatorHoldValue = 0.0f;
         int decimatorHoldCounter = 0;
+        // 窓方式のシフターの 2 つの窓の位相 (0..1)
         float phaseA = 0.0f;
         float phaseB = 0.5f;
         float currentPitchRatio = 1.0f;
@@ -278,23 +285,25 @@ private:
         float targetEnvelopeGain = 0.0f;
         float leftGain = 0.0f;
         float rightGain = 0.0f;
-        float monoGain = 0.0f;
-        float delayOffsetSamples = 0.0f;
+        float monoGain = 0.0f; // 出力がモノのときのゲイン
+        float delayOffsetSamples = 0.0f; // Character の声部ごとの遅れ。窓方式のシフターだけが使う
         CharacterBiquad characterFilter1;
         CharacterBiquad characterFilter2;
         CharacterBiquad characterFilter3;
+        // 窓方式のシフターの 2 つの窓の長さ。窓が一周するたびに目標の長さへ近づける
         int windowSamplesA = 1024;
         int windowSamplesB = 1024;
     };
 
+    // 入力のピッチの検出器。YIN でフレームごとに周期を求め、倍音の補正と追跡器を通して PitchState にまとめる
     class SimplePitchDetector final
     {
     public:
-        void prepare (double sampleRate); // not noexcept: the fft YIN kernel allocates
+        void prepare (double sampleRate); // メモリを確保するので noexcept にしない
         void reset() noexcept;
-        void setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept;
+        void setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept; // 自己診断だけが使う
         PitchState processBlock (const juce::AudioBuffer<float>& input) noexcept;
-        // Frame diagnostics (test tools only; directions/2026-12-03-detector-dip-logging.md).
+        // フレームの記録。テスト用の道具だけが使う
         void setProbeHz (float hz) noexcept { probeHz = hz; }
         const DetectorFrameDiagnostics& getFrameDiagnostics() const noexcept { return frameDiagnostics; }
 
@@ -307,112 +316,104 @@ private:
         void enterHolding() noexcept;
         void clearTracking() noexcept;
         void clearContinuityHistory() noexcept;
+        // tau の +-3% で最も小さい d'。範囲外なら -1
         float lowestDPrimeNear (float tau, int maxLag) const noexcept;
-        // Same window as lowestDPrimeNear, on whitenedDPrime; -1 if out of range.
+        // lowestDPrimeNear と同じ範囲を whitenedDPrime で探す。範囲外なら -1
         float lowestWhitenedNear (float tau, int maxLag) const noexcept;
-        // DetectorPeriodRule::continuity only: the integer lag to take instead of the
-        // current rule's choice (currentTau when the rule does not apply).
+        // continuity の規則で選び直した整数の lag。規則が当てはまらなければ currentTau を返す
         int chooseContinuityTau (int currentTau, float deepestValue, int minLag, int maxLag) const noexcept;
         static float computeRmsDb (const std::array<float, 2048>& frame) noexcept;
         static float getParabolicOffset (float previous, float current, float next) noexcept;
         static float centsBetween (float a, float b) noexcept;
         static float smoothFrequencyLog (float previous, float target, float alpha) noexcept;
 
+        // フレームとホップは解析レートのサンプル数
         static constexpr int frameLength = 2048;
         static constexpr int hopSize = 512;
         static constexpr float minFrequencyHz = 80.0f;
         static constexpr float maxFrequencyHz = 900.0f;
         static constexpr float rmsGateDb = -45.0f;
+        // 有効な観測: RMS ゲートを通り、ピッチが範囲内で、confidence がこの値以上
         static constexpr float confidenceThreshold = 0.75f;
         static constexpr float veryHighConfidenceThreshold = 0.9f;
-        static constexpr float smoothingAlpha = 0.2f; // display pitch only
-        static constexpr float correctionFastAttackAlpha = 0.7f;
-        static constexpr float holdTimeMs = 100.0f;
-        // Voicing and candidate choice are separate decisions
-        // (directions/2026-11-29-detector-highpass-candidate-threshold.md).
-        // Voiced = the deepest CMNDF dip in range is below 1 - confidenceThreshold
-        // (0.25), which is the same voicing decision as before 0.6.5.
-        // The period is the first dip below candidateThreshold. 0.30 is the largest
-        // value that kept synthetic low male vowels (E2-E3, a/i/u/e/o) free of
-        // too-high errors; it cut octave-down errors with band bleed from 29.4% to
-        // 1.6% (0040 snr6, with the detector high-pass).
+        static constexpr float smoothingAlpha = 0.2f; // 表示用のピッチだけに使う
+        static constexpr float correctionFastAttackAlpha = 0.7f; // correctionInputPitchHz のフレームごとの平滑化
+        static constexpr float holdTimeMs = 100.0f; // 有効な観測がこの時間ないと追跡を idle に戻す
+        // 有声の判定と周期の選択は別に行う
+        // 有声: 範囲内で最も深い CMNDF の谷が 1 - confidenceThreshold (0.25) より低い
+        // 周期: candidateThreshold を下回る最初の谷
+        // 0.30 は、合成した低い男声の母音 (E2-E3, a/i/u/e/o) で高すぎる誤りが出ない最大の値
+        // バンドの音がかぶった入力でオクターブ下の誤りを 29.4% から 1.6% に減らした (0040 snr6、検出器の高域通過フィルタあり)
         static constexpr float candidateThreshold = 0.30f;
-        // DetectorPeriodRule::ratio (a test setting) and the continuity rule's
-        // hysteresis zone and leave condition (the plugin's): the reference values from
-        // loop 0, which found no R that passed all of its criteria on its own
-        // (directions/2026-12-03-detector-dip-logging.md item 5.3).
+        // DetectorPeriodRule::ratio (テスト用) と、continuity の規則のヒステリシスの帯と離れる条件で使う
+        // オフラインの比較で基準にした値。どの値も単独ではすべての基準を満たさなかった
         static constexpr float ratioRuleFactor = 20.0f;
         static constexpr float ratioRuleEpsilon = 0.003f;
-        // DetectorPeriodRule::continuity only (the plugin's rule since 0.7.1):
-        // K0's chosen pair (directions/2026-12-04-k0-continuity-offline.md, TESTLOG
-        // 5dcb5dd and 85bdd3a). Stay on the tracked dip up to this d' when the frame's
-        // deepest dip is shallow (hysteresis zone), and leave it for a shorter dip with
-        // d' within this factor x (tracked d' + ratioRuleEpsilon). The tracking width is
-        // repeatedRawCents, the zone's gate ratioRuleFactor, the entry candidateThreshold.
+        // continuity の規則 (0.7.1 からのプラグインの規則) の定数
+        // 追っている谷の d' がこの値までなら、フレームの最も深い谷が浅い間は追っている谷に留まる (ヒステリシスの帯)
+        // candidateThreshold を下回り d' が continuityLeaveRatio x (追っている谷の d' + ratioRuleEpsilon) 以下の短い lag の谷があれば、そちらへ移る
+        // 追う幅は repeatedRawCents、帯のゲートは ratioRuleFactor、入る条件は candidateThreshold
         static constexpr float continuityStayThreshold = 0.45f;
         static constexpr float continuityLeaveRatio = 4.0f;
-        // Detector-only high-pass (the PSOLA, dry and output paths never see it).
-        // 4th-order Butterworth, two biquads. 120 Hz removes most of a synth bass
-        // fundamental in E2-G#2 while keeping C3-D3 voices' fundamentals; 150 Hz
-        // produced octave-up errors on synthetic i/u vowels at C3-D3. Precedent:
-        // Melodia's pre-filter (about 150 Hz, 2nd order) against bass energy.
+        // 検出器だけにかける高域通過フィルタ。PSOLA、dry、出力の経路には通さない
+        // 4 次のバターワースで、双二次フィルタ 2 段
+        // 120 Hz は E2-G#2 のシンセベースの基音をほぼ落とし、C3-D3 の声の基音は残す
+        // 150 Hz では C3-D3 の合成した i と u の母音でオクターブ上の誤りが出た
         static constexpr float detectorHighpassHz = 120.0f;
         static constexpr std::array<double, 2> detectorHighpassQ { 0.5411961, 1.3065630 };
-        // At 88.2 kHz and above the detector runs on a decimated copy, so the frame,
-        // hop, lag range and every constant above behave as measured at 44.1/48 kHz
-        // (directions/2026-11-29-detector-decimation-high-rates.md). The factor is
-        // the smallest power of two that brings the rate below this limit.
+        // 88.2 kHz 以上では間引いた信号で検出する。フレーム、ホップ、lag の範囲と上の定数を
+        // 44.1 kHz や 48 kHz で測ったときと同じに保つため
+        // 間引きの倍率は、レートがこの値を下回る最小の 2 のべき乗
         static constexpr double maxAnalysisRateHz = 80000.0;
-        // Anti-alias low-pass before decimation: 4th-order Butterworth (same Q pair)
-        // at 0.25 x the analysis rate. About 24 dB down at the analysis Nyquist and
-        // 38 dB at the frequency that folds onto the cutoff; f0 evidence for a voice
-        // sits below 5 kHz.
+        // 間引く前の折り返し防止の低域通過フィルタ。4 次のバターワース (Q は上と同じ) で、解析レートの 0.25 倍
+        // 解析レートのナイキストで約 24 dB、カットオフに折り返す周波数で約 38 dB 下がる
+        // 声の f0 を決める成分は 5 kHz より下にある
         static constexpr double antiAliasCutoffRatio = 0.25;
-        // Harmonic correction: a raw pitch this far from the reference at very high
-        // confidence is taken as a new note, not corrected (unchanged since 0.1).
+        // 倍音の補正: とても高い confidence で参照からこれ以上離れたピッチは、補正せず新しい音とみなす
         static constexpr float newNoteCents = 350.0f;
-        // DetectorGateMode::hysteresis (the plugin's gate since 0.7.2): the periodic state
-        // stays on down to this confidence. Frames between it and 0.75 keep the gate open
-        // on the held pitch and never update it; the 100 ms hold still ends a run.
+        // DetectorGateMode::hysteresis (0.7.2 からのプラグインのゲート) でゲートを閉じる confidence
+        // この値と 0.75 の間のフレームではゲートは開いたままで、ピッチは更新せず前の値を保つ
+        // 100 ms の保持が切れると追跡は終わる
         static constexpr float hysteresisOffConfidence = 0.55f;
+        // candidateThreshold を下回る谷がないとき、範囲全体の最小値を探す
+        // 後の lag は、それまでの最小よりこの値を超えて深くなければ選ばない
         static constexpr float fallbackMinimumTolerance = 0.02f;
-        static constexpr float correctionNearCents = 120.0f;
-        static constexpr float repeatedRawCents = 80.0f;
-        static constexpr int correctionConfirmationFrames = 2;
+        static constexpr float correctionNearCents = 120.0f; // 補正の候補は参照からこの範囲内に限る
+        static constexpr float repeatedRawCents = 80.0f; // 前のフレームと一致するとみなす幅
+        static constexpr int correctionConfirmationFrames = 2; // 同じ補正がこのフレーム数続いたら採用する
+        // とても高い confidence で一致するフレームがこの数続いたら補正しない
         static constexpr int highConfidenceRawFramesForUnlock = 3;
 
-        double sampleRateHz = 44100.0;   // host rate; the hold time counts host samples
-        double analysisRateHz = 44100.0; // sampleRateHz / decimationFactor; lags and Hz use this
+        double sampleRateHz = 44100.0;   // ホストのレート。保持の時間はホストのサンプルで数える
+        double analysisRateHz = 44100.0; // sampleRateHz / decimationFactor。lag と Hz はこのレートで計算する
         int decimationFactor = 1;
         int decimationPhase = 0;
         int writeIndex = 0;
         int samplesUntilAnalysis = hopSize;
-        int samplesSinceAccepted = 0;
+        int samplesSinceAccepted = 0; // 最後の有効な観測からのホストのサンプル数
         enum class TrackState { idle = 0, tracking = 1, holding = 2 };
         TrackState trackState = TrackState::idle;
         bool periodicOn = false;
+        // テスト用の設定。prepare() で読む
         DetectorGateMode gateMode = DetectorGateMode::hysteresis;
         DetectorPeriodRule periodRule = DetectorPeriodRule::continuity;
         bool harmonicCorrectionSetting = true;
-        // Reference for harmonic correction: the raw pitch of the latest frame that
-        // agreed (within repeatedRawCents) with the previous frame, both with no
-        // correction proposed, in the current unbroken run of valid frames (0 = none).
+        // 倍音の補正の参照。途切れていない有効なフレームの並びの中で、補正の候補が出ず、
+        // 前のフレームと repeatedRawCents 以内で一致した最新のフレームの生のピッチ (0 はなし)
         float correctionReferenceHz = 0.0f;
-        float lastUnproposedRawHz = 0.0f; // previous frame with no correction proposed (0 = none)
+        float lastUnproposedRawHz = 0.0f; // 補正の候補が出なかった前のフレームのピッチ (0 はなし)
         int correctionCandidateMode = 0;
         int correctionCandidateFrames = 0;
         int highConfidenceRawFrames = 0;
-        // DetectorPeriodRule::continuity's state L: the analysis-rate lag of the latest
-        // valid frame (0 = none). Kept for every rule; only the continuity rule (the
-        // plugin's) reads it.
-        // Cleared with the tracker (clearTracking, reset), not by clearContinuityHistory().
+        // continuity の規則が使う、最新の有効なフレームの lag (解析レート、0 はなし)
+        // どの規則でも記録するが、読むのは continuity の規則だけ
+        // 追跡器と一緒に消す (clearTracking、reset)。clearContinuityHistory() では消さない
         float continuityLag = 0.0f;
         int holdSamples = 4410;
         bool harmonicCorrectionEnabled = true;
         float previousRawPitchHz = 0.0f;
-        PitchState state;
-        // Transposed direct form II biquad in double precision (the 120 Hz pole
-        // sits close to z = 1 at high sample rates).
+        PitchState state; // processBlock が返す値。検出器の分だけを埋める
+        // 倍精度の転置直接形 II の双二次フィルタ。高いサンプルレートでは 120 Hz の極が z = 1 に近いため
         struct DetectorBiquad
         {
             double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
@@ -428,29 +429,26 @@ private:
             }
         };
         std::array<DetectorBiquad, 2> detectorHighpass {};
-        std::array<DetectorBiquad, 2> antiAliasLowpass {}; // used only when decimationFactor > 1
-        // Unfiltered input, for the RMS gate only: the gate keeps its pre-0.6.5
-        // behaviour, so a low voice is not gated because the high-pass thinned it.
+        std::array<DetectorBiquad, 2> antiAliasLowpass {}; // decimationFactor > 1 のときだけ使う
+        // 高域通過フィルタをかける前の入力。RMS ゲートだけが使う
+        // 高域通過フィルタで薄くなった低い声がゲートにかからないようにする
         std::array<float, frameLength> rawRingBuffer {};
-        std::array<float, frameLength> ringBuffer {}; // high-passed, for YIN
-        std::array<float, frameLength> analysisFrame {};
-        std::array<float, frameLength> difference {};
-        std::array<float, frameLength> cmndf {};
-        // Difference-function kernel, read from getYinKernel() in prepare()
-        // (directions/2026-11-28-yin-kernels.md).
+        std::array<float, frameLength> ringBuffer {}; // 高域通過フィルタをかけた入力。YIN が使う
+        std::array<float, frameLength> analysisFrame {}; // ringBuffer を時間順に並べたもの
+        std::array<float, frameLength> difference {}; // YIN の差分関数
+        std::array<float, frameLength> cmndf {}; // 累積平均で正規化した差分関数 d'
+        // 差分関数の計算方式。prepare() で getYinKernel() から読む
         YinKernel yinKernel = YinKernel::fft;
         YinDifferenceFft yinFft;
-        // Frame diagnostics (test tools only; directions/2026-12-03-detector-dip-logging.md).
-        // A dip is a local minimum of d' below this value: the highest cap of the rules
-        // compared offline is 0.5, plus a margin.
+        // フレームの記録。テスト用の道具だけが使う
+        // 谷はこの値より低い d' の極小値。オフラインで比べた規則の上限で最も高い 0.5 に余裕を足した値
         static constexpr float diagnosticDipCeiling = 0.6f;
         void recordFrameDiagnostics (int minLag, int maxLag, int bestTau, float interpolatedTau,
                                      float selectedValue, bool fallbackUsed) noexcept;
         bool frameLoggingEnabled = false;
         float probeHz = 0.0f;
         DetectorFrameDiagnostics frameDiagnostics;
-        // Whitened d' for the frame log only (directions/2026-12-04-w0-whitening-record.md).
-        // Nothing the detector decides reads it.
+        // フレームの記録だけに使う白色化した d'。検出器の判断には使わない
         DetectorWhitening whitening = DetectorWhitening::off;
         WhitenedPeriodicity whitened;
         std::array<float, frameLength> whitenedDPrime {};
@@ -466,9 +464,10 @@ private:
     static float getEnvelopeCoefficient (float timeSeconds, double sampleRate) noexcept;
     static int sanitizeCharacterMode (int characterMode) noexcept;
     static float getChromaticLeadPitchRatio (float inputFrequencyHz) noexcept;
-    // The same with note hysteresis (setLeadNoteHysteresisCents): keeps note (a MIDI number,
-    // -1 = none) until the pitch is more than 50 + hysteresisCents from it, and updates it.
+    // 音のヒステリシスつきの getChromaticLeadPitchRatio。note (MIDI ノート番号、-1 はなし) を、
+    // ピッチが 50 + hysteresisCents 離れるまで保ち、離れたら更新する
     static float getChromaticLeadPitchRatioWithHysteresis (float inputFrequencyHz, float hysteresisCents, int& note) noexcept;
+    // Character
     static float getCharacterPitchRatio (int slot, int characterMode, float characterAmount) noexcept;
     static float getCharacterGain (int slot, int characterMode, float characterAmount) noexcept;
     static float getCharacterDelayOffsetSamples (int slot, int characterMode, float characterAmount, double sampleRate) noexcept;
@@ -478,6 +477,7 @@ private:
     static void setHighShelfFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float gainDb, float q, double sampleRate) noexcept;
     static void setHighPassFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float q, double sampleRate) noexcept;
     static float applySoftSaturation (float sample, float drive, float amount) noexcept;
+    // 窓方式のシフター
     static int getFixedPitchWindowSamples (double sampleRate) noexcept;
     static int getInputSyncedPitchWindowSamples (float inputFrequencyHz, double sampleRate) noexcept;
     static int getLimitedPitchWindowSamples (int currentWindowSamples, int targetWindowSamples) noexcept;
@@ -496,55 +496,56 @@ private:
                                     float delayOffsetSamples,
                                     int targetWindowSamples) noexcept;
 
+    // 窓方式のシフターの比の範囲と窓の長さ
     static constexpr float minPitchRatio = 0.25f;
     static constexpr float maxPitchRatio = 8.0f;
     static constexpr float ratioSmoothingAlpha = 0.35f;
     static constexpr bool useInputSyncedPitchWindowByDefault = true;
     static constexpr float fixedPitchWindowSeconds = 0.018f;
-    static constexpr float inputSyncedPitchWindowCycles = 6.0f;
+    static constexpr float inputSyncedPitchWindowCycles = 6.0f; // 入力の周期の 6 倍
     static constexpr int inputSyncedMinWindowSamples = 256;
     static constexpr int inputSyncedMaxWindowSamples = 4096;
     static constexpr float windowPitchSmoothingSeconds = 0.15f;
+    // 窓が一周するたびに変えてよい長さの上限
     static constexpr float maxWindowChangeRatioPerGrain = 1.25f;
     static constexpr int maxWindowChangeSamplesPerGrain = 512;
-    static constexpr float noteTransitionRatioSmoothingSeconds = 0.008f;
+
+    // 比とエンベロープの時間
+    static constexpr float noteTransitionRatioSmoothingSeconds = 0.008f; // 比が目標に追いつく最短の時間
     static constexpr float voiceAttackSeconds = 0.008f;
     static constexpr float voiceReleaseSeconds = 0.012f;
     static constexpr float leadAttackSeconds = 0.006f;
     static constexpr float leadReleaseSeconds = 0.010f;
-    static constexpr float voiceEnvelopeSilenceThreshold = 0.0001f;
+    static constexpr float voiceEnvelopeSilenceThreshold = 0.0001f; // エンベロープがこれ以下になった声部を止める
     static constexpr float baseVoiceGain = 0.45f;
 
-    // D3 A/B experiment (branch exp/d3-psola, directions/0708_4.md):
-    // per-voice TD-PSOLA bank, run every block so switching is instant.
-    // Config = plan B50 at a 90 Hz provisioning floor (wet delay ~23.7 ms
-    // @44.1 kHz; floor lowered from 110 Hz per user request, 0708_5). If
-    // breathy/clean voices sound rough in the listening test, fall back to
-    // plan B75 by setting psolaRightHalfFactor to 0.75f.
+    // ハーモニーの声部ごとの PSOLA の設定
+    // 入力の f0 の下限を 90 Hz として遅れを決める。44.1 kHz で wet の遅れは約 23.7 ms
+    // 窓の右半分 (未来側) を左半分の 0.5 倍にして遅れを短くする
     static constexpr float psolaMinF0Hz = 90.0f;
     static constexpr float psolaRightHalfFactor = 0.5f;
-    static constexpr float psolaGrainCapPeriods = 1.0f;
+    static constexpr float psolaGrainCapPeriods = 1.0f; // 粒の半幅の上限を入力の 1 周期にする低遅延のモード
     static constexpr float psolaMinPitchRatio = 1.0f / 16.0f;
     static constexpr float psolaMaxPitchRatio = 8.0f;
 
     std::array<VoicePitchState, MidiVoiceState::maxVoices> voiceStates {};
-    VoicePitchState leadVoiceState;
-    int leadNote = -1;              // Lead Tune note hysteresis state (-1 = none)
-    float leadNoteHysteresisCents = 0.0f; // read in prepare(), like the detector settings
 
-    // Lead Tune fast pitch (setLeadFastPitchCentreMs). Keeps the recent input and measures
-    // the period near a reference (the detector's pitch) with a normalised squared
-    // difference over one period: the search range excludes the octaves, so a window this
-    // short cannot pick the wrong one.
+    // Lead Tune
+    VoicePitchState leadVoiceState;
+    int leadNote = -1;              // 音のヒステリシスで保っている半音 (-1 はなし)
+    float leadNoteHysteresisCents = 0.0f; // prepare() で読む
+
+    // Lead Tune の速いピッチ (setLeadFastPitchCentreMs)。最近の入力を保ち、参照 (検出器のピッチ) の近くで
+    // 1 周期分の正規化した二乗差から周期を測る。探す範囲にオクターブを含めないので、短い区間でもオクターブを誤らない
     class LeadPitchRefiner final
     {
     public:
         void prepare (double sampleRate) noexcept;
         void reset() noexcept;
         void push (const juce::AudioBuffer<float>& input) noexcept;
-        // The pitch near referenceHz, from a segment centred centreSamples before the newest
-        // sample (later when the segment would need future samples). 0 when the deepest
-        // point is at the edge of the range or not deep enough; the caller keeps referenceHz.
+        // referenceHz の近くのピッチ。最新のサンプルから centreSamples 前を中心にした区間で測る
+        // 区間が未来のサンプルを要るときは中心を後ろにずらす
+        // 最も深い点が範囲の端にあるか十分深くなければ 0 を返し、呼び出し側は referenceHz を使う
         float refine (float referenceHz, float centreSamples) noexcept;
 
         static constexpr float searchCents = 150.0f;
@@ -553,7 +554,7 @@ private:
         static constexpr float highpassHz = 60.0f;
 
     private:
-        static constexpr int bufferSize = 8192; // power of two; >= 85 ms at 96 kHz
+        static constexpr int bufferSize = 8192; // 2 のべき乗。96 kHz で 85 ms 以上
         std::array<float, bufferSize> ring {};
         std::array<float, bufferSize> segment {};
         int writePosition = 0;
@@ -564,35 +565,31 @@ private:
     };
 
     LeadPitchRefiner leadPitchRefiner;
-    float leadFastPitchCentreMs = 0.0f; // read in prepare()
-    // Character "Vowel" formant sweep LFOs, one slow free-running phase per
-    // slot (block-rate; directions/0708_6.md).
+    float leadFastPitchCentreMs = 0.0f; // prepare() で読む
+    // Character の Vowel でフォルマントを揺らす LFO の位相。声部ごとに 1 つ、ブロックごとに進める
     std::array<float, MidiVoiceState::maxVoices> characterLfoPhases {};
     SimplePitchDetector pitchDetector;
-    juce::AudioBuffer<float> delayBuffer;
-    // PSOLA bank covers the harmony voices only. The tuned lead always uses the
-    // window shifter regardless of engine mode (directions/0708_9.md item 1):
-    // it replaces the dry monitor signal, where the window shifter's lower,
-    // pitch-synced latency and its snappier retune behaviour feel more natural.
+    juce::AudioBuffer<float> delayBuffer; // 窓方式のシフターが読む入力の遅延線
+    // PSOLA はハーモニーの声部だけに使う。直したリードは常に窓方式のシフターを使う
+    // リードは dry の代わりに鳴るので、遅れが短く音程の切り替えが速い窓方式のほうが自然に聞こえる
     std::array<PsolaShifter, MidiVoiceState::maxVoices> psolaVoiceShifters;
     std::array<float, MidiVoiceState::maxVoices> psolaTargetRatios {};
     std::array<float, MidiVoiceState::maxVoices> psolaCurrentRatios {};
-    // Tracking highpass at 0.6 * target f0 per PSOLA voice: everything below
-    // the output comb's fundamental is artifact energy (mark-reuse sidebands
-    // at incommensurate ratios), so it can be removed without touching the
-    // wanted harmonics (directions/0708_5.md item 2).
+    // PSOLA の声部ごとに、目標の f0 の 0.6 倍で高域通過フィルタをかける
+    // 出力の基音より低い成分はマークの使い回しで出る側帯波なので、欲しい倍音を削らずに落とせる
     std::array<VoicePitchState::CharacterBiquad, MidiVoiceState::maxVoices> psolaHighpassFilters {};
-    // D4 voiced/unvoiced hysteresis feeding PsolaShifter::setVoicedAmount
-    // (on: voiced && confidence > 0.75, off: !voiced || confidence < 0.55).
+    // PsolaShifter::setVoicedAmount に渡す有声と無声。検出器の voiced をそのまま使う
     bool psolaVoicedState = false;
-    juce::AudioBuffer<float> psolaScratch; // ch0 = mono in, ch1..maxVoices = harmony voices
+    juce::AudioBuffer<float> psolaScratch; // ch0 はモノの入力、ch1..maxVoices はハーモニーの声部
     float lastDetectedInputFrequencyHz = 0.0f;
-    float windowPitchHz = 0.0f;
-    std::int64_t renderedSamples = 0; // input samples since reset(), for setPitchOverrideTrack()
+    float windowPitchHz = 0.0f; // 窓の長さを決めるピッチ。correctionInputPitchHz を平滑化したもの
+    // reset() からの入力のサンプル数。setPitchOverrideTrack と setDipProbeTrack の位置に使う
+    std::int64_t renderedSamples = 0;
     PitchState pitchState;
 
-    // D1 low-pitch diagnostics state (observation only, see directions/0703_1.md)
+    // 診断
     uint32_t ratioClampHitCount = 0; // prepare() でだけ 0 に戻す。PANIC や reset() では消さない
+    // 代表の声部の wet の零交差
     int wetZeroCrossingTrackedSlot = -1;
     double wetZeroCrossingLocalSampleIndex = 0.0;
     double wetZeroCrossingLastCrossingSampleIndex = -1.0;
@@ -600,9 +597,9 @@ private:
     float wetZeroCrossingEstimatedHz = 0.0f;
 
     int delayBufferSize = 0;
-    int writeIndex = 0;
-    int pitchWindowSamples = 1024;
-    int minimumDelaySamples = 128;
+    int writeIndex = 0; // delayBuffer の書き込み位置
+    int pitchWindowSamples = 1024; // 固定の窓の長さ
+    int minimumDelaySamples = 128; // 窓の読み出し位置の最小の遅れ。約 4 ms
     double currentSampleRate = 44100.0;
 };
 
