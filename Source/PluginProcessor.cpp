@@ -319,7 +319,7 @@ voxchord::MidiVoiceState::NoteSnapshot VoxChordAudioProcessor::getActiveMidiNote
 {
     voxchord::MidiVoiceState::NoteSnapshot notes {};
 
-    for (auto index = 0; index < voxchord::MidiVoiceState::maxVoices; ++index)
+    for (int index = 0; index < voxchord::MidiVoiceState::maxVoices; ++index)
         notes[static_cast<size_t> (index)] = activeMidiNotes[static_cast<size_t> (index)].load (std::memory_order_relaxed);
 
     return notes;
@@ -415,7 +415,7 @@ float VoxChordAudioProcessor::calculatePeak (const juce::AudioBuffer<float>& buf
     auto peak = 0.0f;
     const auto safeChannels = juce::jlimit (0, buffer.getNumChannels(), channels);
 
-    for (auto channel = 0; channel < safeChannels; ++channel)
+    for (int channel = 0; channel < safeChannels; ++channel)
         peak = juce::jmax (peak, buffer.getMagnitude (channel, 0, samples));
 
     return peak;
@@ -660,7 +660,7 @@ void VoxChordAudioProcessor::publishMidiSnapshot() noexcept
 {
     const auto notes = midiVoices.getActiveNotes();
 
-    for (auto index = 0; index < voxchord::MidiVoiceState::maxVoices; ++index)
+    for (int index = 0; index < voxchord::MidiVoiceState::maxVoices; ++index)
         activeMidiNotes[static_cast<size_t> (index)].store (notes[static_cast<size_t> (index)], std::memory_order_relaxed);
 }
 
@@ -692,7 +692,7 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
     auto* right = dryBuffer.getWritePointer (1);
     inputGainSmoothed.setTargetValue (getInputGain());
 
-    for (auto sample = 0; sample < samples; ++sample)
+    for (int sample = 0; sample < samples; ++sample)
     {
         const auto input0 = buffer.getSample (0, sample);
         const auto input1 = hasCh1 ? buffer.getSample (1, sample) : input0;
@@ -740,7 +740,7 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
     outputGainSmoothed.setTargetValue (getOutputGain());
     monoOutputSmoothed.setTargetValue (getMonoOutputEnabled() ? 1.0f : 0.0f);
 
-    for (auto sample = 0; sample < samples; ++sample)
+    for (int sample = 0; sample < samples; ++sample)
     {
         const auto wetAmount = dryWetSmoothed.getNextValue();
         const auto dryAmount = 1.0f - wetAmount;

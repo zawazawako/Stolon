@@ -57,7 +57,7 @@ MidiVoiceState::NoteSnapshot MidiVoiceState::getActiveNotes() const noexcept
     NoteSnapshot notes {};
     notes.fill (-1);
 
-    for (auto index = 0; index < maxVoices; ++index)
+    for (int index = 0; index < maxVoices; ++index)
     {
         const auto& voice = voices[static_cast<size_t> (index)];
         notes[static_cast<size_t> (index)] = voice.active ? voice.midiNote : -1;
@@ -70,7 +70,7 @@ void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexc
 {
     const auto limit = clampVoiceLimit (voiceLimit);
 
-    for (auto index = 0; index < limit; ++index)
+    for (int index = 0; index < limit; ++index)
     {
         auto& voice = voices[static_cast<size_t> (index)];
 
@@ -84,9 +84,9 @@ void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexc
         }
     }
 
-    auto selectedIndex = -1;
+    int selectedIndex = -1;
 
-    for (auto index = 0; index < limit; ++index)
+    for (int index = 0; index < limit; ++index)
     {
         if (! voices[static_cast<size_t> (index)].active)
         {
@@ -100,7 +100,7 @@ void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexc
         auto bestDistance = std::numeric_limits<int>::max();
         auto oldestAge = std::numeric_limits<std::uint64_t>::max();
 
-        for (auto index = 0; index < limit; ++index)
+        for (int index = 0; index < limit; ++index)
         {
             const auto& candidate = voices[static_cast<size_t> (index)];
             const auto distance = std::abs (candidate.midiNote - midiNote);

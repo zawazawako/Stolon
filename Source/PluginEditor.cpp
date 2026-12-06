@@ -186,14 +186,14 @@ void VoxChordAudioProcessorEditor::buildHarmony()
 {
     auto& state = processorRef.getValueTreeState();
 
-    for (auto voices = 1; voices <= 8; ++voices)
+    for (int voices = 1; voices <= 8; ++voices)
         voiceCountBox.box().addItem (juce::String (voices), voices);
 
     voiceCountBox.attachTo (state, voxchord::ParameterIDs::voiceCount);
     voiceCountBox.setBoxWidth (Layout::selectorBoxWidth);
     harmonyPanel.addAndMakeVisible (voiceCountBox);
 
-    for (auto index = 0; index < numGlideChoices; ++index)
+    for (int index = 0; index < numGlideChoices; ++index)
         glideBox.box().addItem (glideChoiceNames[static_cast<size_t> (index)], index + 1);
 
     // `glide` stays a continuous 0..1 parameter (ID compatibility), so the box
@@ -375,7 +375,7 @@ void VoxChordAudioProcessorEditor::layoutHarmony (juce::Rectangle<int> panelBoun
     const auto dryWet = row.removeFromLeft (Layout::dryWetWidth);
 
     {
-        constexpr auto selectorHeight = 50;
+        constexpr int selectorHeight = 50;
         auto stack = selectors.withSizeKeepingCentre (selectors.getWidth(), selectorHeight * 2 + 20);
         voiceCountBox.setBounds (stack.removeFromTop (selectorHeight));
         stack.removeFromTop (20);
@@ -415,9 +415,9 @@ void VoxChordAudioProcessorEditor::layoutMidi (juce::Rectangle<int> panelBounds)
 
 void VoxChordAudioProcessorEditor::layoutLevel (juce::Rectangle<int> panelBounds)
 {
-    constexpr auto meterWidth = 64;
-    constexpr auto inputGap = 18;
-    constexpr auto outputGap = 8;
+    constexpr int meterWidth = 64;
+    constexpr int inputGap = 18;
+    constexpr int outputGap = 8;
 
     const auto groupWidth = meterWidth * 3 + inputGap + outputGap;
     auto row = panelBounds.withSizeKeepingCentre (juce::jmin (panelBounds.getWidth(), groupWidth),
@@ -532,10 +532,10 @@ void VoxChordAudioProcessorEditor::updateGlideBoxFromParameter()
     // Host automation can land between the three presets; show the nearest one
     // without writing back to the parameter.
     const auto value = raw->load (std::memory_order_relaxed);
-    auto nearest = 0;
+    int nearest = 0;
     auto smallestDistance = std::abs (value - glideChoiceValues[0]);
 
-    for (auto index = 1; index < numGlideChoices; ++index)
+    for (int index = 1; index < numGlideChoices; ++index)
     {
         const auto distance = std::abs (value - glideChoiceValues[static_cast<size_t> (index)]);
 

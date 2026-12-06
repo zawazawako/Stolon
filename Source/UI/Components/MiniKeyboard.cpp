@@ -9,9 +9,9 @@ namespace electronica
 void MiniKeyboard::setActiveNotes (const int* notes, int count)
 {
     std::array<int, maxActiveNotes> incoming {};
-    auto incomingCount = 0;
+    int incomingCount = 0;
 
-    for (auto index = 0; index < count && incomingCount < maxActiveNotes; ++index)
+    for (int index = 0; index < count && incomingCount < maxActiveNotes; ++index)
     {
         if (notes[index] >= 0)
             incoming[static_cast<size_t> (incomingCount++)] = notes[index];
@@ -36,7 +36,7 @@ bool MiniKeyboard::isBlackKey (int midiNote) noexcept
 
 int MiniKeyboard::whiteIndexForNote (int midiNote) noexcept
 {
-    auto whiteIndex = 0;
+    int whiteIndex = 0;
 
     for (auto note = firstNote; note < midiNote; ++note)
     {
@@ -49,7 +49,7 @@ int MiniKeyboard::whiteIndexForNote (int midiNote) noexcept
 
 bool MiniKeyboard::isActive (int midiNote) const noexcept
 {
-    for (auto index = 0; index < activeCount; ++index)
+    for (int index = 0; index < activeCount; ++index)
     {
         if (active[static_cast<size_t> (index)] == midiNote)
             return true;
@@ -66,7 +66,7 @@ void MiniKeyboard::paint (juce::Graphics& g)
     const auto labelStrip = bounds.removeFromBottom (14.0f);
     bounds = bounds.reduced (1.0f, 0.0f);
 
-    auto whiteKeyCount = 0;
+    int whiteKeyCount = 0;
 
     for (auto note = firstNote; note <= lastNote; ++note)
     {

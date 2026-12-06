@@ -257,10 +257,10 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     const auto activeCount = countActiveVoices (activeNotes, safeVoiceLimit);
 
     // D1 low-pitch diagnostics: track the lowest-target active voice (see directions/0703_1.md, item 2/3).
-    auto representativeSlot = -1;
-    auto representativeMidiNote = -1;
+    int representativeSlot = -1;
+    int representativeMidiNote = -1;
 
-    for (auto slot = 0; slot < safeVoiceLimit; ++slot)
+    for (int slot = 0; slot < safeVoiceLimit; ++slot)
     {
         const auto note = activeNotes[static_cast<size_t> (slot)];
 
@@ -415,7 +415,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             0.11f, 0.17f, 0.08f, 0.22f, 0.13f, 0.19f, 0.10f, 0.15f
         }};
 
-        for (auto slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
+        for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
         {
             auto& phase = characterLfoPhases[static_cast<size_t> (slot)];
             phase += juce::MathConstants<float>::twoPi * lfoRatesHz[static_cast<size_t> (slot)]
@@ -427,10 +427,10 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     }
 
     std::array<int, MidiVoiceState::maxVoices> renderSlots {};
-    auto activeIndex = 0;
-    auto renderCount = 0;
+    int activeIndex = 0;
+    int renderCount = 0;
 
-    for (auto slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
+    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
     {
         auto& voice = voiceStates[static_cast<size_t> (slot)];
         const auto active = slot < safeVoiceLimit && activeNotes[static_cast<size_t> (slot)] >= 0;
@@ -531,7 +531,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     // marks); Character pitch offsets, gains and tone filters apply as usual.
     auto* psolaMono = psolaScratch.getWritePointer (0);
 
-    for (auto sample = 0; sample < samples; ++sample)
+    for (int sample = 0; sample < samples; ++sample)
         psolaMono[sample] = readMonoInput (dryInput, sample);
 
     const auto psolaBlockAlpha = ratioSmoothingCoefficient >= 1.0f
@@ -546,7 +546,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     const auto psolaVoicedAmount = psolaVoicedState ? 1.0f : 0.0f;
 
-    for (auto slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
+    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
     {
         const auto slotIndex = static_cast<size_t> (slot);
         psolaCurrentRatios[slotIndex] = psolaBlockAlpha >= 1.0f
@@ -574,7 +574,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
         auto& highpass = psolaHighpassFilters[slotIndex];
 
-        for (auto sample = 0; sample < samples; ++sample)
+        for (int sample = 0; sample < samples; ++sample)
             voiceOut[sample] = highpass.process (voiceOut[sample]);
     }
 
@@ -587,7 +587,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     std::array<const float*, MidiVoiceState::maxVoices> psolaVoiceOut {};
 
-    for (auto slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
+    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
         psolaVoiceOut[static_cast<size_t> (slot)] = psolaScratch.getReadPointer (slot + 1);
 
     auto* delay = delayBuffer.getWritePointer (0);
@@ -597,11 +597,11 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     auto* leadRight = leadOutputChannels > 1 ? tunedLeadOutput.getWritePointer (1) : nullptr;
     auto characterDeltaSumSquares = 0.0f;
     auto characterDeltaPeak = 0.0f;
-    auto characterDeltaCount = 0;
+    int characterDeltaCount = 0;
     auto characterInputSumSquares = 0.0f;
-    auto characterInputCount = 0;
+    int characterInputCount = 0;
 
-    for (auto sample = 0; sample < samples; ++sample)
+    for (int sample = 0; sample < samples; ++sample)
     {
         const auto drySample = readMonoInput (dryInput, sample);
         delay[writeIndex] = drySample;
@@ -639,7 +639,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                 leadRight[sample] = dryInput.getNumChannels() > 1 ? dryInput.getSample (1, sample) : leadLeft[sample];
         }
 
-        for (auto index = 0; index < renderCount; ++index)
+        for (int index = 0; index < renderCount; ++index)
         {
             auto& voice = voiceStates[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])];
             const auto envelopeCoefficient = voice.targetEnvelopeGain > voice.envelopeGain
@@ -727,9 +727,9 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
 int SimpleChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes, int voiceLimit) noexcept
 {
-    auto count = 0;
+    int count = 0;
 
-    for (auto slot = 0; slot < juce::jlimit (1, MidiVoiceState::maxVoices, voiceLimit); ++slot)
+    for (int slot = 0; slot < juce::jlimit (1, MidiVoiceState::maxVoices, voiceLimit); ++slot)
     {
         if (activeNotes[static_cast<size_t> (slot)] >= 0)
             ++count;
@@ -840,7 +840,7 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
     if (samples <= 0)
         return state;
 
-    for (auto sample = 0; sample < samples; ++sample)
+    for (int sample = 0; sample < samples; ++sample)
     {
         // The hold counts host samples, including the ones decimation drops.
         if (samplesSinceAccepted <= holdSamples)
@@ -887,7 +887,7 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
 
 void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
 {
-    for (auto index = 0; index < frameLength; ++index)
+    for (int index = 0; index < frameLength; ++index)
         analysisFrame[static_cast<size_t> (index)] = ringBuffer[static_cast<size_t> ((writeIndex + index) % frameLength)];
 
     // The gate reads the unfiltered input (sample order does not matter for RMS).
@@ -1100,7 +1100,7 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
 
     auto runningSum = 0.0f;
 
-    for (auto tau = 1; tau <= maxLag + 1; ++tau)
+    for (int tau = 1; tau <= maxLag + 1; ++tau)
     {
         runningSum += difference[static_cast<size_t> (tau)];
         cmndf[static_cast<size_t> (tau)] = runningSum > 0.0f
@@ -1120,7 +1120,7 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     for (auto tau = minLag; tau <= maxLag; ++tau)
         deepestValue = juce::jmin (deepestValue, cmndf[static_cast<size_t> (tau)]);
 
-    auto thresholdTau = -1;
+    int thresholdTau = -1;
     // Test setting only (the plugin always uses firstBelowThreshold): the ratio rule
     // also requires the dip to be within ratioRuleFactor x (deepest + epsilon).
     const auto useRatioRule = periodRule == DetectorPeriodRule::ratio;
@@ -1317,7 +1317,7 @@ int SimpleChoirEngine::SimplePitchDetector::chooseContinuityTau (int currentTau,
     const auto highLag = continuityLag * trackRatio;
     const auto first = juce::jmax (minLag, static_cast<int> (std::floor (lowLag)) - 1);
     const auto last = juce::jmin (maxLag, static_cast<int> (std::ceil (highLag)) + 1);
-    auto keptTau = -1;
+    int keptTau = -1;
     auto keptLag = 0.0f;
     auto keptValue = 1.0f;
 
@@ -1408,7 +1408,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
     }};
 
     auto bestCandidate = rawPitchHz;
-    auto bestMode = 0;
+    int bestMode = 0;
     auto bestDistance = std::numeric_limits<float>::max();
 
     for (const auto candidate : candidates)
@@ -2120,7 +2120,7 @@ void SimpleChoirEngine::LeadPitchRefiner::reset() noexcept
 
 void SimpleChoirEngine::LeadPitchRefiner::push (const juce::AudioBuffer<float>& input) noexcept
 {
-    for (auto sample = 0; sample < input.getNumSamples(); ++sample)
+    for (int sample = 0; sample < input.getNumSamples(); ++sample)
     {
         // One-pole high-pass (DC and rumble only; the search range already rules out the octaves).
         const auto x = SimpleChoirEngine::readMonoInput (input, sample);
@@ -2153,13 +2153,13 @@ float SimpleChoirEngine::LeadPitchRefiner::refine (float referenceHz, float cent
     const auto startAgo = juce::roundToInt (centre + 0.5f * static_cast<float> (total));
     const auto start = (writePosition - startAgo) & (bufferSize - 1);
 
-    for (auto i = 0; i < total; ++i)
+    for (int i = 0; i < total; ++i)
         segment[static_cast<size_t> (i)] = ring[static_cast<size_t> ((start + i) & (bufferSize - 1))];
 
     const auto* x = segment.data();
     auto energyFixed = 0.0f;
 
-    for (auto j = 0; j < window; ++j)
+    for (int j = 0; j < window; ++j)
         energyFixed += x[j] * x[j];
 
     // Energy of the shifted window x[lag .. lag + window), slid along with the lag.
@@ -2169,7 +2169,7 @@ float SimpleChoirEngine::LeadPitchRefiner::refine (float referenceHz, float cent
         energyShifted += x[j] * x[j];
 
     // Normalised difference nd(lag) = sum (x[j] - x[j+lag])^2 / sum (x[j]^2 + x[j+lag]^2), 0..2.
-    auto bestLag = -1;
+    int bestLag = -1;
     auto bestValue = 3.0f, beforeBest = 3.0f, afterBest = 3.0f, previousValue = 3.0f;
 
     for (auto lag = minLag; lag <= maxLag; ++lag)
@@ -2179,7 +2179,7 @@ float SimpleChoirEngine::LeadPitchRefiner::refine (float referenceHz, float cent
 
         auto cross = 0.0f;
 
-        for (auto j = 0; j < window; ++j)
+        for (int j = 0; j < window; ++j)
             cross += x[j] * x[j + lag];
 
         const auto energy = energyFixed + energyShifted;

@@ -32,7 +32,7 @@ void StolonGlyph::rebuildPaths()
     const auto halfHeight = h * 0.5f;
     const auto branchX = left + w * 0.44f; // single source up to here
 
-    for (auto index = 0; index < voiceCount; ++index)
+    for (int index = 0; index < voiceCount; ++index)
     {
         auto& path = voices[static_cast<size_t> (index)];
         const auto endY = midY + voiceEndOffsets[index] * halfHeight;
@@ -56,7 +56,7 @@ void StolonGlyph::paint (juce::Graphics& g)
 {
     const auto& c = electronica::palette();
 
-    for (auto index = 0; index < voiceCount; ++index)
+    for (int index = 0; index < voiceCount; ++index)
     {
         g.setColour (c.accent.withAlpha (voiceStrokeAlpha[index]));
         g.strokePath (voices[static_cast<size_t> (index)],

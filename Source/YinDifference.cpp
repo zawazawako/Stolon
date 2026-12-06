@@ -47,12 +47,12 @@ void computeYinDifferenceReference (const float* frame, int frameLength, int max
 {
     difference[0] = 0.0f;
 
-    for (auto tau = 1; tau <= maxTau; ++tau)
+    for (int tau = 1; tau <= maxTau; ++tau)
     {
         auto sum = 0.0f;
         const auto compareSamples = frameLength - tau;
 
-        for (auto index = 0; index < compareSamples; ++index)
+        for (int index = 0; index < compareSamples; ++index)
         {
             const auto delta = frame[index] - frame[index + tau];
             sum += delta * delta;
@@ -67,7 +67,7 @@ void computeYinDifferenceSimd (const float* frame, int frameLength, int maxTau, 
    #if VOXCHORD_YIN_HAS_SSE2
     difference[0] = 0.0f;
 
-    for (auto tau = 1; tau <= maxTau; ++tau)
+    for (int tau = 1; tau <= maxTau; ++tau)
     {
         const auto count = frameLength - tau;
         const auto* a = frame;
@@ -77,7 +77,7 @@ void computeYinDifferenceSimd (const float* frame, int frameLength, int maxTau, 
         auto acc1 = _mm_setzero_ps();
         auto acc2 = _mm_setzero_ps();
         auto acc3 = _mm_setzero_ps();
-        auto i = 0;
+        int i = 0;
 
         for (; i + 16 <= count; i += 16)
         {
@@ -131,7 +131,7 @@ struct YinDifferenceFft::Impl
     // for every allowed maxTau and the circular correlation never wraps.
     static int orderFor (int frameLengthToUse)
     {
-        auto result = 1;
+        int result = 1;
         while ((1 << result) < 2 * frameLengthToUse)
             ++result;
         return result;
@@ -175,7 +175,7 @@ void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau,
 
     // 1. Prefix sums of the squared samples (double).
     prefix[0] = 0.0;
-    for (auto k = 0; k < frameLength; ++k)
+    for (int k = 0; k < frameLength; ++k)
     {
         const auto x = static_cast<double> (frame[k]);
         prefix[static_cast<size_t> (k + 1)] = prefix[static_cast<size_t> (k)] + x * x;
@@ -187,7 +187,7 @@ void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau,
 
     // 3-5. r(tau) = IFFT(|FFT(x)|^2): bins 0 .. N/2 are interleaved (re, im).
     impl->fft.performRealOnlyForwardTransform (work, true);
-    for (auto k = 0; k <= size / 2; ++k)
+    for (int k = 0; k <= size / 2; ++k)
     {
         const auto re = work[2 * k];
         const auto im = work[2 * k + 1];
@@ -199,7 +199,7 @@ void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau,
     // 6. d(tau) = eHead + eTail - 2 r(tau).
     const auto total = prefix[static_cast<size_t> (frameLength)];
     difference[0] = 0.0f;
-    for (auto tau = 1; tau <= maxTau; ++tau)
+    for (int tau = 1; tau <= maxTau; ++tau)
     {
         const auto head = prefix[static_cast<size_t> (frameLength - tau)];
         const auto tail = total - prefix[static_cast<size_t> (tau)];

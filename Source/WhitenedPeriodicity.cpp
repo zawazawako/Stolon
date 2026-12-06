@@ -45,7 +45,7 @@ struct WhitenedPeriodicity::Impl
     {
         // 1. Periodic Hann window.
         const auto w = static_cast<double> (frameLength);
-        for (auto n = 0; n < frameLength; ++n)
+        for (int n = 0; n < frameLength; ++n)
             window[static_cast<size_t> (n)] = static_cast<float> (0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * n / w));
 
         // 2. a[0] / a[tau], a = the window's autocorrelation.
@@ -53,7 +53,7 @@ struct WhitenedPeriodicity::Impl
         for (size_t tau = 0; tau < a.size(); ++tau)
         {
             auto sum = 0.0;
-            for (auto n = 0; n + static_cast<int> (tau) < frameLength; ++n)
+            for (int n = 0; n + static_cast<int> (tau) < frameLength; ++n)
             {
                 const auto h0 = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * n / w);
                 const auto h1 = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * (n + static_cast<double> (tau)) / w);
@@ -66,10 +66,10 @@ struct WhitenedPeriodicity::Impl
 
         // 3-4. Bin -> band tables. Edges c_0 .. c_31.
         std::array<double, bandCount + 2> edge {};
-        for (auto b = 0; b <= bandCount + 1; ++b)
+        for (int b = 0; b <= bandCount + 1; ++b)
             edge[static_cast<size_t> (b)] = bandCentreHz (b);
 
-        for (auto k = 0; k <= size / 2; ++k)
+        for (int k = 0; k <= size / 2; ++k)
         {
             const auto f = k * analysisRateHz / size;
             const auto index = static_cast<size_t> (k);
@@ -78,7 +78,7 @@ struct WhitenedPeriodicity::Impl
             // to band b + 1; shares for b = 0 and b = 31 are dropped.
             if (f >= edge.front() && f < edge.back())
             {
-                auto b = 0;
+                int b = 0;
                 while (f >= edge[static_cast<size_t> (b + 1)])
                     ++b;
                 bandLower[index] = b;
@@ -99,7 +99,7 @@ struct WhitenedPeriodicity::Impl
             }
             else
             {
-                auto b = 1;
+                int b = 1;
                 while (f >= edge[static_cast<size_t> (b + 1)])
                     ++b;
                 gainLower[index] = b;
@@ -112,7 +112,7 @@ struct WhitenedPeriodicity::Impl
     // N = 2 x frameLength (Klapuri's zero-padding to twice the frame).
     static int orderFor (int frameLengthToUse)
     {
-        auto result = 1;
+        int result = 1;
         while ((1 << result) < 2 * frameLengthToUse)
             ++result;
         return result;
@@ -159,13 +159,13 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
     const auto size = d.size;
 
     // 1. Windowed, zero-padded frame.
-    for (auto n = 0; n < frameLength; ++n)
+    for (int n = 0; n < frameLength; ++n)
         work[n] = d.window[static_cast<size_t> (n)] * frame[n];
     std::fill (work + frameLength, work + 2 * size, 0.0f);
 
     // 2. Power spectrum, bins 0 .. N/2 (interleaved re, im; the power goes into re).
     d.fft.performRealOnlyForwardTransform (work, true);
-    for (auto k = 0; k <= size / 2; ++k)
+    for (int k = 0; k <= size / 2; ++k)
     {
         const auto re = work[2 * k];
         const auto im = work[2 * k + 1];
@@ -175,7 +175,7 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
 
     // 3. Band powers S_b, b = 1 .. 30.
     d.bandPower.fill (0.0);
-    for (auto k = 0; k <= size / 2; ++k)
+    for (int k = 0; k <= size / 2; ++k)
     {
         const auto b = d.bandLower[static_cast<size_t> (k)];
         if (b < 0)
@@ -188,12 +188,12 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
     }
 
     auto total = 0.0;
-    for (auto b = 1; b <= bandCount; ++b)
+    for (int b = 1; b <= bandCount; ++b)
         total += d.bandPower[static_cast<size_t> (b)];
 
     // 4. Amplitude gains: 1 everywhere (flat), or (S_b / (q S_tot))^((nu - 1) / 2) above q (cut).
     const auto reference = cutReferenceShare * total;
-    for (auto b = 1; b <= bandCount; ++b)
+    for (int b = 1; b <= bandCount; ++b)
     {
         const auto power = d.bandPower[static_cast<size_t> (b)];
         d.bandGain[static_cast<size_t> (b)] = (cut && total > 0.0 && power > reference)
@@ -202,7 +202,7 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
     }
 
     // 5-6. Weighted power -> autocorrelation.
-    for (auto k = 0; k <= size / 2; ++k)
+    for (int k = 0; k <= size / 2; ++k)
     {
         const auto index = static_cast<size_t> (k);
         const auto lower = static_cast<size_t> (d.gainLower[index]);
@@ -223,7 +223,7 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
 
     const auto lastNormalised = static_cast<int> (d.windowNorm.size()) - 1;
     auto runningSum = 0.0f;
-    for (auto tau = 1; tau <= maxTau; ++tau)
+    for (int tau = 1; tau <= maxTau; ++tau)
     {
         if (tau > lastNormalised)
         {

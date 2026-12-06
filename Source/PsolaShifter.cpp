@@ -184,7 +184,7 @@ void PsolaShifter::finalizeAnalysisMarksUpTo() noexcept
         }
         else
         {
-            for (auto i = 1; i < maxStoredMarks; ++i)
+            for (int i = 1; i < maxStoredMarks; ++i)
                 storedMarks[i - 1] = storedMarks[i];
 
             storedMarks[maxStoredMarks - 1] = best;
@@ -240,7 +240,7 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
 
     std::int64_t candidates[maxMarkCandidates] = {};
     float heights[maxMarkCandidates] = {};
-    auto count = 0;
+    int count = 0;
 
     for (auto p = guess - searchHalf + 1; p < guess + searchHalf; ++p)
     {
@@ -275,7 +275,7 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     const auto referenceStart = lastAnalysisMark - length;
     auto referenceEnergy = 0.0;
 
-    for (auto k = 0; k < length; ++k)
+    for (int k = 0; k < length; ++k)
     {
         const auto a = static_cast<double> (inputRing[static_cast<size_t> ((referenceStart + k) & ringMask)]);
         referenceEnergy += a * a;
@@ -288,13 +288,13 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     auto bestHeight = 0.0f;
     auto bestScore = -2.0;
 
-    for (auto c = 0; c < count; ++c)
+    for (int c = 0; c < count; ++c)
     {
         const auto candidateStart = candidates[c] - length;
         auto cross = 0.0;
         auto energy = 0.0;
 
-        for (auto k = 0; k < length; ++k)
+        for (int k = 0; k < length; ++k)
         {
             const auto a = static_cast<double> (inputRing[static_cast<size_t> ((referenceStart + k) & ringMask)]);
             const auto b = static_cast<double> (inputRing[static_cast<size_t> ((candidateStart + k) & ringMask)]);
@@ -433,7 +433,7 @@ void PsolaShifter::placeReadyGrains() noexcept
         auto nearest = storedMarks[0];
         auto nearestDistance = absDistance (nearest, synthesisMark);
 
-        for (auto i = 1; i < placeableCount; ++i)
+        for (int i = 1; i < placeableCount; ++i)
         {
             const auto distance = absDistance (storedMarks[i], synthesisMark);
 
@@ -467,7 +467,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
     auto blockInputEnergy = 0.0f;
     auto blockOutputEnergy = 0.0f;
 
-    for (auto i = 0; i < numSamples; ++i)
+    for (int i = 0; i < numSamples; ++i)
     {
         inputRing[static_cast<size_t> (writePos & ringMask)] = input[i];
         guideState += guideCoefficient * (input[i] - guideState);

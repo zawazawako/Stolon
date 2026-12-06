@@ -117,7 +117,7 @@ void LevelMeter::paint (juce::Graphics& g)
 
     const auto filled = juce::jlimit (0, slotCount, paintedSlots);
 
-    for (auto index = 0; index < slotCount; ++index)
+    for (int index = 0; index < slotCount; ++index)
     {
         const auto y = meterArea.getBottom() - (index + 1) * slotHeight - index * slotGap;
         const juce::Rectangle<float> slot { meterArea.getX(), y, meterArea.getWidth(), slotHeight };

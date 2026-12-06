@@ -166,7 +166,7 @@ namespace
         auto q2 = 0.0;
         auto windowSum = 0.0;
 
-        for (auto index = 0; index < sampleCount; ++index)
+        for (int index = 0; index < sampleCount; ++index)
         {
             const auto window = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi
                                                        * static_cast<double> (index)
@@ -185,7 +185,7 @@ namespace
 
     void insertSpectralPeak (std::array<SpectralPeak, 5>& peaks, SpectralPeak candidate) noexcept
     {
-        for (auto index = 0; index < static_cast<int> (peaks.size()); ++index)
+        for (int index = 0; index < static_cast<int> (peaks.size()); ++index)
         {
             if (candidate.magnitude <= peaks[static_cast<size_t> (index)].magnitude)
                 continue;
@@ -253,8 +253,8 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
     detector.setHarmonicCorrectionEnabled (false);
 
     constexpr double testSampleRate = 48000.0;
-    constexpr auto testSamples = 48000;
-    constexpr auto blockSize = 512;
+    constexpr int testSamples = 48000;
+    constexpr int blockSize = 512;
     constexpr std::array<float, 12> testFrequencies {{
         100.0f, 150.0f, 220.0f, 261.63f, 329.63f, 440.0f,
         523.25f, 600.0f, 659.25f, 700.0f, 800.0f, 880.0f
@@ -272,12 +272,12 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
         auto phase = 0.0;
         PitchState result;
 
-        for (auto processed = 0; processed < testSamples; processed += blockSize)
+        for (int processed = 0; processed < testSamples; processed += blockSize)
         {
             const auto samplesThisBlock = juce::jmin (blockSize, testSamples - processed);
             block.clear();
 
-            for (auto sample = 0; sample < samplesThisBlock; ++sample)
+            for (int sample = 0; sample < samplesThisBlock; ++sample)
             {
                 block.setSample (0,
                                  sample,
@@ -316,12 +316,12 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
         auto phase = 0.0;
         PitchState result;
 
-        for (auto processed = 0; processed < testSamples; processed += blockSize)
+        for (int processed = 0; processed < testSamples; processed += blockSize)
         {
             const auto samplesThisBlock = juce::jmin (blockSize, testSamples - processed);
             block.clear();
 
-            for (auto sample = 0; sample < samplesThisBlock; ++sample)
+            for (int sample = 0; sample < samplesThisBlock; ++sample)
             {
                 block.setSample (0,
                                  sample,
@@ -355,9 +355,9 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
     };
 
     constexpr double testSampleRate = 48000.0;
-    constexpr auto maxBlockSize = 512;
-    constexpr auto totalSamples = 57600;
-    constexpr auto skipSamples = 16800;
+    constexpr int maxBlockSize = 512;
+    constexpr int totalSamples = 57600;
+    constexpr int skipSamples = 16800;
     constexpr std::array<TestCase, 44> testCases {{
         { 440.0f, 1.0f },
         { 660.0f, 1.0f },
@@ -451,8 +451,8 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         auto previousDelayB = baseDelay + previousPhaseB * static_cast<float> (voice.windowSamplesB);
         auto previousReadA = static_cast<float> (engine.writeIndex) - previousDelayA;
         auto previousReadB = static_cast<float> (engine.writeIndex) - previousDelayB;
-        auto lastWrapA = -1;
-        auto lastWrapB = -1;
+        int lastWrapA = -1;
+        int lastWrapB = -1;
         RunningStats delayStepAStats;
         RunningStats delayStepBStats;
         RunningStats readStepAStats;
@@ -460,7 +460,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         RunningStats wrapIntervalAStats;
         RunningStats wrapIntervalBStats;
 
-        for (auto sample = 0; sample < totalSamples; ++sample)
+        for (int sample = 0; sample < totalSamples; ++sample)
         {
             const auto input = 0.35f * std::sin (static_cast<float> (phase));
             delay[engine.writeIndex] = input;
