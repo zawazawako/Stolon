@@ -1,12 +1,10 @@
-        // リード。Lead Tune を使っていなければ dry をそのまま渡す
 #include "SimpleChoirEngine.h"
 
 #include <cmath>
 #include <limits>
 
-// Build-time defaults of the Lead Tune settings. Only the A/B builds for listening (CMake
-// STOLON_LEAD_TUNE_VARIANT) set them; a normal build keeps the plugin behaviour: note
-// hysteresis 20 cents (since 0.7.3), fast pitch off.
+// Lead Tune の設定の既定値。変えるのは試聴用の A/B ビルド (CMake の STOLON_LEAD_TUNE_VARIANT) だけ
+// 通常のビルドはプラグインの動作になる。音のヒステリシスは 20 セントで、速いピッチは無効
 #ifndef STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT
  #define STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT 20.0f
 #endif
@@ -16,6 +14,7 @@
 
 namespace voxchord
 {
+// プロセス全体の設定。テスト用の道具が比較のために変え、プラグインは既定値のまま使う
 namespace
 {
     std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::hysteresis) };
@@ -34,6 +33,10 @@ namespace
     std::atomic<int> dipProbeHopSamples { 0 };
 }
 
+// 以下は上の設定の読み書き
+
+// リプレイのハーネス用の正解ピッチの表を登録する
+// hz を最後に release で書くので、hz を acquire で読んだ側には残りの値もそろって見える
 void setPitchOverrideTrack (const float* hz, const signed char* voiced, int count, int hopSamples) noexcept
 {
     pitchOverrideCount.store (hz != nullptr ? count : 0, std::memory_order_relaxed);
@@ -72,6 +75,7 @@ bool getDetectorFrameLogging() noexcept
     return detectorFrameLoggingSetting.load (std::memory_order_relaxed);
 }
 
+// フレーム診断用の正解ピッチの表を登録する。書く順序は setPitchOverrideTrack と同じ
 void setDipProbeTrack (const float* hz, int count, int hopSamples) noexcept
 {
     dipProbeCount.store (hz != nullptr ? count : 0, std::memory_order_relaxed);
@@ -144,6 +148,7 @@ bool getDetectorHarmonicCorrection() noexcept
 
 namespace
 {
+    // 窓の位相がこのサンプルで一周したか。位相は逆向きにも進む
     bool didPhaseWrap (float previous, float current, float phaseDelta) noexcept
     {
         if (phaseDelta > 0.0f)
@@ -157,8 +162,10 @@ namespace
 
 } // namespace
 
+// 再生開始前の初期化。render で使うメモリはここで確保する
 void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
 {
+    // 窓方式のシフターの窓と遅延線
     currentSampleRate = juce::jmax (1.0, sampleRate);
     pitchWindowSamples = getFixedPitchWindowSamples (currentSampleRate);
     minimumDelaySamples = juce::jlimit (32, 1024, juce::roundToInt (currentSampleRate * 0.004));
@@ -166,15 +173,16 @@ void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
                                   juce::roundToInt (currentSampleRate * 0.25));
 
     delayBuffer.setSize (1, delayBufferSize, false, false, true);
+
+    // 検出器と Lead Tune。プロセス全体の設定はここで読む
     pitchDetector.prepare (currentSampleRate);
     leadNoteHysteresisCents = getLeadNoteHysteresisCents();
     leadFastPitchCentreMs = getLeadFastPitchCentreMs();
     leadPitchRefiner.prepare (currentSampleRate);
 
-    // D3 A/B experiment: PSOLA bank for the harmony voices (see
-    // directions/0708_4.md); the lead uses the window shifter (0708_9.md).
+    // ハーモニーの声部の PSOLA。リードは窓方式のシフターを使う
     psolaScratch.setSize (MidiVoiceState::maxVoices + 1, juce::jmax (1, maxBlockSize), false, false, true);
-    ratioClampHitCount = 0;
+    ratioClampHitCount = 0; // 診断。reset() では消さない
 
     for (auto& shifter : psolaVoiceShifters)
         shifter.prepare (currentSampleRate, psolaMinF0Hz, psolaMinPitchRatio,
@@ -183,6 +191,7 @@ void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
     reset();
 }
 
+// 状態のリセット(メモリは解放しない)。PANIC とホストの reset から呼ばれる
 void SimpleChoirEngine::reset() noexcept
 {
     delayBuffer.clear();
@@ -609,6 +618,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         const auto drySample = readMonoInput (dryInput, sample);
         delay[writeIndex] = drySample;
 
+        // リード。Lead Tune が無効でリリースも終わっていれば dry をそのまま渡す
         if (leadTuneEnabled || leadVoiceState.wasActive)
         {
             const auto leadEnvelopeCoefficient = leadVoiceState.targetEnvelopeGain > leadVoiceState.envelopeGain
@@ -728,6 +738,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     }
 }
 
+// 声部数の上限までのうち、押鍵のある声部の数
 int SimpleChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes, int voiceLimit) noexcept
 {
     int count = 0;
@@ -741,6 +752,7 @@ int SimpleChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& ac
     return count;
 }
 
+// 鳴っている声部を左から右へ等間隔に並べ、Spread で幅を決める。1 声部なら中央
 float SimpleChoirEngine::getPanForVoice (int activeIndex, int activeCount, float spread) noexcept
 {
     const auto safeSpread = juce::jlimit (0.0f, 1.0f, spread);
@@ -752,17 +764,19 @@ float SimpleChoirEngine::getPanForVoice (int activeIndex, int activeCount, float
     return (normalized * 2.0f - 1.0f) * safeSpread;
 }
 
+// 検出器の初期化。fft の YIN カーネルはここで確保する
 void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
 {
     sampleRateHz = juce::jmax (1.0, sampleRate);
     holdSamples = juce::jmax (1, juce::roundToInt (sampleRateHz * holdTimeMs * 0.001));
 
+    // 88.2 kHz 以上では 2 のべき乗で間引き、分析のレートを 80 kHz 未満にする
     decimationFactor = 1;
     while (sampleRateHz / decimationFactor >= maxAnalysisRateHz)
         decimationFactor *= 2;
     analysisRateHz = sampleRateHz / decimationFactor;
 
-    // RBJ cookbook biquads, one per Butterworth Q.
+    // 4 次の Butterworth を 2 段の biquad で作る。係数は RBJ の cookbook の式
     const auto setButterworth = [] (std::array<DetectorBiquad, 2>& stages, double cutoffHz, double rateHz, bool highPass)
     {
         const auto w0 = 2.0 * juce::MathConstants<double>::pi * juce::jmin (cutoffHz, 0.45 * rateHz) / rateHz;
@@ -784,6 +798,7 @@ void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
     setButterworth (detectorHighpass, detectorHighpassHz, analysisRateHz, true);
     setButterworth (antiAliasLowpass, antiAliasCutoffRatio * analysisRateHz, sampleRateHz, false);
 
+    // プロセス全体の設定を読む
     yinKernel = getYinKernel();
     gateMode = getDetectorGateMode();
     periodRule = getDetectorPeriodRule();
@@ -798,6 +813,7 @@ void SimpleChoirEngine::SimplePitchDetector::prepare (double sampleRate)
     reset();
 }
 
+// 検出器と追跡器の状態を消す
 void SimpleChoirEngine::SimplePitchDetector::reset() noexcept
 {
     writeIndex = 0;
@@ -836,6 +852,7 @@ void SimpleChoirEngine::SimplePitchDetector::setHarmonicCorrectionEnabled (bool 
     harmonicCorrectionEnabled = shouldBeEnabled;
 }
 
+// 1 ブロック分の入力をリングバッファに入れ、hop ごとにフレームを分析する
 PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::AudioBuffer<float>& input) noexcept
 {
     const auto samples = input.getNumSamples();
@@ -845,12 +862,13 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
 
     for (int sample = 0; sample < samples; ++sample)
     {
-        // The hold counts host samples, including the ones decimation drops.
+        // 保持の時間は間引きで捨てるサンプルも含めてホストのサンプルで数える
         if (samplesSinceAccepted <= holdSamples)
             ++samplesSinceAccepted;
 
         auto mono = SimpleChoirEngine::readMonoInput (input, sample);
 
+        // 間引く前にアンチエイリアスの低域通過フィルタをかける
         if (decimationFactor > 1)
         {
             for (auto& biquad : antiAliasLowpass)
@@ -862,6 +880,8 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
             decimationPhase = 0;
         }
 
+        // YIN には検出器専用の 120 Hz の高域通過フィルタを通したものを使う
+        // RMS のゲートはフィルタを通す前のものを読む
         auto filtered = mono;
 
         for (auto& biquad : detectorHighpass)
@@ -871,7 +891,7 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
         ringBuffer[static_cast<size_t> (writeIndex)] = filtered;
         writeIndex = (writeIndex + 1) % frameLength;
 
-        // Hop and frame count analysis-rate samples.
+        // hop とフレームの長さは分析のレートのサンプルで数える
         if (--samplesUntilAnalysis <= 0)
         {
             analyseFrame();
@@ -879,7 +899,7 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
         }
     }
 
-    // 100 ms without a valid observation ends the run: forget the pitch and all history.
+    // 有効な観測が 100 ms 途切れたら追跡を終え、ピッチと履歴をすべて忘れる
     if (samplesSinceAccepted > holdSamples && trackState != TrackState::idle)
         clearTracking();
 
@@ -888,20 +908,22 @@ PitchState SimpleChoirEngine::SimplePitchDetector::processBlock (const juce::Aud
     return state;
 }
 
+// 1 フレームを分析し、ピッチ・周期性・追跡器の状態を更新する
 void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
 {
+    // リングバッファを古い順に並べ直す
     for (int index = 0; index < frameLength; ++index)
         analysisFrame[static_cast<size_t> (index)] = ringBuffer[static_cast<size_t> ((writeIndex + index) % frameLength)];
 
-    // The gate reads the unfiltered input (sample order does not matter for RMS).
+    // RMS のゲートはフィルタを通す前の入力で判定する。RMS はサンプルの順序によらないので並べ直さない
     state.inputRmsDb = computeRmsDb (rawRingBuffer);
 
     const auto rmsGated = state.inputRmsDb < rmsGateDb;
     auto rawPitch = 0.0f;
 
+    // テスト用の道具だけが使う: このフレームの記録を始める。YIN の部分は detectPitchYin() が埋める
     if (frameLoggingEnabled)
     {
-        // Test tools only: start this frame's record (detectPitchYin() fills the YIN part).
         const auto nextIndex = frameDiagnostics.frameIndex + 1;
         frameDiagnostics = {};
         frameDiagnostics.frameIndex = nextIndex;
@@ -931,16 +953,16 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
 
     state.rawPitchHz = rawPitch;
 
-    // A valid observation updates the pitch; the periodic state (axis A) is
-    // decided from RMS and confidence only (directions/2026-11-29-tracker-two-axes.md).
+    // 有効な観測だけがピッチを更新する。周期性の状態は RMS と confidence だけで決める
     const auto inRange = rawPitch >= minFrequencyHz && rawPitch <= maxFrequencyHz;
     const auto valid = ! rmsGated && inRange && state.confidence >= confidenceThreshold;
     updatePeriodicState (valid, state.confidence, rmsGated);
 
-    // DetectorPeriodRule::continuity's L. Invalid frames leave it as it is.
+    // 連続性の規則が使う、最後の有効なフレームのラグ。無効なフレームでは変えない
     if (valid)
         continuityLag = static_cast<float> (analysisRateHz) / rawPitch;
 
+    // 無効なフレームはピッチを更新しない。追跡中なら保持に移る
     if (! valid)
     {
         state.correctedPitchHz = 0.0f;
@@ -953,7 +975,7 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
         return;
     }
 
-    // Counter for the harmonic correction's unlock rule (unchanged rule).
+    // 倍音補正を止める条件のカウンタ。confidence の高いフレームが近いピッチで続いた数
     if (previousRawPitchHz > 0.0f
         && centsBetween (rawPitch, previousRawPitchHz) <= repeatedRawCents
         && state.confidence >= veryHighConfidenceThreshold)
@@ -970,13 +992,10 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
     const auto candidate = correctHarmonicPitch (rawPitch);
     state.correctedPitchHz = candidate;
 
-    // Only frames for which no correction was even proposed may become the
-    // reference: a frame waiting for confirmation must not move it, or the
-    // first frame of an octave error would become the reference and the
-    // correction could never confirm. A correction never supports itself.
-    // Two agreeing frames are needed, so a single wrong frame at the start of a
-    // run cannot become the reference (replay: open-gate errors 2.18 -> 1.67% on
-    // 0040 snr6, 2.33 -> 2.11% on 0128 snr6).
+    // 倍音補正の基準を更新する
+    // 基準にできるのは補正の候補が出なかったフレームだけ。確定待ちのフレームで基準を動かすと、
+    // オクターブ誤りの最初のフレームが基準になり補正が確定しなくなる
+    // 近いピッチのフレームが 2 つ続いて初めて基準にするので、出だしの 1 フレームの誤りは基準にならない
     if (correctionCandidateMode == 0)
     {
         if (lastUnproposedRawHz > 0.0f && centsBetween (rawPitch, lastUnproposedRawHz) <= repeatedRawCents)
@@ -985,11 +1004,13 @@ void SimpleChoirEngine::SimplePitchDetector::analyseFrame() noexcept
         lastUnproposedRawHz = rawPitch;
     }
 
-    // Lead Tune reads the candidate directly (no smoothing).
+    // Lead Tune は平滑化していない候補を読む
     state.tunePitchHz = candidate;
     acceptObservation (candidate);
 }
 
+// 周期性の状態を更新する。ハーモニーのゲートはこれで開閉する
+// hysteresis では有効な観測で開き、RMS のゲートか confidence が 0.55 未満で閉じる。single ではフレームごとに決める
 void SimpleChoirEngine::SimplePitchDetector::updatePeriodicState (bool validObservation, float confidence, bool rmsGated) noexcept
 {
     if (gateMode == DetectorGateMode::hysteresis)
@@ -1007,15 +1028,16 @@ void SimpleChoirEngine::SimplePitchDetector::updatePeriodicState (bool validObse
     state.periodic = periodicOn;
 }
 
+// 有効な観測で確定ピッチを更新し、追跡中にする
 void SimpleChoirEngine::SimplePitchDetector::acceptObservation (float candidatePitchHz) noexcept
 {
-    // The first frame of a run, or the first after a gap, starts from the new
-    // value instead of gliding from the old pitch.
+    // 追跡中は対数で平滑化する。idle や保持からの最初のフレームは古いピッチから滑らせず、新しい値から始める
     if (trackState == TrackState::tracking)
         state.correctionInputPitchHz = smoothFrequencyLog (state.correctionInputPitchHz, candidatePitchHz, correctionFastAttackAlpha);
     else
         state.correctionInputPitchHz = candidatePitchHz;
 
+    // 別名と表示用のピッチ
     state.harmonyPitchHz = state.correctionInputPitchHz;
     state.displayStablePitchHz = smoothFrequencyLog (state.displayStablePitchHz, state.correctionInputPitchHz, smoothingAlpha);
     state.stablePitchHz = state.displayStablePitchHz;
@@ -1023,13 +1045,14 @@ void SimpleChoirEngine::SimplePitchDetector::acceptObservation (float candidateP
     samplesSinceAccepted = 0;
 }
 
+// 保持に移る。シフターのためにピッチは残し、連続性を判断する履歴は消す
 void SimpleChoirEngine::SimplePitchDetector::enterHolding() noexcept
 {
-    // Keep the pitch for the shifters; drop the history that judges continuity.
     trackState = TrackState::holding;
     clearContinuityHistory();
 }
 
+// 倍音補正の基準とカウンタを消す。連続性の規則のラグ (continuityLag) は残す
 void SimpleChoirEngine::SimplePitchDetector::clearContinuityHistory() noexcept
 {
     correctionReferenceHz = 0.0f;
@@ -1040,6 +1063,7 @@ void SimpleChoirEngine::SimplePitchDetector::clearContinuityHistory() noexcept
     lastUnproposedRawHz = 0.0f;
 }
 
+// idle に戻り、確定ピッチと履歴をすべて消す
 void SimpleChoirEngine::SimplePitchDetector::clearTracking() noexcept
 {
     trackState = TrackState::idle;
@@ -1051,6 +1075,7 @@ void SimpleChoirEngine::SimplePitchDetector::clearTracking() noexcept
     state.stablePitchHz = 0.0f;
 }
 
+// ラグ tau の ±3% の範囲で最も小さい d'。範囲外なら -1
 float SimpleChoirEngine::SimplePitchDetector::lowestDPrimeNear (float tau, int maxLag) const noexcept
 {
     if (tau <= 0.0f)
@@ -1070,8 +1095,10 @@ float SimpleChoirEngine::SimplePitchDetector::lowestDPrimeNear (float tau, int m
     return lowest;
 }
 
+// YIN でフレームのピッチを求め、confidence と診断の d' を state に書く。周期が選べなければ 0
 float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
 {
+    // 探すラグの範囲。80〜900 Hz に当たる
     const auto minLag = juce::jlimit (2,
                                       frameLength - 2,
                                       static_cast<int> (std::floor (analysisRateHz / maxFrequencyHz)));
@@ -1082,9 +1109,8 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     difference[0] = 0.0f;
     cmndf[0] = 1.0f;
 
-    // The difference function is the only O(frame x lag) step; it is computed
-    // by the selected kernel (directions/2026-11-28-yin-kernels.md). Everything
-    // after it is unchanged.
+    // 差分関数。計算量がフレーム長 × ラグ数になるのはここだけなので、選んだカーネルで計算する
+    // どのカーネルでも、この後の処理は同じ
     const auto maxTau = maxLag + 1;
 
     switch (yinKernel)
@@ -1101,6 +1127,7 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
             break;
     }
 
+    // CMNDF (d')
     auto runningSum = 0.0f;
 
     for (int tau = 1; tau <= maxLag + 1; ++tau)
@@ -1111,21 +1138,20 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
                                                : 1.0f;
     }
 
-    // Test setting only: whitened d' for the frame log. Nothing below reads it.
+    // テスト用の設定: フレームの記録のための白色化した d'。この後の判定はどれも読まない
     if (whitening != DetectorWhitening::off)
         whitened.compute (analysisFrame.data(), frameLength, maxTau,
                           whitening == DetectorWhitening::cut, whitenedDPrime.data());
 
-    // Voicing: the deepest dip in range (same decision as before 0.6.5).
-    // Period: the first dip below candidateThreshold, descended to its minimum.
+    // 有声かどうかと confidence は、範囲で最も深い谷で決める
     auto deepestValue = 1.0f;
 
     for (auto tau = minLag; tau <= maxLag; ++tau)
         deepestValue = juce::jmin (deepestValue, cmndf[static_cast<size_t> (tau)]);
 
+    // 周期は candidateThreshold を下回る最初の谷を、その極小まで下りて選ぶ
+    // ratio の規則はテスト用の設定で、谷が ratioRuleFactor × (最も深い谷 + ratioRuleEpsilon) 以下であることも求める
     int thresholdTau = -1;
-    // Test setting only (the plugin always uses firstBelowThreshold): the ratio rule
-    // also requires the dip to be within ratioRuleFactor x (deepest + epsilon).
     const auto useRatioRule = periodRule == DetectorPeriodRule::ratio;
     const auto ratioLimit = ratioRuleFactor * (deepestValue + ratioRuleEpsilon);
 
@@ -1150,6 +1176,7 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     auto bestTau = thresholdTau;
     auto bestValue = bestTau >= minLag ? cmndf[static_cast<size_t> (bestTau)] : 1.0f;
 
+    // そういう谷がなければ全体の最小を使う。差が fallbackMinimumTolerance 以内なら短いラグを優先する
     if (bestTau < minLag)
     {
         for (auto tau = minLag; tau <= maxLag; ++tau)
@@ -1164,13 +1191,11 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
         }
     }
 
-    // The plugin's rule since 0.7.1 (continuity): keep the dip near the last valid
-    // frame's lag instead, while it stays deep enough
-    // (directions/2026-12-04-k1-continuity-listening.md item 1, adopted in
-    // directions/2026-12-04-k2-continuity-adoption.md).
+    // 連続性の規則 (0.7.1 からプラグインの規則): 十分深いうちは、最後の有効なフレームのラグに近い谷を選び続ける
     if (periodRule == DetectorPeriodRule::continuity && continuityLag > 0.0f && bestTau >= minLag)
         bestTau = chooseContinuityTau (bestTau, deepestValue, minLag, maxLag);
 
+    // 周期が選べなかった
     if (bestTau < minLag)
     {
         state.confidence = 0.0f;
@@ -1186,6 +1211,7 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
         return 0.0f;
     }
 
+    // 放物線補間でラグを細かく求める
     const auto previous = cmndf[static_cast<size_t> (juce::jmax (minLag, bestTau - 1))];
     const auto current = cmndf[static_cast<size_t> (bestTau)];
     const auto next = cmndf[static_cast<size_t> (juce::jmin (maxLag + 1, bestTau + 1))];
@@ -1193,7 +1219,7 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
 
     state.confidence = juce::jlimit (0.0f, 1.0f, 1.0f - deepestValue);
 
-    // d' around the chosen period's multiples and the current pitch, for logging only.
+    // 診断: 選んだ周期の 1/2・2・3 倍と、確定ピッチの周期の近くの d'
     state.selectedDipValue = current;
     state.dPrimeAtHalf = lowestDPrimeNear (interpolatedTau * 0.5f, maxLag);
     state.dPrimeAtDouble = lowestDPrimeNear (interpolatedTau * 2.0f, maxLag);
@@ -1211,11 +1237,11 @@ float SimpleChoirEngine::SimplePitchDetector::detectPitchYin() noexcept
     return static_cast<float> (analysisRateHz) / interpolatedTau;
 }
 
+// テスト用の道具だけが使うフレーム診断を記録する
+// detectPitchYin() が計算した d' を読むだけで、検出器の判定は変えない
 void SimpleChoirEngine::SimplePitchDetector::recordFrameDiagnostics (int minLag, int maxLag, int bestTau, float interpolatedTau,
                                                                      float selectedValue, bool fallbackUsed) noexcept
 {
-    // Test tools only (directions/2026-12-03-detector-dip-logging.md). Reads the d'
-    // computed by detectPitchYin(); changes nothing the detector decides.
     auto& record = frameDiagnostics;
     record.minLag = minLag;
     record.maxLag = maxLag;
@@ -1223,6 +1249,7 @@ void SimpleChoirEngine::SimplePitchDetector::recordFrameDiagnostics (int minLag,
     record.selectedLag = bestTau >= minLag ? interpolatedTau : -1.0f;
     record.selectedValue = bestTau >= minLag ? selectedValue : -1.0f;
 
+    // 最も深い谷
     auto deepestTau = minLag;
 
     for (auto tau = minLag + 1; tau <= maxLag; ++tau)
@@ -1232,8 +1259,8 @@ void SimpleChoirEngine::SimplePitchDetector::recordFrameDiagnostics (int minLag,
     record.deepestLag = deepestTau;
     record.deepestValue = cmndf[static_cast<size_t> (deepestTau)];
 
-    // Local minima below the ceiling, in lag order. minLag >= 2 and d' is computed up
-    // to maxLag + 1, so both neighbours exist.
+    // diagnosticDipCeiling を下回る極小を、ラグの短い順に記録する
+    // minLag は 2 以上で d' は maxLag + 1 まであるので、両隣が必ずある
     record.dipCount = 0;
 
     for (auto tau = minLag; tau <= maxLag; ++tau)
@@ -1258,6 +1285,7 @@ void SimpleChoirEngine::SimplePitchDetector::recordFrameDiagnostics (int minLag,
         }
     }
 
+    // 正解ピッチがあれば、その周期の 1/3〜3 倍の近くの d' を記録する
     if (probeHz > 0.0f)
     {
         constexpr std::array<float, DetectorFrameDiagnostics::probeCount> multiples {
@@ -1275,6 +1303,7 @@ void SimpleChoirEngine::SimplePitchDetector::recordFrameDiagnostics (int minLag,
     }
 }
 
+// lowestDPrimeNear と同じ範囲で、白色化した d' の最小。範囲外なら -1
 float SimpleChoirEngine::SimplePitchDetector::lowestWhitenedNear (float tau, int maxLag) const noexcept
 {
     if (tau <= 0.0f)
@@ -1294,13 +1323,12 @@ float SimpleChoirEngine::SimplePitchDetector::lowestWhitenedNear (float tau, int
     return lowest;
 }
 
+// 連続性の規則: 前のラグ L の近くの谷に留まるなら、そのラグを返す。留まらないなら currentTau を返す
 int SimpleChoirEngine::SimplePitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
                                                                  int minLag, int maxLag) const noexcept
 {
-    // DetectorPeriodRule::continuity (the plugin's rule since 0.7.1;
-    // directions/2026-12-04-k1-continuity-listening.md item 1, the K0 rule). A dip is a local minimum of d' in [minLag, maxLag], as in the
-    // frame log, with its lag refined by the parabola. minLag >= 2 and d' is computed up
-    // to maxLag + 1, so both neighbours exist.
+    // 谷は [minLag, maxLag] にある d' の極小で、ラグは放物線補間で求める。フレーム診断の谷と同じ
+    // minLag は 2 以上で d' は maxLag + 1 まであるので、両隣が必ずある
     const auto trackRatio = std::exp2 (repeatedRawCents / 1200.0f);
     const auto isDip = [this] (int tau) noexcept
     {
@@ -1314,8 +1342,8 @@ int SimpleChoirEngine::SimplePitchDetector::chooseContinuityTau (int currentTau,
                                                               cmndf[static_cast<size_t> (tau + 1)]);
     };
 
-    // 1. The tracked dip k: the deepest dip within repeatedRawCents of L (the shorter on a tie).
-    //    The parabola moves a lag by at most half a sample, so only this span can qualify.
+    // 1. 追う谷 k: L から repeatedRawCents 以内で最も深い谷。同じ深さなら短いラグ
+    //    放物線補間で動くラグは半サンプルまでなので、調べるのはこの範囲だけでよい
     const auto lowLag = continuityLag / trackRatio;
     const auto highLag = continuityLag * trackRatio;
     const auto first = juce::jmax (minLag, static_cast<int> (std::floor (lowLag)) - 1);
@@ -1343,7 +1371,7 @@ int SimpleChoirEngine::SimplePitchDetector::chooseContinuityTau (int currentTau,
     if (keptTau < 0)
         return currentTau;
 
-    // 2. Leave: a shorter dip below candidateThreshold about as deep as k (a real upward leap).
+    // 2. 離れる: k より短いラグに、candidateThreshold を下回り k と同じくらい深い谷がある。本当に上へ跳んだとみなす
     const auto shorterThan = keptLag / trackRatio;
     const auto leaveLimit = continuityLeaveRatio * (keptValue + ratioRuleEpsilon);
 
@@ -1361,8 +1389,9 @@ int SimpleChoirEngine::SimplePitchDetector::chooseContinuityTau (int currentTau,
             return currentTau;
     }
 
-    // 3. Stay on k: (a) below the entry threshold, or (b) in the hysteresis zone while the
-    //    frame's deepest dip is shallow enough (the pitch is moving or the frame is noisy).
+    // 3. k に留まる: k が candidateThreshold を下回るとき
+    //    または k が continuityStayThreshold を下回り、ratioRuleFactor × (最も深い谷 + ratioRuleEpsilon) 以下のとき
+    //    後者は最も深い谷も浅いフレームで効く。ピッチが動いているか雑音が多いフレーム
     if (keptValue < candidateThreshold)
         return keptTau;
 
@@ -1372,6 +1401,8 @@ int SimpleChoirEngine::SimplePitchDetector::chooseContinuityTau (int currentTau,
     return currentTau;
 }
 
+// 倍音補正: raw のピッチが基準の 1/2・1/3・2・3 倍の誤りに見えるとき、基準に最も近い候補に直す
+// 補正の種類は harmonicCorrectionMode に書く。2 なら raw の 1/2、-2 なら 2 倍を採った
 float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept
 {
     if (rawPitchHz < minFrequencyHz || rawPitchHz > maxFrequencyHz)
@@ -1380,6 +1411,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
         return 0.0f;
     }
 
+    // 基準がない、補正が無効、または同じピッチが高い confidence で続いたときは補正しない
     if (correctionReferenceHz <= 0.0f)
     {
         state.harmonicCorrectionMode = 0;
@@ -1396,6 +1428,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
         return rawPitchHz;
     }
 
+    // 範囲内の候補から、基準に最も近いものを選ぶ
     struct Candidate
     {
         float pitchHz = 0.0f;
@@ -1429,6 +1462,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
         }
     }
 
+    // 基準から遠い候補は補正しない。raw が基準から大きく離れて confidence も高ければ新しい音とみなす
     if (bestMode != 0)
     {
         const auto rawDistance = centsBetween (rawPitchHz, correctionReferenceHz);
@@ -1439,6 +1473,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
             bestMode = 0;
     }
 
+    // 同じ補正が correctionConfirmationFrames フレーム続いて初めて確定する
     if (bestMode != 0)
     {
         if (bestMode == correctionCandidateMode)
@@ -1465,6 +1500,7 @@ float SimpleChoirEngine::SimplePitchDetector::correctHarmonicPitch (float rawPit
     return bestCandidate;
 }
 
+// フレームの RMS (dBFS)。無音は -100
 float SimpleChoirEngine::SimplePitchDetector::computeRmsDb (const std::array<float, frameLength>& frame) noexcept
 {
     auto sum = 0.0f;
@@ -1476,6 +1512,7 @@ float SimpleChoirEngine::SimplePitchDetector::computeRmsDb (const std::array<flo
     return juce::Decibels::gainToDecibels (rms, -100.0f);
 }
 
+// 3 点を通る放物線の頂点の位置。中央からのずれで、±0.5 に収める
 float SimpleChoirEngine::SimplePitchDetector::getParabolicOffset (float previous, float current, float next) noexcept
 {
     const auto denominator = previous - 2.0f * current + next;
@@ -1486,6 +1523,7 @@ float SimpleChoirEngine::SimplePitchDetector::getParabolicOffset (float previous
     return juce::jlimit (-0.5f, 0.5f, 0.5f * (previous - next) / denominator);
 }
 
+// 2 つの周波数の差 (セント、絶対値)。どちらかが 0 以下なら無限大
 float SimpleChoirEngine::SimplePitchDetector::centsBetween (float a, float b) noexcept
 {
     if (a <= 0.0f || b <= 0.0f)
@@ -1494,6 +1532,7 @@ float SimpleChoirEngine::SimplePitchDetector::centsBetween (float a, float b) no
     return 1200.0f * std::abs (std::log2 (a / b));
 }
 
+// 周波数を対数で target へ alpha だけ近づける。片方が 0 以下ならもう片方を返す
 float SimpleChoirEngine::SimplePitchDetector::smoothFrequencyLog (float previous, float target, float alpha) noexcept
 {
     if (previous <= 0.0f)
@@ -1507,25 +1546,25 @@ float SimpleChoirEngine::SimplePitchDetector::smoothFrequencyLog (float previous
     return std::exp2 (previousLog + juce::jlimit (0.0f, 1.0f, alpha) * (targetLog - previousLog));
 }
 
+// 入力のピッチを MIDI ノートの音にする比。ピッチがなければ 1
+// ここでは範囲に収めない。窓方式のシフターと PSOLA は、それぞれ比を使う所で自分の範囲に収める
 float SimpleChoirEngine::getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept
 {
     if (inputFrequencyHz <= 0.0f)
         return 1.0f;
 
-    // Unclamped: each engine applies its own range once, where the ratio is used
-    // (Classic 0.25-8, PSOLA 1/16-8; directions/2026-11-30-pitch-ratio-clamp.md).
-    // Until 0.6.10 this returned the Classic range, so the PSOLA path could never go
-    // more than two octaves below the voice.
     const auto targetFrequency = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (midiNote));
     return targetFrequency / inputFrequencyHz;
 }
 
+// 比を tune の分だけ 1 から目標へ動かす
 float SimpleChoirEngine::applyTuneToRatio (float pitchRatio, float tune) noexcept
 {
     const auto safeTune = juce::jlimit (0.0f, 1.0f, tune);
     return juce::jlimit (minPitchRatio, maxPitchRatio, 1.0f + (pitchRatio - 1.0f) * safeTune);
 }
 
+// Glide から、比が目標に追いつく 1 次の係数 (サンプルごと)。時定数は 5〜500 ms で、Glide が 0 なら即座に追いつく
 float SimpleChoirEngine::getGlideCoefficient (float glide, double sampleRate) noexcept
 {
     const auto safeGlide = juce::jlimit (0.0f, 1.0f, glide);
@@ -1537,12 +1576,11 @@ float SimpleChoirEngine::getGlideCoefficient (float glide, double sampleRate) no
     return 1.0f - std::exp (-1.0f / (glideSeconds * static_cast<float> (sampleRate)));
 }
 
+// Tune から、リードの比が目標に追いつく 1 次の係数 (サンプルごと)
+// 90% に達する時間は Tune が 0 で約 200 ms、1 で約 1 ms: settleMs = 1 + 199 × (1 - tune)²
+// 時定数は settleMs / ln(10) になる
 float SimpleChoirEngine::getLeadRetuneCoefficient (float tune, double sampleRate) noexcept
 {
-    // `tune` (Retune Speed) sets the lead's 90%-settling time from ~200 ms at 0
-    // to ~1 ms at 1.0: settleMs = 1 + 199*(1 - tune)^2 (directions/0708_9.md).
-    // Convert to a per-sample first-order log-domain coefficient via
-    // tau = settleMs / ln(10), alpha = 1 - exp(-1 / tauSamples).
     if (sampleRate <= 1.0)
         return 1.0f;
 
@@ -1553,11 +1591,13 @@ float SimpleChoirEngine::getLeadRetuneCoefficient (float tune, double sampleRate
     return juce::jlimit (0.0f, 1.0f, 1.0f - std::exp (-1.0f / tauSamples));
 }
 
+// 比が目標に追いつく最も速い係数。時定数は 8 ms で、Glide が 0 でも比は跳ばない
 float SimpleChoirEngine::getNoteTransitionRatioCoefficient (double sampleRate) noexcept
 {
     return getEnvelopeCoefficient (noteTransitionRatioSmoothingSeconds, sampleRate);
 }
 
+// 時定数 timeSeconds の 1 次の係数 (サンプルごと)
 float SimpleChoirEngine::getEnvelopeCoefficient (float timeSeconds, double sampleRate) noexcept
 {
     if (timeSeconds <= 0.0f || sampleRate <= 1.0)
@@ -1566,11 +1606,13 @@ float SimpleChoirEngine::getEnvelopeCoefficient (float timeSeconds, double sampl
     return 1.0f - std::exp (-1.0f / (timeSeconds * static_cast<float> (sampleRate)));
 }
 
+// Character の種類を 1〜4 に収める。1 Warm、2 Bright、3 Vowel、4 Digital
 int SimpleChoirEngine::sanitizeCharacterMode (int characterMode) noexcept
 {
     return juce::jlimit (1, 4, characterMode);
 }
 
+// 入力のピッチを最も近い半音にする比
 float SimpleChoirEngine::getChromaticLeadPitchRatio (float inputFrequencyHz) noexcept
 {
     if (inputFrequencyHz <= 0.0f)
@@ -1582,6 +1624,7 @@ float SimpleChoirEngine::getChromaticLeadPitchRatio (float inputFrequencyHz) noe
     return juce::jlimit (minPitchRatio, maxPitchRatio, targetHz / inputFrequencyHz);
 }
 
+// ヒステリシスつきで半音にする比。今の音 note から 50 + hysteresisCents セント離れるまで note を変えない
 float SimpleChoirEngine::getChromaticLeadPitchRatioWithHysteresis (float inputFrequencyHz, float hysteresisCents, int& note) noexcept
 {
     if (inputFrequencyHz <= 0.0f)
@@ -1595,6 +1638,7 @@ float SimpleChoirEngine::getChromaticLeadPitchRatioWithHysteresis (float inputFr
     return juce::jlimit (minPitchRatio, maxPitchRatio, targetHz / inputFrequencyHz);
 }
 
+// Character: 声部ごとに音程を少しずらす比
 float SimpleChoirEngine::getCharacterPitchRatio (int slot, int characterMode, float characterAmount) noexcept
 {
     static constexpr std::array<float, MidiVoiceState::maxVoices> centsBySlot {{
@@ -1603,9 +1647,7 @@ float SimpleChoirEngine::getCharacterPitchRatio (int slot, int characterMode, fl
 
     const auto mode = sanitizeCharacterMode (characterMode);
     const auto amount = juce::jlimit (0.0f, 1.0f, characterAmount);
-    // Per-mode detune identity (directions/0708_6.md): Warm gets a light
-    // ensemble spread, Vowel a full one; Bright and Digital stay hard-locked
-    // (clean vs robotic).
+    // ずらす量は Vowel で最大、Warm で 4 割。Bright と Digital はずらさない
     const auto multiplier = mode == 3 ? 1.0f : (mode == 1 ? 0.4f : 0.0f);
     const auto cents = centsBySlot[static_cast<size_t> (juce::jlimit (0, MidiVoiceState::maxVoices - 1, slot))]
                      * multiplier
@@ -1614,6 +1656,7 @@ float SimpleChoirEngine::getCharacterPitchRatio (int slot, int characterMode, fl
     return std::exp2 (cents / 1200.0f);
 }
 
+// Character: 声部ごとに音量を少しばらつかせる係数。Digital で最大
 float SimpleChoirEngine::getCharacterGain (int slot, int characterMode, float characterAmount) noexcept
 {
     static constexpr std::array<float, MidiVoiceState::maxVoices> gainOffsetsBySlot {{
@@ -1629,6 +1672,7 @@ float SimpleChoirEngine::getCharacterGain (int slot, int characterMode, float ch
                                   * effectiveAmount);
 }
 
+// Character: 声部ごとの遅れ (サンプル)。Digital と Vowel だけ。PSOLA の声部には使わない
 float SimpleChoirEngine::getCharacterDelayOffsetSamples (int slot,
                                                          int characterMode,
                                                          float characterAmount,
@@ -1648,6 +1692,7 @@ float SimpleChoirEngine::getCharacterDelayOffsetSamples (int slot,
     return delayMs * 0.001f * static_cast<float> (juce::jmax (1.0, sampleRate));
 }
 
+// Character の種類と Amount から、声部の 3 つのフィルタの係数を決める
 void SimpleChoirEngine::configureCharacterTone (VoicePitchState& voice,
                                                 int slot,
                                                 int characterMode,
@@ -1666,6 +1711,7 @@ void SimpleChoirEngine::configureCharacterTone (VoicePitchState& voice,
     const auto amount = juce::jlimit (0.0f, 1.0f, characterAmount);
     const auto safeSlot = static_cast<size_t> (juce::jlimit (0, MidiVoiceState::maxVoices - 1, slot));
 
+    // 種類が変わったらフィルタの状態を消す
     if (voice.lastCharacterMode != mode)
     {
         voice.characterFilter1.reset();
@@ -1678,21 +1724,20 @@ void SimpleChoirEngine::configureCharacterTone (VoicePitchState& voice,
     voice.characterFilter2.setIdentity();
     voice.characterFilter3.setIdentity();
 
-    // directions/0708_6.md: sharpen each mode's identity.
     switch (mode)
     {
-        case 1: // Warm: dark, thick, tape/tube-ish
+        case 1: // Warm: 高域を削り、低い中域を持ち上げる。厚く暗い音
             setHighShelfFilter (voice.characterFilter1, 3500.0f, -9.0f * amount, 0.7f, sampleRate);
             setPeakingFilter (voice.characterFilter2, 300.0f, 4.5f * amount, 0.9f, sampleRate);
             break;
 
-        case 2: // Bright: hard, airy, cutting
+        case 2: // Bright: 高域とプレゼンスを持ち上げ、低い中域を削る
             setHighShelfFilter (voice.characterFilter1, 6000.0f, 7.0f * amount, 0.7f, sampleRate);
             setPeakingFilter (voice.characterFilter2, 3200.0f, 4.5f * amount, 1.4f, sampleRate);
             setPeakingFilter (voice.characterFilter3, 280.0f, -4.0f * amount, 0.9f, sampleRate);
             break;
 
-        case 3: // Vowel: "moving mouths" — slot formants slowly swept by an LFO
+        case 3: // Vowel: 声部ごとのフォルマントを LFO でゆっくり動かす
         {
             const auto sweep = 1.0f + 0.18f * amount * std::sin (lfoPhase);
             setPeakingFilter (voice.characterFilter1,
@@ -1703,7 +1748,7 @@ void SimpleChoirEngine::configureCharacterTone (VoicePitchState& voice,
             break;
         }
 
-        case 4: // Digital: robotic / lo-fi (decimator lives in applyCharacterTone)
+        case 4: // Digital: 高域とプレゼンスを持ち上げる。サンプルホールドは applyCharacterTone でかける
             setHighShelfFilter (voice.characterFilter1, 4500.0f, 6.0f * amount, 0.7f, sampleRate);
             setPeakingFilter (voice.characterFilter2, 2400.0f, 3.0f * amount, 1.2f, sampleRate);
             break;
@@ -1713,6 +1758,7 @@ void SimpleChoirEngine::configureCharacterTone (VoicePitchState& voice,
     }
 }
 
+// 1 サンプルに Character の音色をかける。Amount で元の音と混ぜる
 float SimpleChoirEngine::applyCharacterTone (VoicePitchState& voice,
                                              float sample,
                                              int slot,
@@ -1737,9 +1783,7 @@ float SimpleChoirEngine::applyCharacterTone (VoicePitchState& voice,
     }
     else if (mode == 4)
     {
-        // Sample-hold decimator (amount -> hold up to 10 samples, ~4.4 kHz
-        // effective rate @44.1 kHz): the iconic lo-fi/robotic digital artifact
-        // (directions/0708_6.md). Then hard-ish saturation.
+        // サンプルホールドで粗くしてから歪ませる。Amount が 1 なら 10 サンプル保持する (44.1 kHz で約 4.4 kHz 相当)
         const auto holdLength = 1 + juce::roundToInt (9.0f * amount);
 
         if (voice.decimatorHoldCounter <= 0)
@@ -1756,6 +1800,9 @@ float SimpleChoirEngine::applyCharacterTone (VoicePitchState& voice,
     return sample + (coloured - sample) * amount;
 }
 
+// 以下の 3 つは RBJ の cookbook の式で biquad の係数を決める
+
+// ピーキング。ゲインがほぼ 0 なら素通し
 void SimpleChoirEngine::setPeakingFilter (VoicePitchState::CharacterBiquad& filter,
                                           float frequencyHz,
                                           float gainDb,
@@ -1791,6 +1838,7 @@ void SimpleChoirEngine::setPeakingFilter (VoicePitchState::CharacterBiquad& filt
     filter.a2 = a2 / a0;
 }
 
+// ハイシェルフ。ゲインがほぼ 0 なら素通し
 void SimpleChoirEngine::setHighShelfFilter (VoicePitchState::CharacterBiquad& filter,
                                             float frequencyHz,
                                             float gainDb,
@@ -1829,6 +1877,7 @@ void SimpleChoirEngine::setHighShelfFilter (VoicePitchState::CharacterBiquad& fi
     filter.a2 = a2 / a0;
 }
 
+// 高域通過
 void SimpleChoirEngine::setHighPassFilter (VoicePitchState::CharacterBiquad& filter,
                                            float frequencyHz,
                                            float q,
@@ -1862,6 +1911,7 @@ void SimpleChoirEngine::setHighPassFilter (VoicePitchState::CharacterBiquad& fil
     filter.a2 = a2 / a0;
 }
 
+// x / (1 + |x|) のソフトクリップを amount だけ混ぜる
 float SimpleChoirEngine::applySoftSaturation (float sample, float drive, float amount) noexcept
 {
     const auto safeAmount = juce::jlimit (0.0f, 1.0f, amount);
@@ -1870,6 +1920,7 @@ float SimpleChoirEngine::applySoftSaturation (float sample, float drive, float a
     return sample + (clipped - sample) * safeAmount;
 }
 
+// 窓方式のシフターの固定の窓の長さ (約 18 ms)。入力のピッチがないときに使う
 int SimpleChoirEngine::getFixedPitchWindowSamples (double sampleRate) noexcept
 {
     return juce::jlimit (inputSyncedMinWindowSamples,
@@ -1877,6 +1928,7 @@ int SimpleChoirEngine::getFixedPitchWindowSamples (double sampleRate) noexcept
                          juce::roundToInt (juce::jmax (1.0, sampleRate) * fixedPitchWindowSeconds));
 }
 
+// 入力のピッチに合わせた窓の長さ。周期の 6 倍を 256〜4096 サンプルに収める
 int SimpleChoirEngine::getInputSyncedPitchWindowSamples (float inputFrequencyHz, double sampleRate) noexcept
 {
     if (inputFrequencyHz <= 0.0f || sampleRate <= 1.0)
@@ -1888,6 +1940,7 @@ int SimpleChoirEngine::getInputSyncedPitchWindowSamples (float inputFrequencyHz,
                          juce::roundToInt (inputSyncedPitchWindowCycles * periodSamples));
 }
 
+// 窓の長さを 1 グレインで変えてよい幅に制限する。急に変わるとクリックになる
 int SimpleChoirEngine::getLimitedPitchWindowSamples (int currentWindowSamples, int targetWindowSamples) noexcept
 {
     const auto current = juce::jlimit (inputSyncedMinWindowSamples,
@@ -1912,6 +1965,7 @@ int SimpleChoirEngine::getLimitedPitchWindowSamples (int currentWindowSamples, i
     return juce::jlimit (limitedMin, limitedMax, target);
 }
 
+// 窓の長さを決めるピッチの平滑化の係数 (ブロックごと)。時定数は 0.15 秒
 float SimpleChoirEngine::getWindowPitchSmoothingCoefficient (int samples, double sampleRate) noexcept
 {
     if (samples <= 0 || sampleRate <= 1.0)
@@ -1921,6 +1975,7 @@ float SimpleChoirEngine::getWindowPitchSmoothingCoefficient (int samples, double
                             / (windowPitchSmoothingSeconds * static_cast<float> (sampleRate)));
 }
 
+// 周波数を対数で target へ alpha だけ近づける。片方が 0 以下ならもう片方を返す
 float SimpleChoirEngine::smoothFrequencyLog (float previous, float target, float alpha) noexcept
 {
     if (previous <= 0.0f)
@@ -1934,6 +1989,7 @@ float SimpleChoirEngine::smoothFrequencyLog (float previous, float target, float
     return std::exp2 (previousLog + juce::jlimit (0.0f, 1.0f, alpha) * (targetLog - previousLog));
 }
 
+// 窓の長さを決めるピッチを更新する。入力のピッチがなければ前の値を保つ
 float SimpleChoirEngine::updateWindowPitchHz (float correctionInputPitchHz, int samples) noexcept
 {
     if (correctionInputPitchHz <= 0.0f)
@@ -1945,12 +2001,10 @@ float SimpleChoirEngine::updateWindowPitchHz (float correctionInputPitchHz, int 
     return windowPitchHz;
 }
 
+// 診断: 代表の声部の wet の出力から、負から正へのゼロ交差の間隔で周波数を測る
+// 正確なのは自己診断の正弦波だけで、実際の声では値がばらつく
 void SimpleChoirEngine::updateWetZeroCrossing (float sampleValue) noexcept
 {
-    // D1 low-pitch diagnostics: lightweight positive-going zero-crossing frequency
-    // estimator for the representative voice's wet output (see directions/0703_1.md,
-    // item 3). Only accurate for the sine-wave self test; real vocal input is noisy
-    // by nature here, which is expected.
     const auto previous = wetZeroCrossingPreviousSample;
     wetZeroCrossingPreviousSample = sampleValue;
 
@@ -1979,6 +2033,7 @@ void SimpleChoirEngine::updateWetZeroCrossing (float sampleValue) noexcept
     wetZeroCrossingLocalSampleIndex += 1.0;
 }
 
+// 入力の 1 サンプルをモノにする。ステレオなら L と R の平均
 float SimpleChoirEngine::readMonoInput (const juce::AudioBuffer<float>& input, int sample) noexcept
 {
     const auto channels = input.getNumChannels();
@@ -1992,6 +2047,7 @@ float SimpleChoirEngine::readMonoInput (const juce::AudioBuffer<float>& input, i
     return (input.getSample (0, sample) + input.getSample (1, sample)) * 0.5f;
 }
 
+// 位相を 0 以上 1 未満に収める
 float SimpleChoirEngine::wrapPhase (float phase) noexcept
 {
     while (phase >= 1.0f)
@@ -2003,11 +2059,13 @@ float SimpleChoirEngine::wrapPhase (float phase) noexcept
     return phase;
 }
 
+// Hann 窓の値
 float SimpleChoirEngine::windowGain (float phase) noexcept
 {
     return 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * phase);
 }
 
+// 声部の状態を消す
 void SimpleChoirEngine::resetVoice (VoicePitchState& voice) noexcept
 {
     voice.lastMidiNote = -1;
@@ -2035,6 +2093,7 @@ void SimpleChoirEngine::resetVoice (VoicePitchState& voice) noexcept
     voice.windowSamplesB = pitchWindowSamples;
 }
 
+// 遅延線を delaySamples だけ前から読む。端数は線形補間する
 float SimpleChoirEngine::readDelayLine (float delaySamples) const noexcept
 {
     auto readPosition = static_cast<float> (writeIndex) - delaySamples;
@@ -2053,11 +2112,14 @@ float SimpleChoirEngine::readDelayLine (float delaySamples) const noexcept
     return delay[index0] + (delay[index1] - delay[index0]) * fraction;
 }
 
+// 窓方式のシフターで 1 サンプル作る
+// 位相をずらした 2 つの窓で遅延線を読み、遅れを比に応じて動かして音程を変える
 float SimpleChoirEngine::renderPitchShiftedSample (VoicePitchState& voice,
                                                    float glideCoefficient,
                                                    float delayOffsetSamples,
                                                    int targetWindowSamples) noexcept
 {
+    // 比を目標へ近づける
     if (glideCoefficient >= 1.0f)
         voice.currentPitchRatio = voice.targetPitchRatio;
     else
@@ -2080,6 +2142,7 @@ float SimpleChoirEngine::renderPitchShiftedSample (VoicePitchState& voice,
     const auto phaseDeltaA = (1.0f - ratio) / windowSamplesAFloat;
     const auto phaseDeltaB = (1.0f - ratio) / windowSamplesBFloat;
 
+    // 2 つの窓の読み出しを Hann 窓の重みで混ぜる
     const auto baseDelay = static_cast<float> (minimumDelaySamples) + juce::jmax (0.0f, delayOffsetSamples);
     const auto delayA = baseDelay + voice.phaseA * windowSamplesAFloat;
     const auto delayB = baseDelay + voice.phaseB * windowSamplesBFloat;
@@ -2088,6 +2151,7 @@ float SimpleChoirEngine::renderPitchShiftedSample (VoicePitchState& voice,
     const auto gainSum = gainA + gainB + 0.000001f;
     const auto shifted = (readDelayLine (delayA) * gainA + readDelayLine (delayB) * gainB) / gainSum;
 
+    // 位相を進める。窓の長さを変えるのは位相が一周したときだけ
     const auto previousPhaseA = voice.phaseA;
     const auto previousPhaseB = voice.phaseB;
     voice.phaseA = wrapPhase (voice.phaseA + phaseDeltaA);
@@ -2106,6 +2170,8 @@ float SimpleChoirEngine::renderPitchShiftedSample (VoicePitchState& voice,
     return shifted;
 }
 
+// 以下は LeadPitchRefiner。Lead Tune の速いピッチ (テスト用の設定) のために、リードのピッチを測り直す
+
 void SimpleChoirEngine::LeadPitchRefiner::prepare (double sampleRate) noexcept
 {
     sampleRateHz = juce::jmax (1.0, sampleRate);
@@ -2121,11 +2187,12 @@ void SimpleChoirEngine::LeadPitchRefiner::reset() noexcept
     highpassPreviousOutput = 0.0f;
 }
 
+// 入力を高域通過フィルタに通してリングバッファに入れる
 void SimpleChoirEngine::LeadPitchRefiner::push (const juce::AudioBuffer<float>& input) noexcept
 {
     for (int sample = 0; sample < input.getNumSamples(); ++sample)
     {
-        // One-pole high-pass (DC and rumble only; the search range already rules out the octaves).
+        // 1 次の高域通過で直流と低い雑音を落とす。オクターブ誤りは探す範囲を狭くして防いでいる
         const auto x = SimpleChoirEngine::readMonoInput (input, sample);
         const auto y = x - highpassPreviousInput + highpassCoefficient * highpassPreviousOutput;
         highpassPreviousInput = x;
@@ -2135,11 +2202,13 @@ void SimpleChoirEngine::LeadPitchRefiner::push (const juce::AudioBuffer<float>& 
     }
 }
 
+// referenceHz の ±searchCents の範囲で周期を測り直す。測れなければ 0
 float SimpleChoirEngine::LeadPitchRefiner::refine (float referenceHz, float centreSamples) noexcept
 {
     if (referenceHz <= 0.0f)
         return 0.0f;
 
+    // 探すラグの範囲と窓の長さ。窓は 1 周期か minWindowSeconds の長いほう
     const auto period = static_cast<float> (sampleRateHz) / referenceHz;
     const auto rangeFactor = std::exp2 (searchCents / 1200.0f);
     const auto minLag = juce::jmax (2, static_cast<int> (std::floor (period / rangeFactor)));
@@ -2151,7 +2220,7 @@ float SimpleChoirEngine::LeadPitchRefiner::refine (float referenceHz, float cent
     if (total + juce::roundToInt (centreSamples) >= bufferSize)
         return 0.0f;
 
-    // The segment's centre may not be later than half its length before the newest sample.
+    // 区間を取り出す。中心は最新のサンプルから区間の半分より前に置き、まだ来ていないサンプルを使わない
     const auto centre = juce::jmax (centreSamples, 0.5f * static_cast<float> (total));
     const auto startAgo = juce::roundToInt (centre + 0.5f * static_cast<float> (total));
     const auto start = (writePosition - startAgo) & (bufferSize - 1);
@@ -2159,19 +2228,20 @@ float SimpleChoirEngine::LeadPitchRefiner::refine (float referenceHz, float cent
     for (int i = 0; i < total; ++i)
         segment[static_cast<size_t> (i)] = ring[static_cast<size_t> ((start + i) & (bufferSize - 1))];
 
+    // 固定した窓 x[0 .. window) のエネルギー
     const auto* x = segment.data();
     auto energyFixed = 0.0f;
 
     for (int j = 0; j < window; ++j)
         energyFixed += x[j] * x[j];
 
-    // Energy of the shifted window x[lag .. lag + window), slid along with the lag.
+    // ずらした窓 x[lag .. lag + window) のエネルギー。ラグを進めるたびに差分で更新する
     auto energyShifted = 0.0f;
 
     for (auto j = minLag; j < minLag + window; ++j)
         energyShifted += x[j] * x[j];
 
-    // Normalised difference nd(lag) = sum (x[j] - x[j+lag])^2 / sum (x[j]^2 + x[j+lag]^2), 0..2.
+    // 正規化した差 nd(lag) = sum (x[j] - x[j+lag])^2 / sum (x[j]^2 + x[j+lag]^2)。0〜2 で、最も小さいラグを探す
     int bestLag = -1;
     auto bestValue = 3.0f, beforeBest = 3.0f, afterBest = 3.0f, previousValue = 3.0f;
 
@@ -2201,11 +2271,11 @@ float SimpleChoirEngine::LeadPitchRefiner::refine (float referenceHz, float cent
         previousValue = value;
     }
 
-    // At the edge of the range the true period is probably outside it (the voice moved further
-    // than the range since the detector's frame): keep the detector's pitch.
+    // 最小が範囲の端なら本当の周期は範囲の外にある。浅すぎるときと同じく 0 を返し、呼び出し側は検出器のピッチを使う
     if (bestLag <= minLag || bestLag >= maxLag || bestValue > maxNormalisedDifference)
         return 0.0f;
 
+    // 放物線補間でラグを細かく求める
     const auto denominator = beforeBest - 2.0f * bestValue + afterBest;
     const auto offset = denominator > 1.0e-9f ? juce::jlimit (-0.5f, 0.5f, 0.5f * (beforeBest - afterBest) / denominator) : 0.0f;
     return static_cast<float> (sampleRateHz) / (static_cast<float> (bestLag) + offset);
