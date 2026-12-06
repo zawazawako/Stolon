@@ -193,6 +193,8 @@ private:
     std::atomic<uint32_t> psolaMarkSlipCount { 0 };
     std::atomic<float> wetZeroCrossingHz { 0.0f };
     std::atomic<float> wetZeroCrossingCentsDeviation { 0.0f };
+    std::atomic<float> leadPitchHz { 0.0f };
+    std::atomic<bool> leadPitchFast { false };
 
     std::atomic<float>* dryWetParameter = nullptr;
     std::atomic<float>* voiceCountParameter = nullptr;

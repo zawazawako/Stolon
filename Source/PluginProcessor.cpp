@@ -361,6 +361,8 @@ voxchord::PitchState VoxChordAudioProcessor::getPitchState() const noexcept
     state.psolaMarkSlipCount = psolaMarkSlipCount.load (std::memory_order_relaxed);
     state.wetZeroCrossingHz = wetZeroCrossingHz.load (std::memory_order_relaxed);
     state.wetZeroCrossingCentsDeviation = wetZeroCrossingCentsDeviation.load (std::memory_order_relaxed);
+    state.leadPitchHz = leadPitchHz.load (std::memory_order_relaxed);
+    state.leadPitchFast = leadPitchFast.load (std::memory_order_relaxed);
     return state;
 }
 
@@ -597,6 +599,8 @@ void VoxChordAudioProcessor::publishPitchSnapshot() noexcept
     psolaMarkSlipCount.store (pitchState.psolaMarkSlipCount, std::memory_order_relaxed);
     wetZeroCrossingHz.store (pitchState.wetZeroCrossingHz, std::memory_order_relaxed);
     wetZeroCrossingCentsDeviation.store (pitchState.wetZeroCrossingCentsDeviation, std::memory_order_relaxed);
+    leadPitchHz.store (pitchState.leadPitchHz, std::memory_order_relaxed);
+    leadPitchFast.store (pitchState.leadPitchFast, std::memory_order_relaxed);
 }
 
 void VoxChordAudioProcessor::publishMidiActivity (MidiActivity activity) noexcept

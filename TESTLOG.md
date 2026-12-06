@@ -1,5 +1,80 @@
 # VoxChord Test Log
 
+## 0.7.2 Lead Tune fast pitch as a test setting, and A/B builds for listening (investigation only)
+
+Date: 2026-12-06
+
+User listening on `listen-hyst/`:
+
+- H 20 removes most of the flicker; 3 (H 20, detector pitch) already satisfies them on this take.
+- 4 (oracle pitch + H 20) is close to the reference.
+- The song pairs could not be judged: the songs already sound acceptable, and the off-pitch take is off-pitch.
+
+The user asked to build both, H 20 alone (A) and H 20 with a fresh lead pitch (B), and to use them in practice before deciding.
+
+Why the tune pitch is old: the detector reads a 43 ms frame, so its pitch describes about the frame's centre. The lead shifts audio that is much newer, and the pitch changes once per 512-sample hop. Matching them by delaying the audio would add latency to the singer's own voice, which is excluded.
+
+Change (test setting; plugin behaviour unchanged):
+
+- `setLeadFastPitchCentreMs`, harness flag `--lead-fast-pitch <ms>` (0-30, default 0 = off), read in `prepare()`.
+- `SimpleChoirEngine::LeadPitchRefiner`, run on every block while the lead tunes:
+  - keeps the recent mono input, after a one-pole 60 Hz high-pass;
+  - takes a segment of one period (at least 3 ms) plus the largest lag, centred the given time before the newest sample, or later when the segment would need future samples;
+  - finds the lag with the smallest normalised squared difference, `sum (x[j] - x[j+lag])^2 / sum (x[j]^2 + x[j+lag]^2)`, only within +-150 cents of the detector's period, with parabolic interpolation;
+  - falls back to the detector's pitch when the deepest point is at the edge of the range or above 0.35.
+- The range excludes the octaves, so a window this short cannot choose the wrong one. The detector still decides voicing and the octave. Harmony untouched.
+- The fast pitch feeds both the note choice (hysteresis) and the ratio.
+- Diagnostics: `PitchState::leadPitchHz` and `leadPitchFast`, published by the processor; the harness trace gains the columns `lead_hz` and `lead_fast`.
+- Build-time defaults for listening builds only: CMake `STOLON_LEAD_TUNE_VARIANT` (empty by default; A = H 20; B = H 20 + fast pitch 15 ms). A normal build has neither define.
+
+Checks:
+
+- With the flag off, the H 20 render of the reference take is byte-identical to the earlier one.
+- B's audio is unchanged by the diagnostics wiring (re-rendered, identical).
+
+Centre sweep, H 20 (`tools/run-tune-fast.sh`, `tune-metrics.js`; outputs `replay/20261206-tune/fast/`):
+
+| centre | reference take: snapped | reference take: deviation SD | vibrato centred on G3: snapped | vibrato: deviation SD |
+|---|---:|---:|---:|---:|
+| off | 71.2% | 14.8 c | 60.6% | 8.8 c |
+| 5 ms | 67.9% | 14.8 c | 87.0% | 7.2 c |
+| 8 ms | 72.5% | 14.0 c | 99.8% | 5.1 c |
+| 10 ms | 79.6% | 12.4 c | 99.8% | 3.5 c |
+| 12 ms | 84.2% | 11.4 c | 99.8% | 1.9 c |
+| 15 ms | 85.5% | 11.4 c | 99.8% | 1.2 c |
+| 20 ms | 84.0% | 12.1 c | 99.7% | 5.0 c |
+
+15 ms is best on both, the same age as the best oracle (L 15 ms). B uses 15 ms.
+
+A against B on all materials (`tools/run-tune-ab.sh`, `tune-ab-metrics.js`; outputs `replay/20261206-tune/ab/`):
+
+| material | snapped A / B | deviation SD A / B | quick flips/s A / B | on the reference's semitone A / B |
+|---|---:|---:|---:|---:|
+| reference take | 71.2 / 85.5% | 14.8 / 11.4 c | 1.19 / 0.90 | 89.6 / 92.9% |
+| song, normal take | 79.3 / 90.0% | 12.4 / 9.5 c | 0.17 / 0.33 | - |
+| song, off-pitch take | 79.1 / 83.2% | 12.8 / 11.7 c | 0.90 / 1.21 | - |
+| falls and scoops (4) | 46-58 / 60-75% | 17.5-20.5 / 14.3-18.4 c | 0-1.05 / 0-0.71 | - |
+| leap a G3-D5 | 80.4 / 79.3% | 11.9 / 12.6 c | 0.55 / 0.97 | - |
+| leap i G3-G4 | 76.1 / 85.8% | 13.5 / 11.2 c | 0.66 / 0.53 | - |
+| synthetic glide over 0.6 s | 65.9 / 86.5% | 14.5 / 11.0 c | 0.63 / 0.00 | - |
+| synthetic vibrato, centred / off-centre | 60.6 / 99.8%, 67.6 / 100% | 8.8 / 1.2 c, 9.6 / 2.3 c | 0 / 0 | - |
+| synthetic offset, slow glide | unchanged (99.5%, 95.1%) | | | - |
+
+- B measures the pitch on 95-96.5% of tuned blocks; the rest fall back to the detector's pitch.
+- B is better on nearly every material. The exception is the a G3-D5 leap (about equal).
+- B has more quick flips on the two songs and the a leap (0.17 -> 0.33, 0.90 -> 1.21, 0.55 -> 0.97 per second). A fresher pitch follows the voice more closely near the hysteresis edge.
+
+CPU (Release, reference take, 4 voices + Lead Tune, 20 s x 3, two runs each): mean per 128-sample block 84.3 -> 86.0 us, load 3.17% -> 3.23%. No latency change.
+
+Listening:
+
+- Files: `replay/20261206-tune/listen-ab/` (reference; A; B; song A/B; vibrato A/B; fall A/B).
+- Builds for use in practice: `StolonFieldData/ab-20261206/` (Standalone `Stolon_A.exe` / `Stolon_B.exe`, and a VST3 of each). The VST3s share the plugin ID, so only one can be installed at a time.
+
+Checks: Release build (main, A, B), ctest 2 of 2 passed (Release).
+
+User decision pending: A or B after use in practice. The chosen one becomes the default in 0.7.3.
+
 ## 0.7.2 Lead Tune note hysteresis as a test setting (investigation only)
 
 Date: 2026-12-06

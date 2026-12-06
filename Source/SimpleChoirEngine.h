@@ -61,6 +61,10 @@ struct PitchState
     uint32_t psolaMarkSlipCount = 0;
     float wetZeroCrossingHz = 0.0f;
     float wetZeroCrossingCentsDeviation = 0.0f;
+    // The pitch the Lead Tune used this block (0 when it did not tune) and whether the
+    // fast pitch measured it (diagnostics only; setLeadFastPitchCentreMs).
+    float leadPitchHz = 0.0f;
+    bool leadPitchFast = false;
 };
 
 // Process-wide detector settings used to compare variants in the replay harness
@@ -117,6 +121,16 @@ bool getDetectorHarmonicCorrection() noexcept;
 // 0 (the default, the plugin's behaviour) picks the nearest semitone on every block.
 void setLeadNoteHysteresisCents (float cents) noexcept;
 float getLeadNoteHysteresisCents() noexcept;
+
+// Lead Tune fast pitch (test setting, 2026-12-06 Lead Tune loop; not user-visible).
+// 0 (the default, the plugin's behaviour) tunes the lead from the detector's pitch, which
+// is about 10 ms older than the audio the lead shifter reads and changes once per hop.
+// A value > 0 re-measures the lead's pitch on every block from a short segment centred
+// this many milliseconds before the newest input sample, searching only periods within
+// +-150 cents of the detector's (SimpleChoirEngine::LeadPitchRefiner). The detector still
+// decides voicing and the octave; the harmony is unaffected.
+void setLeadFastPitchCentreMs (float ms) noexcept;
+float getLeadFastPitchCentreMs() noexcept;
 
 // Replay harness only, never set by the plugin: drive the harmony from a given
 // pitch track instead of the detector's output (an "oracle" pitch), to test
@@ -515,6 +529,40 @@ private:
     VoicePitchState leadVoiceState;
     int leadNote = -1;              // Lead Tune note hysteresis state (-1 = none)
     float leadNoteHysteresisCents = 0.0f; // read in prepare(), like the detector settings
+
+    // Lead Tune fast pitch (setLeadFastPitchCentreMs). Keeps the recent input and measures
+    // the period near a reference (the detector's pitch) with a normalised squared
+    // difference over one period: the search range excludes the octaves, so a window this
+    // short cannot pick the wrong one.
+    class LeadPitchRefiner final
+    {
+    public:
+        void prepare (double sampleRate) noexcept;
+        void reset() noexcept;
+        void push (const juce::AudioBuffer<float>& input) noexcept;
+        // The pitch near referenceHz, from a segment centred centreSamples before the newest
+        // sample (later when the segment would need future samples). 0 when the deepest
+        // point is at the edge of the range or not deep enough; the caller keeps referenceHz.
+        float refine (float referenceHz, float centreSamples) noexcept;
+
+        static constexpr float searchCents = 150.0f;
+        static constexpr float maxNormalisedDifference = 0.35f;
+        static constexpr float minWindowSeconds = 0.003f;
+        static constexpr float highpassHz = 60.0f;
+
+    private:
+        static constexpr int bufferSize = 8192; // power of two; >= 85 ms at 96 kHz
+        std::array<float, bufferSize> ring {};
+        std::array<float, bufferSize> segment {};
+        int writePosition = 0;
+        double sampleRateHz = 48000.0;
+        float highpassCoefficient = 0.0f;
+        float highpassPreviousInput = 0.0f;
+        float highpassPreviousOutput = 0.0f;
+    };
+
+    LeadPitchRefiner leadPitchRefiner;
+    float leadFastPitchCentreMs = 0.0f; // read in prepare()
     // Character "Vowel" formant sweep LFOs, one slow free-running phase per
     // slot (block-rate; directions/0708_6.md).
     std::array<float, MidiVoiceState::maxVoices> characterLfoPhases {};
