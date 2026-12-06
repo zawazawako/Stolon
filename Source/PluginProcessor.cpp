@@ -560,36 +560,46 @@ VoxChordAudioProcessor::InputSource VoxChordAudioProcessor::getInputSource() con
 float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffer,
                                                 int startSample, int numSamples) noexcept
 {
+    // 解放後に呼ばれたら無音を返す
     const auto capacity = dryBuffer.getNumSamples();
-    const auto channels = juce::jmin (2, buffer.getNumChannels());
-    if (capacity == 0 || channels == 0)
+    if (capacity == 0)
     {
         buffer.clear (startSample, numSamples);
         return 0.0f;
     }
 
+    const auto channels = juce::jmin (2, buffer.getNumChannels());
     auto inputPeak = 0.0f;
+
+    // ホストのブロックは予告より長いことがあるので作業バッファの長さずつ処理する
     while (numSamples > 0)
     {
+        // 今回の区間と作業バッファのビューを作る
         const auto count = juce::jmin (numSamples, capacity);
-        // Non-owning stereo views use JUCE's inline pointer storage; no resize
-        // or allocation on the audio thread, even for oversized host blocks.
         juce::AudioBuffer<float> chunk (buffer.getArrayOfWritePointers(), channels, startSample, count);
-        copyInputToDryBuffer (chunk);
         juce::AudioBuffer<float> dry (dryBuffer.getArrayOfWritePointers(), 2, count);
         juce::AudioBuffer<float> wet (wetBuffer.getArrayOfWritePointers(), 2, count);
         juce::AudioBuffer<float> lead (tunedLeadBuffer.getArrayOfWritePointers(), 2, count);
+
+        // 入力を dry にコピーして最大値を測る
+        copyInputToDryBuffer (chunk);
         inputPeak = juce::jmax (inputPeak, calculatePeak (dry, 2, count));
+
+        // ハーモニーを作る
         const auto characterAmountRawValue = getCharacter();
         characterAmountSmoothed.setTargetValue (characterAmountRawValue);
         choirEngine.render (dry, wet, lead, midiVoices.getActiveNotes(), getVoiceLimit(),
                             getSpread(), getTune(), getGlide(), getCharacterMode(),
                             characterAmountRawValue, characterAmountSmoothed.skip (count),
                             getLeadTuneEnabled(), getPsolaEnabled());
+
+        // dry と wet を混ぜて buffer に書き戻す
         mixDryWetToOutput (chunk);
+
         startSample += count;
         numSamples -= count;
     }
+
     return inputPeak;
 }
 
