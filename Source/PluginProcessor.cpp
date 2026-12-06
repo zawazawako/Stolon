@@ -271,8 +271,8 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     publishMidiSnapshot();
     publishPitchSnapshot();
 
-    const auto outputLeftPeak = calculateChannelPeak (buffer, 0, samples);
-    const auto outputRightPeak = outputChannels > 1 ? calculateChannelPeak (buffer, 1, samples) : outputLeftPeak;
+    const auto outputLeftPeak = buffer.getMagnitude (0, 0, samples);
+    const auto outputRightPeak = outputChannels > 1 ? buffer.getMagnitude (1, 0, samples) : outputLeftPeak;
     meters.publish (inputPeak, outputLeftPeak, outputRightPeak);
 }
 
@@ -390,25 +390,6 @@ voxchord::PitchState VoxChordAudioProcessor::getPitchState() const noexcept
     return state;
 }
 
-float VoxChordAudioProcessor::calculatePeak (const juce::AudioBuffer<float>& buffer, int channels, int samples) noexcept
-{
-    auto peak = 0.0f;
-    const auto safeChannels = juce::jlimit (0, buffer.getNumChannels(), channels);
-
-    for (int channel = 0; channel < safeChannels; ++channel)
-        peak = juce::jmax (peak, buffer.getMagnitude (channel, 0, samples));
-
-    return peak;
-}
-
-float VoxChordAudioProcessor::calculateChannelPeak (const juce::AudioBuffer<float>& buffer, int channel, int samples) noexcept
-{
-    if (channel < 0 || channel >= buffer.getNumChannels() || samples <= 0)
-        return 0.0f;
-
-    return buffer.getMagnitude (channel, 0, samples);
-}
-
 int VoxChordAudioProcessor::getVoiceLimit() const noexcept
 {
     return juce::jlimit (1, voxchord::MidiVoiceState::maxVoices, juce::roundToInt (load (voiceCountParameter)));
@@ -517,7 +498,7 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
 
         // 入力を dry にコピーして最大値を測る
         copyInputToDryBuffer (chunk);
-        inputPeak = juce::jmax (inputPeak, calculatePeak (dry, 2, count));
+        inputPeak = juce::jmax (inputPeak, dry.getMagnitude (0, 0, count), dry.getMagnitude (1, 0, count));
 
         // ハーモニーを作る
         const auto characterAmountRawValue = getCharacter();
@@ -600,17 +581,7 @@ void VoxChordAudioProcessor::publishMidiSnapshot() noexcept
 void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float>& buffer) noexcept
 {
     const auto samples = buffer.getNumSamples();
-    const auto inputChannels = juce::jmin (getTotalNumInputChannels(), buffer.getNumChannels());
-
-    dryBuffer.clear();
-
-    if (samples > dryBuffer.getNumSamples())
-        return;
-
-    if (inputChannels == 0)
-        return;
-
-    const auto hasCh1 = inputChannels > 1 && buffer.getNumChannels() > 1;
+    const auto hasCh1 = juce::jmin (getTotalNumInputChannels(), buffer.getNumChannels()) > 1;
     const auto source = usesInputSourceSelection() ? getInputSource() : InputSource::input1;
     auto autoSelectInput2 = false;
 
@@ -665,9 +636,6 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
 
     buffer.clear();
 
-    if (samples > dryBuffer.getNumSamples() || samples > wetBuffer.getNumSamples() || samples > tunedLeadBuffer.getNumSamples())
-        return;
-
     dryWetSmoothed.setTargetValue (getDryWet());
     leadTuneDryMixSmoothed.setTargetValue (getLeadTuneEnabled() ? 1.0f : 0.0f);
     outputGainSmoothed.setTargetValue (getOutputGain());
@@ -696,8 +664,7 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
             right += (mono - right) * monoAmount;
         }
 
-        if (outputChannels > 0)
-            buffer.setSample (0, sample, left);
+        buffer.setSample (0, sample, left);
 
         if (outputChannels > 1)
             buffer.setSample (1, sample, right);

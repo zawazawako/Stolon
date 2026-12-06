@@ -101,9 +101,6 @@ public:
     bool usesInputSourceSelection() const noexcept;
 
 private:
-    static float calculatePeak (const juce::AudioBuffer<float>& buffer, int channels, int samples) noexcept;
-    static float calculateChannelPeak (const juce::AudioBuffer<float>& buffer, int channel, int samples) noexcept;
-
     int getVoiceLimit() const noexcept;
     float getDryWet() const noexcept;
     float getInputGain() const noexcept;
