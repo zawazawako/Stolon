@@ -76,9 +76,10 @@ Documentation split:
 - Implements `VoxChordAudioProcessor`.
 - Owns APVTS, MIDI state, choir DSP, dry/wet buffers, pitch/debug snapshots, and level meters.
 - Accepts MIDI, does not produce MIDI, and is not a MIDI effect.
-- Handles Panic through an atomic request consumed at the start of `processBlock()`. Panic calls `reset()` (since 0.7.4): held notes, DSP history (detector, tracker, shifters, Lead Tune state, clamp count), scratch buffers, meters and GUI snapshots are cleared without freeing buffers.
+- Handles Panic through an atomic request consumed at the start of `processBlock()`. Panic calls `reset()` (since 0.7.4): held notes, DSP history (detector, tracker, shifters, Lead Tune state), scratch buffers, meters and GUI snapshots are cleared without freeing buffers. Diagnostic counters are kept.
 - Selects mono vocal input, applies input gain, renders wet harmony and optional tuned lead, mixes dry/wet, applies output gain, then publishes meters.
 - VST3 uses channel 0/L as the vocal input; only Standalone uses (and shows) the `inputSource` selector. `usesInputSourceSelection()` (true only for `wrapperType_Standalone`) is the single predicate both the DSP and the editor use.
+- Diagnostics are for development only. The processor publishes them for the Debug UI and the test tools: `getPitchState()` returns the engine's `PitchState` copied once per callback under a `SpinLock` (the audio thread only try-locks and skips the copy when the UI is reading), and `getMidiDiagnostics()` returns atomic MIDI counters. No processing reads them. Panic and host `reset()` do not clear diagnostic counters.
 - Debug startup self tests are disabled by default. They can be re-enabled in code for pitch detector or pitch shifter diagnostics.
 
 `Source/UI/Theme/UiColours.h`, `UiTypography.h`, `UiMetrics.h`
@@ -166,7 +167,7 @@ Per-block flow:
 4. Apply smoothed Input Gain and replace non-finite input samples with zero before they reach DSP history.
 5. Copy the selected input into the stereo dry buffer.
 6. Render wet choir and optional tuned lead with `SimpleChoirEngine`.
-7. Retain the last interval pitch/debug state; publish it to atomics once at callback end.
+7. Retain the last interval pitch/debug state; publish it once at callback end.
 8. Mix dry/wet, optionally using tuned lead as the dry-side source.
 9. Apply smoothed Output gain.
 10. Apply Mono Out if enabled.
@@ -321,7 +322,7 @@ Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is
   - Test setting (not a user parameter): `setPsolaMarkRule` (`correlation` default, `highestPeak` for comparisons; `VoxChordReplay --psola-marks`), read in `PsolaShifter::prepare()`.
   - Diagnostics:
     - Each shifter counts its marks, the fallbacks to the strongest-peak rule, and slips (more than 0.1 period from the prediction).
-    - Voice slot 0's counts are published in `PitchState` (`psolaMarkCount`, `psolaMarkFallbackCount`, `psolaMarkSlipCount`) and in the harness trace and summary.
+    - Voice slot 0's counts are published in `PitchState` (`psolaMarkCount`, `psolaMarkFallbackCount`, `psolaMarkSlipCount`) and in the harness trace and summary. They count since `prepare()`; `reset()` and Panic keep them.
     - Nothing in the audio path reads them.
 - The PSOLA bank runs every block (total CPU cost ~0.7% of one core). Character per-slot delay offsets are not applied on the PSOLA path; all other Character components apply.
 - **Voiced/unvoiced split (PSOLA path only)**: unvoiced input (consonants, breath) is not pitch-shifted — the shifters crossfade (~15 ms) to a latency-matched dry copy, so consonants stay natural in the harmony. The gate follows the detector's `voiced` directly (the periodic state and a confirmed pitch, see Pitch Detector); the engine adds no hysteresis of its own. The loudness normalization freezes while unvoiced.
@@ -480,7 +481,7 @@ D1 low-pitch diagnostics (observation only, does not affect DSP behavior):
 - `representativeGrainWindowSamples`: that voice's current grain window length in samples.
 - `representativePitchRatioRaw` / `representativePitchRatioClamped`: that voice's target-to-input pitch ratio before the clamp, and the ratio the active engine actually uses (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11).
 - `outputPeriodToWindowRatio`: `(sampleRate / targetHz) / grainWindowSamples` for the representative voice; values approaching or exceeding `1.0` indicate the output period no longer fits inside the grain window.
-- `ratioClampHitCount`: cumulative count of active-voice pitch ratios that fall outside the active engine's range before clamping (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11). Resets on Panic and on engine reset.
+- `ratioClampHitCount`: cumulative count of active-voice pitch ratios that fall outside the active engine's range before clamping (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11). Counts since `prepareToPlay()`; Panic and host `reset()` keep it.
 - `wetZeroCrossingHz` / `wetZeroCrossingCentsDeviation`: lightweight zero-crossing frequency estimate of the representative voice's wet output and its cents deviation from that voice's MIDI target. Accurate for the sine-wave self test; not reliable for real vocal input.
 
 Character diagnostics:

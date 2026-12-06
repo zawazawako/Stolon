@@ -193,16 +193,7 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // この関数を抜けるまで極小な float を 0 に丸める
     juce::ScopedNoDenormals noDenormals;
 
-    // 診断: MIDI 信号が届いているか
-    const auto midiEventCount = midiMessages.getNumEvents();
-    midiProcessBlockCounter.fetch_add (1, std::memory_order_relaxed);
-    midiLastBlockEventCount.store (midiEventCount, std::memory_order_relaxed);
-
-    if (midiEventCount > 0)
-    {
-        midiNonEmptyBlockCounter.fetch_add (1, std::memory_order_relaxed);
-        midiTotalEventCounter.fetch_add (static_cast<uint32_t> (midiEventCount), std::memory_order_relaxed);
-    }
+    recordMidiInput (midiMessages.getNumEvents()); // 診断
 
     const auto samples = buffer.getNumSamples();
     const auto outputChannels = juce::jmin (getTotalNumOutputChannels(), buffer.getNumChannels());
@@ -325,69 +316,22 @@ voxchord::MidiVoiceState::NoteSnapshot VoxChordAudioProcessor::getActiveMidiNote
     return notes;
 }
 
-VoxChordAudioProcessor::MidiActivitySnapshot VoxChordAudioProcessor::getMidiActivitySnapshot() const noexcept
+VoxChordAudioProcessor::MidiDiagnostics VoxChordAudioProcessor::getMidiDiagnostics() const noexcept
 {
     return {
-        static_cast<MidiActivity> (lastMidiActivity.load (std::memory_order_relaxed)),
-        midiActivityCounter.load (std::memory_order_relaxed)
-    };
-}
-
-VoxChordAudioProcessor::MidiInputDebugSnapshot VoxChordAudioProcessor::getMidiInputDebugSnapshot() const noexcept
-{
-    return {
-        midiProcessBlockCounter.load (std::memory_order_relaxed),
-        midiNonEmptyBlockCounter.load (std::memory_order_relaxed),
-        midiTotalEventCounter.load (std::memory_order_relaxed),
-        midiLastBlockEventCount.load (std::memory_order_relaxed)
+        static_cast<MidiActivity> (midiDiagnostics.lastActivity.load (std::memory_order_relaxed)),
+        midiDiagnostics.activityCount.load (std::memory_order_relaxed),
+        midiDiagnostics.processBlockCount.load (std::memory_order_relaxed),
+        midiDiagnostics.nonEmptyBlockCount.load (std::memory_order_relaxed),
+        midiDiagnostics.totalEventCount.load (std::memory_order_relaxed),
+        midiDiagnostics.lastBlockEventCount.load (std::memory_order_relaxed)
     };
 }
 
 voxchord::PitchState VoxChordAudioProcessor::getPitchState() const noexcept
 {
-    voxchord::PitchState state;
-    state.inputRmsDb = inputRmsDb.load (std::memory_order_relaxed);
-    state.rawPitchHz = rawPitchHz.load (std::memory_order_relaxed);
-    state.correctedPitchHz = correctedPitchHz.load (std::memory_order_relaxed);
-    state.displayStablePitchHz = displayStablePitchHz.load (std::memory_order_relaxed);
-    state.correctionInputPitchHz = correctionInputPitchHz.load (std::memory_order_relaxed);
-    state.stablePitchHz = stablePitchHz.load (std::memory_order_relaxed);
-    state.harmonyPitchHz = harmonyPitchHz.load (std::memory_order_relaxed);
-    state.tunePitchHz = tunePitchHz.load (std::memory_order_relaxed);
-    state.ratioSmoothingCoefficient = ratioSmoothingCoefficient.load (std::memory_order_relaxed);
-    state.characterAmountRaw = characterAmountRaw.load (std::memory_order_relaxed);
-    state.characterAmountSmoothed = characterAmountSmoothedValue.load (std::memory_order_relaxed);
-    state.characterDeltaRms = characterDeltaRms.load (std::memory_order_relaxed);
-    state.characterDeltaPeak = characterDeltaPeak.load (std::memory_order_relaxed);
-    state.characterDeltaRatioDb = characterDeltaRatioDb.load (std::memory_order_relaxed);
-    state.confidence = pitchConfidence.load (std::memory_order_relaxed);
-    state.voiced = pitchVoiced.load (std::memory_order_relaxed);
-    state.harmonicCorrectionMode = harmonicCorrectionMode.load (std::memory_order_relaxed);
-    state.periodic = pitchPeriodic.load (std::memory_order_relaxed);
-    state.trackState = trackState.load (std::memory_order_relaxed);
-    state.selectedDipValue = selectedDipValue.load (std::memory_order_relaxed);
-    state.dPrimeAtHalf = dPrimeAtHalf.load (std::memory_order_relaxed);
-    state.dPrimeAtDouble = dPrimeAtDouble.load (std::memory_order_relaxed);
-    state.dPrimeAtTriple = dPrimeAtTriple.load (std::memory_order_relaxed);
-    state.dPrimeAtPrevious = dPrimeAtPrevious.load (std::memory_order_relaxed);
-    state.characterModeRaw = characterModeRaw.load (std::memory_order_relaxed);
-    state.characterModeSanitized = characterModeSanitized.load (std::memory_order_relaxed);
-    state.windowPitchHz = windowPitchHz.load (std::memory_order_relaxed);
-    state.representativeVoiceMidiNote = representativeVoiceMidiNote.load (std::memory_order_relaxed);
-    state.representativeGrainWindowSamples = representativeGrainWindowSamples.load (std::memory_order_relaxed);
-    state.representativePitchRatioRaw = representativePitchRatioRaw.load (std::memory_order_relaxed);
-    state.representativePitchRatioClamped = representativePitchRatioClamped.load (std::memory_order_relaxed);
-    state.outputPeriodToWindowRatio = outputPeriodToWindowRatio.load (std::memory_order_relaxed);
-    state.ratioClampHitCount = ratioClampHitCount.load (std::memory_order_relaxed);
-    state.psolaMarkCount = psolaMarkCount.load (std::memory_order_relaxed);
-    state.psolaMarkFallbackCount = psolaMarkFallbackCount.load (std::memory_order_relaxed);
-    state.psolaMarkSlipCount = psolaMarkSlipCount.load (std::memory_order_relaxed);
-    state.wetZeroCrossingHz = wetZeroCrossingHz.load (std::memory_order_relaxed);
-    state.wetZeroCrossingCentsDeviation = wetZeroCrossingCentsDeviation.load (std::memory_order_relaxed);
-    state.leadPitchHz = leadPitchHz.load (std::memory_order_relaxed);
-    state.leadPitchFast = leadPitchFast.load (std::memory_order_relaxed);
-    state.leadTargetHz = leadTargetHz.load (std::memory_order_relaxed);
-    return state;
+    const juce::SpinLock::ScopedLockType lock (publishedPitchStateLock);
+    return publishedPitchState;
 }
 
 int VoxChordAudioProcessor::getVoiceLimit() const noexcept
@@ -520,54 +464,28 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
 
 void VoxChordAudioProcessor::publishPitchSnapshot() noexcept
 {
-    const auto pitchState = choirEngine.getPitchState();
-    inputRmsDb.store (pitchState.inputRmsDb, std::memory_order_relaxed);
-    rawPitchHz.store (pitchState.rawPitchHz, std::memory_order_relaxed);
-    correctedPitchHz.store (pitchState.correctedPitchHz, std::memory_order_relaxed);
-    displayStablePitchHz.store (pitchState.displayStablePitchHz, std::memory_order_relaxed);
-    correctionInputPitchHz.store (pitchState.correctionInputPitchHz, std::memory_order_relaxed);
-    stablePitchHz.store (pitchState.stablePitchHz, std::memory_order_relaxed);
-    harmonyPitchHz.store (pitchState.harmonyPitchHz, std::memory_order_relaxed);
-    tunePitchHz.store (pitchState.tunePitchHz, std::memory_order_relaxed);
-    ratioSmoothingCoefficient.store (pitchState.ratioSmoothingCoefficient, std::memory_order_relaxed);
-    characterAmountRaw.store (pitchState.characterAmountRaw, std::memory_order_relaxed);
-    characterAmountSmoothedValue.store (pitchState.characterAmountSmoothed, std::memory_order_relaxed);
-    characterDeltaRms.store (pitchState.characterDeltaRms, std::memory_order_relaxed);
-    characterDeltaPeak.store (pitchState.characterDeltaPeak, std::memory_order_relaxed);
-    characterDeltaRatioDb.store (pitchState.characterDeltaRatioDb, std::memory_order_relaxed);
-    pitchConfidence.store (pitchState.confidence, std::memory_order_relaxed);
-    pitchVoiced.store (pitchState.voiced, std::memory_order_relaxed);
-    harmonicCorrectionMode.store (pitchState.harmonicCorrectionMode, std::memory_order_relaxed);
-    pitchPeriodic.store (pitchState.periodic, std::memory_order_relaxed);
-    trackState.store (pitchState.trackState, std::memory_order_relaxed);
-    selectedDipValue.store (pitchState.selectedDipValue, std::memory_order_relaxed);
-    dPrimeAtHalf.store (pitchState.dPrimeAtHalf, std::memory_order_relaxed);
-    dPrimeAtDouble.store (pitchState.dPrimeAtDouble, std::memory_order_relaxed);
-    dPrimeAtTriple.store (pitchState.dPrimeAtTriple, std::memory_order_relaxed);
-    dPrimeAtPrevious.store (pitchState.dPrimeAtPrevious, std::memory_order_relaxed);
-    characterModeRaw.store (pitchState.characterModeRaw, std::memory_order_relaxed);
-    characterModeSanitized.store (pitchState.characterModeSanitized, std::memory_order_relaxed);
-    windowPitchHz.store (pitchState.windowPitchHz, std::memory_order_relaxed);
-    representativeVoiceMidiNote.store (pitchState.representativeVoiceMidiNote, std::memory_order_relaxed);
-    representativeGrainWindowSamples.store (pitchState.representativeGrainWindowSamples, std::memory_order_relaxed);
-    representativePitchRatioRaw.store (pitchState.representativePitchRatioRaw, std::memory_order_relaxed);
-    representativePitchRatioClamped.store (pitchState.representativePitchRatioClamped, std::memory_order_relaxed);
-    outputPeriodToWindowRatio.store (pitchState.outputPeriodToWindowRatio, std::memory_order_relaxed);
-    ratioClampHitCount.store (pitchState.ratioClampHitCount, std::memory_order_relaxed);
-    psolaMarkCount.store (pitchState.psolaMarkCount, std::memory_order_relaxed);
-    psolaMarkFallbackCount.store (pitchState.psolaMarkFallbackCount, std::memory_order_relaxed);
-    psolaMarkSlipCount.store (pitchState.psolaMarkSlipCount, std::memory_order_relaxed);
-    wetZeroCrossingHz.store (pitchState.wetZeroCrossingHz, std::memory_order_relaxed);
-    wetZeroCrossingCentsDeviation.store (pitchState.wetZeroCrossingCentsDeviation, std::memory_order_relaxed);
-    leadPitchHz.store (pitchState.leadPitchHz, std::memory_order_relaxed);
-    leadPitchFast.store (pitchState.leadPitchFast, std::memory_order_relaxed);
-    leadTargetHz.store (pitchState.leadTargetHz, std::memory_order_relaxed);
+    const juce::SpinLock::ScopedTryLockType lock (publishedPitchStateLock);
+
+    if (lock.isLocked())
+        publishedPitchState = choirEngine.getPitchState();
+}
+
+void VoxChordAudioProcessor::recordMidiInput (int eventCount) noexcept
+{
+    midiDiagnostics.processBlockCount.fetch_add (1, std::memory_order_relaxed);
+    midiDiagnostics.lastBlockEventCount.store (eventCount, std::memory_order_relaxed);
+
+    if (eventCount > 0)
+    {
+        midiDiagnostics.nonEmptyBlockCount.fetch_add (1, std::memory_order_relaxed);
+        midiDiagnostics.totalEventCount.fetch_add (static_cast<uint32_t> (eventCount), std::memory_order_relaxed);
+    }
 }
 
 void VoxChordAudioProcessor::publishMidiActivity (MidiActivity activity) noexcept
 {
-    lastMidiActivity.store (static_cast<int> (activity), std::memory_order_relaxed);
-    midiActivityCounter.fetch_add (1, std::memory_order_relaxed);
+    midiDiagnostics.lastActivity.store (static_cast<int> (activity), std::memory_order_relaxed);
+    midiDiagnostics.activityCount.fetch_add (1, std::memory_order_relaxed);
 }
 
 void VoxChordAudioProcessor::publishMidiSnapshot() noexcept

@@ -84,6 +84,7 @@ void PsolaShifter::prepare (double sampleRate,
 
     markRule = getPsolaMarkRule();
 
+    markStats = {};
     reset();
 }
 
@@ -106,7 +107,6 @@ void PsolaShifter::reset() noexcept
     nextMarkGuess = -1.0;
     nextSynthMark = -1.0;
     lastAnalysisMark = -1;
-    markStats = {};
 }
 
 void PsolaShifter::setTargetPitchRatio (float ratio) noexcept

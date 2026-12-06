@@ -173,6 +173,7 @@ void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
     // D3 A/B experiment: PSOLA bank for the harmony voices (see
     // directions/0708_4.md); the lead uses the window shifter (0708_9.md).
     psolaScratch.setSize (MidiVoiceState::maxVoices + 1, juce::jmax (1, maxBlockSize), false, false, true);
+    ratioClampHitCount = 0;
 
     for (auto& shifter : psolaVoiceShifters)
         shifter.prepare (currentSampleRate, psolaMinF0Hz, psolaMinPitchRatio,
@@ -191,7 +192,6 @@ void SimpleChoirEngine::reset() noexcept
     renderedSamples = 0;
     pitchState = {};
 
-    ratioClampHitCounter.store (0, std::memory_order_relaxed);
     wetZeroCrossingTrackedSlot = -1;
     wetZeroCrossingLocalSampleIndex = 0.0;
     wetZeroCrossingLastCrossingSampleIndex = -1.0;
@@ -468,7 +468,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         const auto activeMaxRatio = psolaEnabled ? psolaMaxPitchRatio : maxPitchRatio;
 
         if (diagnosticRawRatio < activeMinRatio || diagnosticRawRatio > activeMaxRatio)
-            ratioClampHitCounter.fetch_add (1, std::memory_order_relaxed);
+            ++ratioClampHitCount;
 
         if (slot == representativeSlot)
         {
@@ -684,7 +684,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     // frequency estimate for the representative (lowest-target) active voice
     // (see directions/0703_1.md, item 2/3).
     pitchState.windowPitchHz = windowPitchHz;
-    pitchState.ratioClampHitCount = ratioClampHitCounter.load (std::memory_order_relaxed);
+    pitchState.ratioClampHitCount = ratioClampHitCount;
 
     if (representativeSlot >= 0)
     {

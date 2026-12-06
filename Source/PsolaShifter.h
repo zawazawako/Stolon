@@ -54,7 +54,7 @@ const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept;
 void setPsolaMarkRule (PsolaMarkRule rule) noexcept;
 PsolaMarkRule getPsolaMarkRule() noexcept;
 
-// Diagnostics only (never read by the audio path): counts since reset().
+// Diagnostics only (never read by the audio path): counts since prepare(). reset() keeps them.
 struct PsolaMarkStats
 {
     uint32_t marks = 0;      // analysis marks finalized

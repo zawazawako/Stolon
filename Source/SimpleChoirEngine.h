@@ -227,7 +227,6 @@ public:
     PitchState getPitchState() const noexcept { return pitchState; }
     // Test tools only: call from the thread that runs render().
     const DetectorFrameDiagnostics& getDetectorFrameDiagnostics() const noexcept { return pitchDetector.getFrameDiagnostics(); }
-    void resetRatioClampHitCount() noexcept { ratioClampHitCounter.store (0, std::memory_order_relaxed); }
 
 private:
     struct VoicePitchState
@@ -593,7 +592,7 @@ private:
     PitchState pitchState;
 
     // D1 low-pitch diagnostics state (observation only, see directions/0703_1.md)
-    std::atomic<uint32_t> ratioClampHitCounter { 0 };
+    uint32_t ratioClampHitCount = 0; // prepare() でだけ 0 に戻す。PANIC や reset() では消さない
     int wetZeroCrossingTrackedSlot = -1;
     double wetZeroCrossingLocalSampleIndex = 0.0;
     double wetZeroCrossingLastCrossingSampleIndex = -1.0;

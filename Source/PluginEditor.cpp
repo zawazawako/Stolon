@@ -484,7 +484,7 @@ void VoxChordAudioProcessorEditor::updateMeters()
 void VoxChordAudioProcessorEditor::updateStatusText()
 {
 #if JUCE_DEBUG
-    const auto activity = processorRef.getMidiActivitySnapshot();
+    const auto midiDiagnostics = processorRef.getMidiDiagnostics();
     const auto pitchState = processorRef.getPitchState();
     auto tuneValue = 1.0f;
 
@@ -496,12 +496,11 @@ void VoxChordAudioProcessorEditor::updateStatusText()
                                  + "  ||  " + formatLeadRetuneDiagnostics (pitchState, tuneValue),
                              juce::dontSendNotification);
 
-    const auto midiInputDebug = processorRef.getMidiInputDebugSnapshot();
-    midiStatusLabel.setText ("MIDI In: blocks " + juce::String (midiInputDebug.processBlockCounter)
-                                 + " | last " + juce::String (midiInputDebug.lastBlockEventCount)
-                                 + " | total " + juce::String (midiInputDebug.totalEventCounter)
-                                 + " | nonempty " + juce::String (midiInputDebug.nonEmptyBlockCounter)
-                                 + " | last event " + midiActivityToString (activity.activity),
+    midiStatusLabel.setText ("MIDI In: blocks " + juce::String (midiDiagnostics.processBlockCount)
+                                 + " | last " + juce::String (midiDiagnostics.lastBlockEventCount)
+                                 + " | total " + juce::String (midiDiagnostics.totalEventCount)
+                                 + " | nonempty " + juce::String (midiDiagnostics.nonEmptyBlockCount)
+                                 + " | last event " + midiActivityToString (midiDiagnostics.lastActivity),
                              juce::dontSendNotification);
 #endif
 }

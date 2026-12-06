@@ -24,17 +24,13 @@ public:
         panic
     };
 
-    struct MidiActivitySnapshot
+    struct MidiDiagnostics
     {
-        MidiActivity activity = MidiActivity::none;
-        uint32_t counter = 0;
-    };
-
-    struct MidiInputDebugSnapshot
-    {
-        uint32_t processBlockCounter = 0;
-        uint32_t nonEmptyBlockCounter = 0;
-        uint32_t totalEventCounter = 0;
+        MidiActivity lastActivity = MidiActivity::none;
+        uint32_t activityCount = 0;
+        uint32_t processBlockCount = 0;
+        uint32_t nonEmptyBlockCount = 0;
+        uint32_t totalEventCount = 0;
         int lastBlockEventCount = 0;
     };
 
@@ -85,8 +81,7 @@ public:
     void clearClipFlags() noexcept;
 
     voxchord::MidiVoiceState::NoteSnapshot getActiveMidiNotes() const noexcept;
-    MidiActivitySnapshot getMidiActivitySnapshot() const noexcept;
-    MidiInputDebugSnapshot getMidiInputDebugSnapshot() const noexcept;
+    MidiDiagnostics getMidiDiagnostics() const noexcept;
     voxchord::PitchState getPitchState() const noexcept;
     // Test tools only: call from the thread that runs processBlock (no atomics; the
     // plugin's UI never calls it). directions/2026-12-03-detector-dip-logging.md
@@ -115,6 +110,7 @@ private:
     InputSource getInputSource() const noexcept;
 
     float processAudioRange (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
+    void recordMidiInput (int eventCount) noexcept;
     void publishMidiActivity (MidiActivity activity) noexcept;
     void publishMidiSnapshot() noexcept;
     void publishPitchSnapshot() noexcept;
@@ -137,56 +133,21 @@ private:
     juce::SmoothedValue<float> monoOutputSmoothed { 0.0f };
 
     std::array<std::atomic<int>, voxchord::MidiVoiceState::maxVoices> activeMidiNotes;
-    std::atomic<int> lastMidiActivity { static_cast<int> (MidiActivity::none) };
-    std::atomic<uint32_t> midiActivityCounter { 0 };
-    std::atomic<uint32_t> midiProcessBlockCounter { 0 };
-    std::atomic<uint32_t> midiNonEmptyBlockCounter { 0 };
-    std::atomic<uint32_t> midiTotalEventCounter { 0 };
-    std::atomic<int> midiLastBlockEventCount { 0 };
     std::atomic<bool> panicRequested { false };
-    std::atomic<float> inputRmsDb { -100.0f };
-    std::atomic<float> rawPitchHz { 0.0f };
-    std::atomic<float> correctedPitchHz { 0.0f };
-    std::atomic<float> displayStablePitchHz { 0.0f };
-    std::atomic<float> correctionInputPitchHz { 0.0f };
-    std::atomic<float> stablePitchHz { 0.0f };
-    std::atomic<float> harmonyPitchHz { 0.0f };
-    std::atomic<float> tunePitchHz { 0.0f };
-    std::atomic<float> ratioSmoothingCoefficient { 0.0f };
-    std::atomic<float> characterAmountRaw { 0.0f };
-    std::atomic<float> characterAmountSmoothedValue { 0.0f };
-    std::atomic<float> characterDeltaRms { 0.0f };
-    std::atomic<float> characterDeltaPeak { 0.0f };
-    std::atomic<float> characterDeltaRatioDb { -100.0f };
-    std::atomic<float> pitchConfidence { 0.0f };
-    std::atomic<bool> pitchVoiced { false };
-    std::atomic<int> harmonicCorrectionMode { 0 };
-    std::atomic<bool> pitchPeriodic { false };
-    std::atomic<int> trackState { 0 };
-    std::atomic<float> selectedDipValue { -1.0f };
-    std::atomic<float> dPrimeAtHalf { -1.0f };
-    std::atomic<float> dPrimeAtDouble { -1.0f };
-    std::atomic<float> dPrimeAtTriple { -1.0f };
-    std::atomic<float> dPrimeAtPrevious { -1.0f };
-    std::atomic<int> characterModeRaw { 0 };
-    std::atomic<int> characterModeSanitized { 0 };
+    // 診断の値。オーディオスレッドが書き、Debug の UI とテスト用の道具が読む
+    struct MidiDiagnosticCounters
+    {
+        std::atomic<int> lastActivity { static_cast<int> (MidiActivity::none) };
+        std::atomic<uint32_t> activityCount { 0 };
+        std::atomic<uint32_t> processBlockCount { 0 };
+        std::atomic<uint32_t> nonEmptyBlockCount { 0 };
+        std::atomic<uint32_t> totalEventCount { 0 };
+        std::atomic<int> lastBlockEventCount { 0 };
+    };
 
-    // D1 low-pitch diagnostics (observation only, see directions/0703_1.md)
-    std::atomic<float> windowPitchHz { 0.0f };
-    std::atomic<int> representativeVoiceMidiNote { -1 };
-    std::atomic<int> representativeGrainWindowSamples { 0 };
-    std::atomic<float> representativePitchRatioRaw { 0.0f };
-    std::atomic<float> representativePitchRatioClamped { 0.0f };
-    std::atomic<float> outputPeriodToWindowRatio { 0.0f };
-    std::atomic<uint32_t> ratioClampHitCount { 0 };
-    std::atomic<uint32_t> psolaMarkCount { 0 };
-    std::atomic<uint32_t> psolaMarkFallbackCount { 0 };
-    std::atomic<uint32_t> psolaMarkSlipCount { 0 };
-    std::atomic<float> wetZeroCrossingHz { 0.0f };
-    std::atomic<float> wetZeroCrossingCentsDeviation { 0.0f };
-    std::atomic<float> leadPitchHz { 0.0f };
-    std::atomic<bool> leadPitchFast { false };
-    std::atomic<float> leadTargetHz { 0.0f };
+    MidiDiagnosticCounters midiDiagnostics;
+    voxchord::PitchState publishedPitchState;
+    mutable juce::SpinLock publishedPitchStateLock;
 
     std::atomic<float>* dryWetParameter = nullptr;
     std::atomic<float>* voiceCountParameter = nullptr;
