@@ -10,11 +10,13 @@
 #include "SimpleChoirEngine.h"
 #include "VoxChordParameters.h"
 
+// プラグイン本体。ホストとのやり取りと入出力の混合を受け持ち、ハーモニーはエンジンが作る
 class VoxChordAudioProcessor final : public juce::AudioProcessor
 {
 public:
     using APVTS = juce::AudioProcessorValueTreeState;
 
+    // Debug の UI に出す MIDI の診断
     enum class MidiActivity
     {
         none = 0,
@@ -34,6 +36,7 @@ public:
         int lastBlockEventCount = 0;
     };
 
+    // Standalone の Input Source の選択肢
     enum class InputSource
     {
         autoDetect = 0,
@@ -45,6 +48,7 @@ public:
     VoxChordAudioProcessor();
     ~VoxChordAudioProcessor() override = default;
 
+    // ホストが呼ぶ関数
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
     void reset() override;
@@ -73,29 +77,31 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    // UI が呼ぶ関数
     APVTS& getValueTreeState() noexcept { return apvts; }
     const APVTS& getValueTreeState() const noexcept { return apvts; }
 
-    uint64_t getStateRevision() const noexcept { return stateRevision.load(); }
-    void panic() noexcept;
+    uint64_t getStateRevision() const noexcept { return stateRevision.load(); } // 保存状態を読み込むたびに増える
+    void panic() noexcept; // 次のブロックの頭で全体をリセットさせる
     void clearClipFlags() noexcept;
 
     voxchord::MidiVoiceState::NoteSnapshot getActiveMidiNotes() const noexcept;
+    // 診断。Debug の UI とテスト用の道具だけが読む
     MidiDiagnostics getMidiDiagnostics() const noexcept;
     voxchord::PitchState getPitchState() const noexcept;
-    // Test tools only: call from the thread that runs processBlock (no atomics; the
-    // plugin's UI never calls it). directions/2026-12-03-detector-dip-logging.md
+    // テスト用の道具だけが使う。processBlock と同じスレッドから呼ぶ
     voxchord::DetectorFrameDiagnostics getDetectorFrameDiagnostics() const noexcept { return choirEngine.getDetectorFrameDiagnostics(); }
+
     const voxchord::LevelMeterState& getLevelMeterState() const noexcept { return meters; }
     bool getMonoOutputEnabled() const noexcept;
     bool isPsolaEnabledForUi() const noexcept;
 
-    // Only Standalone chooses the vocal input with Input Source. In a host format
-    // such as VST3, physical input routing is the host's job and ch0/L is always
-    // used. The DSP and the editor both ask this, so they cannot disagree.
+    // 入力を Input Source で選ぶのは Standalone だけ。VST3 では常に ch0 を使い、入力の割り当てはホストが決める
+    // DSP とエディタはこの関数で判断をそろえる
     bool usesInputSourceSelection() const noexcept;
 
 private:
+    // パラメータの読み出し
     int getVoiceLimit() const noexcept;
     float getDryWet() const noexcept;
     float getInputGain() const noexcept;
@@ -122,9 +128,13 @@ private:
     voxchord::MidiVoiceState midiVoices;
     voxchord::SimpleChoirEngine choirEngine;
     voxchord::LevelMeterState meters;
+
+    // 作業バッファ。prepareToPlay で確保する
     juce::AudioBuffer<float> dryBuffer;
     juce::AudioBuffer<float> wetBuffer;
     juce::AudioBuffer<float> tunedLeadBuffer;
+
+    // スムーザー
     juce::SmoothedValue<float> dryWetSmoothed { 0.0f };
     juce::SmoothedValue<float> leadTuneDryMixSmoothed { 0.0f };
     juce::SmoothedValue<float> characterAmountSmoothed { 0.0f };
@@ -132,8 +142,9 @@ private:
     juce::SmoothedValue<float> outputGainSmoothed { 1.0f };
     juce::SmoothedValue<float> monoOutputSmoothed { 0.0f };
 
-    std::array<std::atomic<int>, voxchord::MidiVoiceState::maxVoices> activeMidiNotes;
+    std::array<std::atomic<int>, voxchord::MidiVoiceState::maxVoices> activeMidiNotes; // UI に出す押鍵
     std::atomic<bool> panicRequested { false };
+
     // 診断の値。オーディオスレッドが書き、Debug の UI とテスト用の道具が読む
     struct MidiDiagnosticCounters
     {
@@ -149,6 +160,7 @@ private:
     voxchord::PitchState publishedPitchState;
     mutable juce::SpinLock publishedPitchStateLock;
 
+    // パラメータの値への参照。コンストラクタで APVTS から取得する
     std::atomic<float>* dryWetParameter = nullptr;
     std::atomic<float>* voiceCountParameter = nullptr;
     std::atomic<float>* tuneParameter = nullptr;

@@ -13,6 +13,7 @@ namespace
             || set == juce::AudioChannelSet::stereo();
     }
 
+    // パラメータの値を読む
     float load (const std::atomic<float>* parameter) noexcept
     {
         return parameter->load (std::memory_order_relaxed);
@@ -25,6 +26,7 @@ VoxChordAudioProcessor::VoxChordAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "VoxChordState", voxchord::createParameterLayout())
 {
+    // パラメータの値への参照を取得
     dryWetParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::dryWet);
     voiceCountParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::voiceCount);
     tuneParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::tune);
@@ -38,9 +40,11 @@ VoxChordAudioProcessor::VoxChordAudioProcessor()
     leadTuneEnabledParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::leadTuneEnabled);
     monoOutputEnabledParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::monoOutputEnabled);
 
+    // UI に出す押鍵を空にする
     for (auto& note : activeMidiNotes)
         note.store (-1, std::memory_order_relaxed);
 
+    // getter は null を確かめない。ID の誤りはここで見つける
     jassert (dryWetParameter != nullptr);
     jassert (voiceCountParameter != nullptr);
     jassert (tuneParameter != nullptr);
@@ -54,6 +58,7 @@ VoxChordAudioProcessor::VoxChordAudioProcessor()
     jassert (leadTuneEnabledParameter != nullptr);
     jassert (monoOutputEnabledParameter != nullptr);
 
+    // 起動時の自己診断。既定では無効
     #if JUCE_DEBUG
     if constexpr (enableDebugStartupSelfTests)
     {
@@ -63,6 +68,7 @@ VoxChordAudioProcessor::VoxChordAudioProcessor()
     #endif
 }
 
+// Debug ビルドでは Stolon_dbg と名乗る
 const juce::String VoxChordAudioProcessor::getName() const
 {
 #if VoxChord_DEBUG_PLUGIN_NAME
@@ -72,6 +78,7 @@ const juce::String VoxChordAudioProcessor::getName() const
 #endif
 }
 
+// 以下はホストへの申告。プリセットの切り替えには対応しない
 bool VoxChordAudioProcessor::acceptsMidi() const
 {
     return true;
@@ -244,7 +251,7 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         const auto message = metadata.getMessage();
         midiVoices.handleMidiMessage (message, voiceLimit); // 押鍵の状態を更新
 
-        // UI の MIDI 表示を更新
+        // 診断: 最後に来た MIDI の種類。ここまで来る CC は 120・121・123 だけ
         auto activity = MidiActivity::allNotesOff;
         if (message.isNoteOn())
             activity = MidiActivity::noteOn;
@@ -262,6 +269,7 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     publishMidiSnapshot();
     publishPitchSnapshot();
 
+    // 出力のピークをメーターへ
     const auto outputLeftPeak = buffer.getMagnitude (0, 0, samples);
     const auto outputRightPeak = outputChannels > 1 ? buffer.getMagnitude (1, 0, samples) : outputLeftPeak;
     meters.publish (inputPeak, outputLeftPeak, outputRightPeak);
@@ -277,12 +285,14 @@ juce::AudioProcessorEditor* VoxChordAudioProcessor::createEditor()
     return new VoxChordAudioProcessorEditor (*this);
 }
 
+// パラメータを保存データにする
 void VoxChordAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     if (auto xml = apvts.copyState().createXml())
         copyXmlToBinary (*xml, destData);
 }
 
+// 保存データからパラメータを復元する。読み込むたびに stateRevision を増やす
 void VoxChordAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
@@ -295,17 +305,20 @@ void VoxChordAudioProcessor::setStateInformation (const void* data, int sizeInBy
     }
 }
 
+// UI の PANIC ボタンから呼ばれる。リセットは次の processBlock の頭で行う
 void VoxChordAudioProcessor::panic() noexcept
 {
     panicRequested.store (true, std::memory_order_release);
     publishMidiActivity (MidiActivity::panic);
 }
 
+// メーターの CLIP 表示を消す
 void VoxChordAudioProcessor::clearClipFlags() noexcept
 {
     meters.clearClipFlags();
 }
 
+// UI に出す押鍵
 voxchord::MidiVoiceState::NoteSnapshot VoxChordAudioProcessor::getActiveMidiNotes() const noexcept
 {
     voxchord::MidiVoiceState::NoteSnapshot notes {};
@@ -328,12 +341,14 @@ VoxChordAudioProcessor::MidiDiagnostics VoxChordAudioProcessor::getMidiDiagnosti
     };
 }
 
+// processBlock が最後に渡した PitchState
 voxchord::PitchState VoxChordAudioProcessor::getPitchState() const noexcept
 {
     const juce::SpinLock::ScopedLockType lock (publishedPitchStateLock);
     return publishedPitchState;
 }
 
+// 以下はパラメータの読み出し。範囲外の値は範囲に収める
 int VoxChordAudioProcessor::getVoiceLimit() const noexcept
 {
     return juce::jlimit (1, voxchord::MidiVoiceState::maxVoices, juce::roundToInt (load (voiceCountParameter)));
@@ -387,10 +402,7 @@ bool VoxChordAudioProcessor::getLeadTuneEnabled() const noexcept
 
 bool VoxChordAudioProcessor::getPsolaEnabled() const noexcept
 {
-    // Since 0.6.13 the harmony always uses the PSOLA engine
-    // (directions/2026-12-01-remove-engine-switch.md). The `psolaEnabled`
-    // parameter stays registered only so saved states load; its value is
-    // ignored. The Classic harmony path is removed in the post-beta refactor.
+    // 0.6.13 からハーモニーは常に PSOLA。psolaEnabled パラメータは保存データを読めるように残しているだけで、値は使わない
     return true;
 }
 
@@ -462,6 +474,7 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
     return inputPeak;
 }
 
+// 診断: エンジンの PitchState を UI 用にコピーする。UI が読んでいる最中なら今回は飛ばす
 void VoxChordAudioProcessor::publishPitchSnapshot() noexcept
 {
     const juce::SpinLock::ScopedTryLockType lock (publishedPitchStateLock);
@@ -470,6 +483,7 @@ void VoxChordAudioProcessor::publishPitchSnapshot() noexcept
         publishedPitchState = choirEngine.getPitchState();
 }
 
+// 診断: MIDI が届いているかを数える
 void VoxChordAudioProcessor::recordMidiInput (int eventCount) noexcept
 {
     midiDiagnostics.processBlockCount.fetch_add (1, std::memory_order_relaxed);
@@ -482,12 +496,14 @@ void VoxChordAudioProcessor::recordMidiInput (int eventCount) noexcept
     }
 }
 
+// 診断: 最後に来た MIDI の種類を記録する
 void VoxChordAudioProcessor::publishMidiActivity (MidiActivity activity) noexcept
 {
     midiDiagnostics.lastActivity.store (static_cast<int> (activity), std::memory_order_relaxed);
     midiDiagnostics.activityCount.fetch_add (1, std::memory_order_relaxed);
 }
 
+// UI に出す押鍵を更新する
 void VoxChordAudioProcessor::publishMidiSnapshot() noexcept
 {
     const auto notes = midiVoices.getActiveNotes();
@@ -496,6 +512,7 @@ void VoxChordAudioProcessor::publishMidiSnapshot() noexcept
         activeMidiNotes[static_cast<size_t> (index)].store (notes[static_cast<size_t> (index)], std::memory_order_relaxed);
 }
 
+// 入力を 1 本選んでゲインをかけ、dryBuffer の L と R に書く
 void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float>& buffer) noexcept
 {
     const auto samples = buffer.getNumSamples();
@@ -503,6 +520,7 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
     const auto source = usesInputSourceSelection() ? getInputSource() : InputSource::input1;
     auto autoSelectInput2 = false;
 
+    // Auto ではこの区間で大きいほうの入力を使う
     if (source == InputSource::autoDetect && hasCh1)
     {
         const auto peak0 = buffer.getMagnitude (0, 0, samples);
@@ -540,6 +558,7 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
                 break;
         }
 
+        // NaN や無限大は 0 にして DSP の履歴に入れない
         const auto gainedInput = selected * inputGainSmoothed.getNextValue();
         const auto gained = std::isfinite (gainedInput) ? gainedInput : 0.0f;
         left[sample] = gained;
@@ -547,11 +566,13 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
     }
 }
 
+// dry と wet を混ぜ、出力ゲインと Mono Out をかけて buffer に書く
 void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer) noexcept
 {
     const auto samples = buffer.getNumSamples();
     const auto outputChannels = juce::jmin (getTotalNumOutputChannels(), buffer.getNumChannels());
 
+    // 書かないチャンネルに入力が残らないように消しておく
     buffer.clear();
 
     dryWetSmoothed.setTargetValue (getDryWet());
@@ -564,6 +585,7 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
         const auto wetAmount = dryWetSmoothed.getNextValue();
         const auto dryAmount = 1.0f - wetAmount;
         const auto leadTuneAmount = leadTuneDryMixSmoothed.getNextValue();
+        // Lead Tune が有効なら dry を音程を直したリードに置き換える
         const auto dryLeft = dryBuffer.getSample (0, sample)
                            + (tunedLeadBuffer.getSample (0, sample) - dryBuffer.getSample (0, sample)) * leadTuneAmount;
         const auto dryRight = dryBuffer.getSample (1, sample)
@@ -574,6 +596,7 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
         auto right = (dryRight * dryAmount + wetBuffer.getSample (1, sample) * wetAmount)
                    * outputGainSmoothed.getCurrentValue();
 
+        // Mono Out: L と R をその平均に近づける
         if (outputChannels > 1)
         {
             const auto monoAmount = monoOutputSmoothed.getNextValue();
@@ -588,12 +611,14 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
             buffer.setSample (1, sample, right);
         else
         {
+            // 出力がモノなら Mono Out のスムーザーだけ進める
             juce::ignoreUnused (right);
             monoOutputSmoothed.skip (1);
         }
     }
 }
 
+// JUCE がプラグインを作るときに呼ぶ
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new VoxChordAudioProcessor();
