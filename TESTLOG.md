@@ -1,5 +1,25 @@
 # VoxChord Test Log
 
+## 0.7.4 (version unchanged) Mechanical refactor and Japanese comments across Source/
+
+Date: 2026-12-07 (overnight, delegated by the user)
+
+Branch: `refactor/readability`. The user decided that mechanical refactors (comments, blank lines, unused and forwarding functions, nested ternaries, explicit `int`, guards for states that cannot occur, getters, template `#if`s, header order) and the diagnostics cleanup are left to the agent, with one commit per change and no version bump per commit. Structural changes are proposed only.
+
+Implementation status:
+
+- 98f44be, f3ec418, ba9abe1, 947493a: `processAudioRange()` split into headed blocks; integer-literal `auto` written as `int` (97 places); unused processor accessors removed; parameter getters on one line (range `jlimit` kept); guards for states that cannot occur removed from the processor; peaks read with `getMagnitude`.
+- 5acd118 diagnostics: one `MidiDiagnostics` struct; the engine's `PitchState` is handed to the UI whole under a `SpinLock` (try-lock on the audio thread) instead of 41 atomics; the ratio clamp count and the PSOLA mark counts are cleared only in `prepare()`, so Panic keeps them. User decisions: diagnostics are for development only (not shown in the Release UI), and Panic does not clear them. SPEC updated.
+- c50d2c8 to 678a865: Japanese comments in every file under Source/ (function heads, block headings, reasons not visible in the code). References to the design notes in directions/ and development codes were removed. Old comments that did not match the code were corrected (detector floor 80 Hz, PSOLA mark counts since `prepare()`, PSOLA voiced state, the keyboard's lowest note). SPEC: the first detector self-test pass covers 100-880 Hz.
+- Comment-only commits were checked by comparing each file with its previous version once comments and whitespace are removed (identical tokens and preprocessor lines).
+- Unchanged: parameter IDs, plugin codes, DSP results, MIDI handling, latency, saved-state format.
+
+Build status:
+
+- 98f44be to 947493a: Release built by the agent; `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0; replay outputs (101 files) byte-identical to ebdb6e2.
+- 5acd118: Release built by the agent, tests Failures: 0, replay outputs byte-identical. The Debug build ran out of memory and the system stopped it; the Debug tests were not run.
+- c50d2c8 and later (comments only): not built. Rebuild Debug and Release, run both tests and compare the replay outputs.
+
 ## 0.7.4 Panic resets the whole processor; readability pass on PluginProcessor.cpp
 
 Date: 2026-12-07
