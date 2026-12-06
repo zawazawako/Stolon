@@ -3,10 +3,11 @@
 #include <cmath>
 #include <limits>
 
-// Build-time defaults of the Lead Tune test settings. Only the A/B builds for listening
-// (CMake STOLON_LEAD_TUNE_VARIANT) set them; a normal build keeps the plugin behaviour (0, 0).
+// Build-time defaults of the Lead Tune settings. Only the A/B builds for listening (CMake
+// STOLON_LEAD_TUNE_VARIANT) set them; a normal build keeps the plugin behaviour: note
+// hysteresis 20 cents (since 0.7.3), fast pitch off.
 #ifndef STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT
- #define STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT 0.0f
+ #define STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT 20.0f
 #endif
 #ifndef STOLON_LEAD_FAST_PITCH_CENTRE_MS_DEFAULT
  #define STOLON_LEAD_FAST_PITCH_CENTRE_MS_DEFAULT 0.0f
@@ -373,7 +374,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     }
 
     pitchState.leadPitchHz = leadPitchHz;
-    // Note hysteresis (a test setting, 0 in the plugin): the note is forgotten when the
+    // Note hysteresis (20 cents in the plugin since 0.7.3): the note is forgotten when the
     // tracker returns to idle, so a new phrase starts at its nearest semitone.
     if (pitchState.trackState == 0)
         leadNote = -1;
@@ -381,6 +382,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                : leadNoteHysteresisCents > 0.0f
                                    ? getChromaticLeadPitchRatioWithHysteresis (leadPitchHz, leadNoteHysteresisCents, leadNote)
                                    : getChromaticLeadPitchRatio (leadPitchHz);
+    pitchState.leadTargetHz = leadCanTune ? leadPitchHz * leadTargetRatio : 0.0f;
 
     if (leadTuneEnabled)
     {

@@ -134,7 +134,7 @@ struct Options
     std::optional<voxchord::YinKernel> yinKernel; // empty = the plugin default
     std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
-    std::optional<float> leadNoteHysteresisCents;      // empty = the plugin default (0)
+    std::optional<float> leadNoteHysteresisCents;      // empty = the plugin default (20 since 0.7.3)
     std::optional<float> leadFastPitchCentreMs;        // empty = the plugin default (0, off)
     std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (continuity)
     std::optional<voxchord::DetectorWhitening> whitening;   // empty = off (the plugin never whitens)
@@ -201,7 +201,7 @@ void printUsage()
         "  --gate <single|hysteresis>           periodic-state rule (default: the plugin's, hysteresis since 0.7.2)\n"
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
         "  --lead-note-hysteresis <cents>       Lead Tune keeps its semitone until the pitch is 50 + this\n"
-        "                                       many cents away (0-50; default: the plugin's, 0)\n"
+        "                                       many cents away (0-50; default: the plugin's, 20 since 0.7.3)\n"
         "  --lead-fast-pitch <ms>               Lead Tune re-measures its pitch every block near the detector's,\n"
         "                                       from a short segment centred this long ago (0-30; 0 = off,\n"
         "                                       the plugin's default)\n"

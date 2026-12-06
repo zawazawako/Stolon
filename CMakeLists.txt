@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.7.2)
+project(VoxChord VERSION 0.7.3)
 
 # Link the MSVC C/C++ runtime statically (/MT, /MTd), so Stolon.exe and
 # Stolon.vst3 run on PCs without the Visual C++ Redistributable. Set before any
@@ -97,7 +97,8 @@ target_compile_definitions(VoxChord
         $<$<CONFIG:Debug>:VoxChord_ENABLE_INSPECTOR=1>)
 
 # Lead Tune A/B builds for listening (2026-12-06, TESTLOG). Empty (the default) builds the
-# plugin as released. A: note hysteresis 20 cents. B: the same plus the fast lead pitch.
+# plugin as released. A: note hysteresis 20 cents (the plugin default since 0.7.3, so A now
+# equals a normal build). B: the same plus the fast lead pitch.
 # Use one build folder per variant, e.g. cmake -B build-ab-A -DSTOLON_LEAD_TUNE_VARIANT=A.
 set(STOLON_LEAD_TUNE_VARIANT "" CACHE STRING "Lead Tune A/B listening build: empty, A or B")
 if(STOLON_LEAD_TUNE_VARIANT STREQUAL "A")

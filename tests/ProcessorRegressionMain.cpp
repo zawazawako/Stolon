@@ -868,6 +868,115 @@ std::vector<float> makeHarmonicTone (double f0, const std::vector<double>& level
 // high-pass lowers the fundamental by about 7-8 dB and this octave-up error is a
 // known limitation (the 0.6.8 dip-evidence correction was removed in 0.6.10; see
 // SPEC "Pitch Detector"). A1 must keep its own pitch.
+// --- Lead Tune note hysteresis (0.7.3; TESTLOG 2026-12-06, blind A/B)
+
+// The processor state after every 128-sample block, with Lead Tune on.
+std::vector<voxchord::PitchState> runLeadTrace (const std::vector<float>& signal, double sampleRate)
+{
+    constexpr int blockSize = 128;
+    auto processor = std::make_unique<VoxChordAudioProcessor>();
+    setParameter (*processor, "leadTuneEnabled", 1.0f);
+    processor->prepareToPlay (sampleRate, blockSize);
+    juce::AudioBuffer<float> audio (2, blockSize);
+    juce::MidiBuffer midi;
+    std::vector<voxchord::PitchState> trace;
+    for (size_t offset = 0; offset + blockSize <= signal.size(); offset += blockSize)
+    {
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < blockSize; ++i)
+                audio.setSample (c, i, signal[offset + static_cast<size_t> (i)]);
+        processor->processBlock (audio, midi);
+        trace.push_back (processor->getPitchState());
+    }
+    return trace;
+}
+
+int midiNoteOf (float hz)
+{
+    return hz > 0.0f ? juce::roundToInt (69.0 + 12.0 * std::log2 (static_cast<double> (hz) / 440.0)) : -1;
+}
+
+// The Lead Tune's target note in every tuned block from fromSeconds on.
+std::vector<std::pair<double, int>> leadNotes (const std::vector<voxchord::PitchState>& trace, double fromSeconds)
+{
+    std::vector<std::pair<double, int>> notes;
+    for (size_t b = 0; b < trace.size(); ++b)
+    {
+        const auto t = static_cast<double> (b + 1) * 128.0 / 48000.0;
+        if (t >= fromSeconds && trace[b].leadTargetHz > 0.0f)
+            notes.emplace_back (t, midiNoteOf (trace[b].leadTargetHz));
+    }
+    return notes;
+}
+
+void leadTuneChecks()
+{
+    const auto rate = 48000.0;
+    const auto pluginHysteresis = voxchord::getLeadNoteHysteresisCents();
+    check (pluginHysteresis == 20.0f, "lead tune: the default note hysteresis is 20 cents (since 0.7.3)");
+
+    const auto runWithHysteresis = [&] (const std::vector<float>& signal, float cents)
+    {
+        voxchord::setLeadNoteHysteresisCents (cents);
+        auto trace = runLeadTrace (signal, rate);
+        voxchord::setLeadNoteHysteresisCents (pluginHysteresis);
+        return trace;
+    };
+    const auto changes = [] (const std::vector<std::pair<double, int>>& notes)
+    {
+        auto count = 0;
+        for (size_t i = 1; i < notes.size(); ++i)
+            count += notes[i].second != notes[i - 1].second ? 1 : 0;
+        return count;
+    };
+
+    // A voice wobbling across the half-semitone: G3 + 45 c +- 15 c at 5 Hz for 2 s (5 ms
+    // phase-continuous steps). Without hysteresis the target flips between G3 and G#3 (the
+    // premise); with the plugin's 20 cents it keeps one note.
+    {
+        std::vector<std::pair<double, double>> segments;
+        for (auto t = 0.0; t < 2.0; t += 0.005)
+            segments.emplace_back (440.0 * std::pow (2.0, (-1400.0 + 45.0 + 15.0 * std::sin (2.0 * juce::MathConstants<double>::pi * 5.0 * t)) / 1200.0), 0.005);
+        const auto signal = makeVowelSequence (segments, vowelA, rate, 0.1);
+        const auto offNotes = leadNotes (runWithHysteresis (signal, 0.0f), 0.2);
+        const auto onNotes = leadNotes (runLeadTrace (signal, rate), 0.2);
+        std::printf ("  lead wobble: target changes without hysteresis %d, with %.0f c %d (tuned blocks %zu)\n",
+                     changes (offNotes), static_cast<double> (pluginHysteresis), changes (onNotes), onNotes.size());
+        check (changes (offNotes) >= 6 && offNotes.size() > 500,
+               "lead tune: premise, a voice wobbling across the half-semitone flips the nearest-semitone target");
+        check (changes (onNotes) == 0 && onNotes.size() > 500,
+               "lead tune: with note hysteresis the target keeps one note through the wobble");
+    }
+
+    // A clean step G3 -> A3 (+200 c), both 10 c sharp: the target reaches A3 no later than
+    // without hysteresis (within one detector hop) and stays there.
+    {
+        const auto sharp = std::pow (2.0, 10.0 / 1200.0);
+        const auto signal = makeVowelSequence ({ { 196.0 * sharp, 0.6 }, { 220.0 * sharp, 0.6 } }, vowelA, rate, 0.1);
+        const auto reach = [] (const std::vector<std::pair<double, int>>& notes, bool& stays)
+        {
+            auto at = -1.0;
+            stays = true;
+            for (const auto& [t, note] : notes)
+            {
+                if (t <= 0.6)
+                    continue;
+                if (at < 0.0 && note == 57)
+                    at = t - 0.6;
+                else if (at >= 0.0 && note != 57)
+                    stays = false;
+            }
+            return at;
+        };
+        auto offStays = true, onStays = true;
+        const auto offAt = reach (leadNotes (runWithHysteresis (signal, 0.0f), 0.0), offStays);
+        const auto onAt = reach (leadNotes (runLeadTrace (signal, rate), 0.0), onStays);
+        std::printf ("  lead step G3 -> A3: reached after %.3f s without hysteresis, %.3f s with\n", offAt, onAt);
+        check (offAt >= 0.0 && onAt >= 0.0 && onAt <= offAt + 0.012 && onAt <= 0.1 && onStays,
+               "lead tune: with note hysteresis a clean semitone step G3 -> A3 is followed as fast as without");
+    }
+}
+
 void harmonicEvidenceChecks()
 {
     const std::vector<double> levels { 0.0, -2.0, -5.0, -1.0, -24.0, -27.0, -32.0, -39.0, -45.0, -44.0 };
@@ -1291,6 +1400,7 @@ int main (int argc, char* argv[])
     yinKernels();
     detectorRobustness();
     trackerChecks();
+    leadTuneChecks();
     harmonicEvidenceChecks();
     psolaMarkChecks();
     pitchRatioRange();

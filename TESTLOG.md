@@ -1,5 +1,43 @@
 # VoxChord Test Log
 
+## 0.7.3 Lead Tune note hysteresis 20 cents by default
+
+Date: 2026-12-06
+
+User check of the A/B builds: in the Standalone builds B (H 20 + fast pitch) seemed better, but the user suspected their own expectation. Blind A/B page (10 trials, random order and random 1/2 assignment per trial; same ranges at one shared gain per pair; neutral file names):
+
+| result | trials |
+|---|---:|
+| A chosen (H 20) | 6 |
+| B chosen (H 20 + fast pitch) | 3 |
+| no difference heard | 1 |
+
+- Two-sided binomial test, ties excluded: p = 0.51. The listener did not hear B as better; the lean towards A is within chance.
+- By material: songs (2) and leaps (2) all A; reference take B, A, A; falls and scoop B, B, none. Where B lost, the metrics showed more quick flips for B (songs, a leap).
+- 6 of the 9 non-tie answers were "2", so some position bias may be mixed in.
+
+User decision (2026-12-06): A. Note hysteresis 20 cents becomes the plugin's default. The fast pitch stays a test setting, off.
+
+Change:
+
+- `leadNoteHysteresisSetting` defaults to 20 (`STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT`). The CMake A/B variant A now equals a normal build.
+- Diagnostics: `PitchState::leadTargetHz`, the semitone the Lead Tune aims at (0 when it does not tune), published by the processor.
+- Harness: `--lead-note-hysteresis` defaults to the plugin's 20; `--lead-note-hysteresis 0` gives the 0.7.2 behaviour.
+- Version 0.7.3. SPEC: the `leadTuneEnabled` section states the target-note rule and its cost.
+- A default harness render of the reference take is byte-identical to the earlier H 20 render.
+- No CPU or latency change. Harmony and detector untouched.
+
+New regression checks (`leadTuneChecks`, 48 kHz, Lead Tune on):
+
+- The default note hysteresis is 20 cents.
+- Premise: a vowel at G3 + 45 c +- 15 c (5 Hz) flips the target without hysteresis (18 target changes in 677 tuned blocks).
+- With 20 cents the target keeps one note through the wobble (0 changes).
+- A clean step G3 -> A3 (both 10 c sharp) reaches A3 no later than without hysteresis, within one hop, and stays (40 ms in both).
+
+Checks: Release build, ctest 2 of 2 passed (Release).
+
+User check: Waveform with the installed 0.7.3 VST3. Lead Tune should hold its note in uncertain places as in the A build.
+
 ## 0.7.2 Lead Tune fast pitch as a test setting, and A/B builds for listening (investigation only)
 
 Date: 2026-12-06

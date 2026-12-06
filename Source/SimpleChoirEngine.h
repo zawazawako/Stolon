@@ -65,6 +65,8 @@ struct PitchState
     // fast pitch measured it (diagnostics only; setLeadFastPitchCentreMs).
     float leadPitchHz = 0.0f;
     bool leadPitchFast = false;
+    // The semitone the Lead Tune aims at this block, in Hz (0 when it did not tune).
+    float leadTargetHz = 0.0f;
 };
 
 // Process-wide detector settings used to compare variants in the replay harness
@@ -116,9 +118,10 @@ DetectorWhitening getDetectorWhitening() noexcept;
 void setDetectorHarmonicCorrection (bool enabled) noexcept;
 bool getDetectorHarmonicCorrection() noexcept;
 
-// Lead Tune note hysteresis in cents (test setting, 2026-12-06 Lead Tune loop; not user-visible).
-// The tuned lead keeps its current semitone until the pitch is more than 50 + H cents from it;
-// 0 (the default, the plugin's behaviour) picks the nearest semitone on every block.
+// Lead Tune note hysteresis in cents (not user-visible; 2026-12-06 Lead Tune loop).
+// The tuned lead keeps its current semitone until the pitch is more than 50 + H cents from it.
+// The plugin uses 20 since 0.7.3 (TESTLOG: blind A/B); 0 picks the nearest semitone on every
+// block (the plugin's behaviour up to 0.7.2).
 void setLeadNoteHysteresisCents (float cents) noexcept;
 float getLeadNoteHysteresisCents() noexcept;
 

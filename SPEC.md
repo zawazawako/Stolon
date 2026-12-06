@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
-Last updated: 2026-12-05
-Project version: 0.7.2
-Status: 0.7.2 (after the 0.7.0 first public beta), Electronica UI system
+Last updated: 2026-12-06
+Project version: 0.7.3
+Status: 0.7.3 (after the 0.7.0 first public beta), Electronica UI system
 
-This document describes the current VoxChord 0.7.2 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.7.3 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -25,7 +25,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.7.2`
+- CMake project version: `0.7.3`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).
@@ -280,6 +280,8 @@ Smoothing:
 - GUI label: `Auto Tune`
 - Default: `false`
 - Replaces the dry side with a chromatically tuned lead when enabled.
+- Target note: the semitone (A440, chromatic) nearest the Lead Tune pitch, with note hysteresis of `20 cents` (since 0.7.3). The lead keeps its current semitone until the pitch is more than `70 cents` (50 + 20) from it, so a voice hovering near the half-semitone does not flip between two notes. The note is forgotten when the tracker returns to idle and on reset, so each phrase starts at its nearest semitone. Cost by design: while the voice is 50-70 cents from the held note, the output stays on it (TESTLOG 2026-12-06: up to about 180 ms on an off-pitch take).
+- The Lead Tune pitch is `tunePitchHz`. A fast re-measured pitch (`setLeadFastPitchCentreMs`) exists as a test setting only and is off in the plugin (TESTLOG 2026-12-06 blind A/B: not heard as better).
 
 `monoOutputEnabled`
 
