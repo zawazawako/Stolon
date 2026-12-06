@@ -12,17 +12,17 @@ namespace
         return set == juce::AudioChannelSet::mono()
             || set == juce::AudioChannelSet::stereo();
     }
+
+    float load (const std::atomic<float>* parameter) noexcept
+    {
+        return parameter->load (std::memory_order_relaxed);
+    }
 }
 
 VoxChordAudioProcessor::VoxChordAudioProcessor()
     : AudioProcessor (BusesProperties()
-        #if ! JucePlugin_IsMidiEffect
-         #if ! JucePlugin_IsSynth
-          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
-         #endif
-          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
-        #endif
-      ),
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "VoxChordState", voxchord::createParameterLayout())
 {
     dryWetParameter = apvts.getRawParameterValue (voxchord::ParameterIDs::dryWet);
@@ -343,16 +343,6 @@ VoxChordAudioProcessor::MidiInputDebugSnapshot VoxChordAudioProcessor::getMidiIn
     };
 }
 
-int VoxChordAudioProcessor::getCurrentVoiceLimit() const noexcept
-{
-    return getVoiceLimit();
-}
-
-float VoxChordAudioProcessor::getDetectedInputPitchHz() const noexcept
-{
-    return detectedInputPitchHz.load (std::memory_order_relaxed);
-}
-
 voxchord::PitchState VoxChordAudioProcessor::getPitchState() const noexcept
 {
     voxchord::PitchState state;
@@ -400,16 +390,6 @@ voxchord::PitchState VoxChordAudioProcessor::getPitchState() const noexcept
     return state;
 }
 
-voxchord::PitchShifterSelfTestSummary VoxChordAudioProcessor::getPitchShifterSelfTestSummary() const noexcept
-{
-    return voxchord::SimpleChoirEngine::getPitchShifterSelfTestSummary();
-}
-
-bool VoxChordAudioProcessor::isMonoOutputEnabledForUi() const noexcept
-{
-    return getMonoOutputEnabled();
-}
-
 float VoxChordAudioProcessor::calculatePeak (const juce::AudioBuffer<float>& buffer, int channels, int samples) noexcept
 {
     auto peak = 0.0f;
@@ -431,89 +411,53 @@ float VoxChordAudioProcessor::calculateChannelPeak (const juce::AudioBuffer<floa
 
 int VoxChordAudioProcessor::getVoiceLimit() const noexcept
 {
-    if (voiceCountParameter == nullptr)
-        return voxchord::MidiVoiceState::maxVoices;
-
-    return juce::jlimit (1,
-                         voxchord::MidiVoiceState::maxVoices,
-                         juce::roundToInt (voiceCountParameter->load (std::memory_order_relaxed)));
+    return juce::jlimit (1, voxchord::MidiVoiceState::maxVoices, juce::roundToInt (load (voiceCountParameter)));
 }
 
 float VoxChordAudioProcessor::getDryWet() const noexcept
 {
-    if (dryWetParameter == nullptr)
-        return 0.0f;
-
-    return juce::jlimit (0.0f, 1.0f, dryWetParameter->load (std::memory_order_relaxed));
+    return juce::jlimit (0.0f, 1.0f, load (dryWetParameter));
 }
 
 float VoxChordAudioProcessor::getInputGain() const noexcept
 {
-    if (inputGainParameter == nullptr)
-        return 1.0f;
-
-    return juce::Decibels::decibelsToGain (inputGainParameter->load (std::memory_order_relaxed));
+    return juce::Decibels::decibelsToGain (load (inputGainParameter));
 }
 
 float VoxChordAudioProcessor::getOutputGain() const noexcept
 {
-    if (outputLevelParameter == nullptr)
-        return 1.0f;
-
-    return juce::Decibels::decibelsToGain (outputLevelParameter->load (std::memory_order_relaxed));
+    return juce::Decibels::decibelsToGain (load (outputLevelParameter));
 }
 
 float VoxChordAudioProcessor::getSpread() const noexcept
 {
-    if (spreadParameter == nullptr)
-        return 0.0f;
-
-    return juce::jlimit (0.0f, 1.0f, spreadParameter->load (std::memory_order_relaxed));
+    return juce::jlimit (0.0f, 1.0f, load (spreadParameter));
 }
 
 float VoxChordAudioProcessor::getTune() const noexcept
 {
-    if (tuneParameter == nullptr)
-        return 1.0f;
-
-    return juce::jlimit (0.0f, 1.0f, tuneParameter->load (std::memory_order_relaxed));
+    return juce::jlimit (0.0f, 1.0f, load (tuneParameter));
 }
 
 float VoxChordAudioProcessor::getGlide() const noexcept
 {
-    if (glideParameter == nullptr)
-        return 0.0f;
-
-    return juce::jlimit (0.0f, 1.0f, glideParameter->load (std::memory_order_relaxed));
+    return juce::jlimit (0.0f, 1.0f, load (glideParameter));
 }
 
 float VoxChordAudioProcessor::getCharacter() const noexcept
 {
-    if (characterParameter == nullptr)
-        return 0.0f;
-
-    return juce::jlimit (0.0f, 1.0f, characterParameter->load (std::memory_order_relaxed));
+    return juce::jlimit (0.0f, 1.0f, load (characterParameter));
 }
 
-int VoxChordAudioProcessor::getCharacterModeRaw() const noexcept
-{
-    if (characterModeParameter == nullptr)
-        return 0;
-
-    return juce::roundToInt (characterModeParameter->load (std::memory_order_relaxed));
-}
-
+// 画面の選択肢の番号をエンジンのモード番号に変換して返す
 int VoxChordAudioProcessor::getCharacterMode() const noexcept
 {
-    return voxchord::characterModeGuiIndexToInternalMode (getCharacterModeRaw());
+    return voxchord::characterModeGuiIndexToInternalMode (juce::roundToInt (load (characterModeParameter)));
 }
 
 bool VoxChordAudioProcessor::getLeadTuneEnabled() const noexcept
 {
-    if (leadTuneEnabledParameter == nullptr)
-        return false;
-
-    return leadTuneEnabledParameter->load (std::memory_order_relaxed) >= 0.5f;
+    return load (leadTuneEnabledParameter) >= 0.5f;
 }
 
 bool VoxChordAudioProcessor::getPsolaEnabled() const noexcept
@@ -532,10 +476,7 @@ bool VoxChordAudioProcessor::isPsolaEnabledForUi() const noexcept
 
 bool VoxChordAudioProcessor::getMonoOutputEnabled() const noexcept
 {
-    if (monoOutputEnabledParameter == nullptr)
-        return false;
-
-    return monoOutputEnabledParameter->load (std::memory_order_relaxed) >= 0.5f;
+    return load (monoOutputEnabledParameter) >= 0.5f;
 }
 
 bool VoxChordAudioProcessor::usesInputSourceSelection() const noexcept
@@ -545,14 +486,7 @@ bool VoxChordAudioProcessor::usesInputSourceSelection() const noexcept
 
 VoxChordAudioProcessor::InputSource VoxChordAudioProcessor::getInputSource() const noexcept
 {
-    if (inputSourceParameter == nullptr)
-        return InputSource::autoDetect;
-
-    const auto index = juce::jlimit (0,
-                                     3,
-                                     juce::roundToInt (inputSourceParameter->load (std::memory_order_relaxed)));
-
-    return static_cast<InputSource> (index);
+    return static_cast<InputSource> (juce::jlimit (0, 3, juce::roundToInt (load (inputSourceParameter))));
 }
 
 // buffer の指定区間でハーモニーを作り入力を出力で上書きする
@@ -606,7 +540,6 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
 void VoxChordAudioProcessor::publishPitchSnapshot() noexcept
 {
     const auto pitchState = choirEngine.getPitchState();
-    detectedInputPitchHz.store (pitchState.correctionInputPitchHz, std::memory_order_relaxed);
     inputRmsDb.store (pitchState.inputRmsDb, std::memory_order_relaxed);
     rawPitchHz.store (pitchState.rawPitchHz, std::memory_order_relaxed);
     correctedPitchHz.store (pitchState.correctedPitchHz, std::memory_order_relaxed);

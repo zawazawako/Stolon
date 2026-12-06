@@ -472,7 +472,7 @@ void VoxChordAudioProcessorEditor::updateMidiState()
 void VoxChordAudioProcessorEditor::updateMeters()
 {
     const auto& meters = processorRef.getLevelMeterState();
-    const auto mono = processorRef.isMonoOutputEnabledForUi();
+    const auto mono = processorRef.getMonoOutputEnabled();
 
     inputMeter.setLevel (meters.getInputPeak(), meters.getInputClipped());
     outputLeftMeter.setTitle (mono ? "Mono" : "OutL");

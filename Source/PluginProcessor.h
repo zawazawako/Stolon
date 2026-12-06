@@ -87,15 +87,12 @@ public:
     voxchord::MidiVoiceState::NoteSnapshot getActiveMidiNotes() const noexcept;
     MidiActivitySnapshot getMidiActivitySnapshot() const noexcept;
     MidiInputDebugSnapshot getMidiInputDebugSnapshot() const noexcept;
-    int getCurrentVoiceLimit() const noexcept;
-    float getDetectedInputPitchHz() const noexcept;
     voxchord::PitchState getPitchState() const noexcept;
     // Test tools only: call from the thread that runs processBlock (no atomics; the
     // plugin's UI never calls it). directions/2026-12-03-detector-dip-logging.md
     voxchord::DetectorFrameDiagnostics getDetectorFrameDiagnostics() const noexcept { return choirEngine.getDetectorFrameDiagnostics(); }
-    voxchord::PitchShifterSelfTestSummary getPitchShifterSelfTestSummary() const noexcept;
     const voxchord::LevelMeterState& getLevelMeterState() const noexcept { return meters; }
-    bool isMonoOutputEnabledForUi() const noexcept;
+    bool getMonoOutputEnabled() const noexcept;
     bool isPsolaEnabledForUi() const noexcept;
 
     // Only Standalone chooses the vocal input with Input Source. In a host format
@@ -115,11 +112,9 @@ private:
     float getTune() const noexcept;
     float getGlide() const noexcept;
     float getCharacter() const noexcept;
-    int getCharacterModeRaw() const noexcept;
     int getCharacterMode() const noexcept;
     bool getLeadTuneEnabled() const noexcept;
     bool getPsolaEnabled() const noexcept;
-    bool getMonoOutputEnabled() const noexcept;
     InputSource getInputSource() const noexcept;
 
     float processAudioRange (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
@@ -152,7 +147,6 @@ private:
     std::atomic<uint32_t> midiTotalEventCounter { 0 };
     std::atomic<int> midiLastBlockEventCount { 0 };
     std::atomic<bool> panicRequested { false };
-    std::atomic<float> detectedInputPitchHz { 0.0f };
     std::atomic<float> inputRmsDb { -100.0f };
     std::atomic<float> rawPitchHz { 0.0f };
     std::atomic<float> correctedPitchHz { 0.0f };
