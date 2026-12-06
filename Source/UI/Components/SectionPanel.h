@@ -4,10 +4,8 @@
 
 namespace electronica
 {
-// A quiet separator, not a card: a barely-raised fill, a 1px border and an
-// optional small uppercase title with an accent tick (design spec section 7).
-// Controls are added as children of the panel, so their layout is expressed in
-// panel-local coordinates and the product editor stays readable.
+// 部品をまとめるパネル。淡い塗りと 1px の枠を描き、題があれば左上に大文字で出す。
+// 部品はパネルの子にするので、配置はパネルの中の座標で書ける
 class SectionPanel final : public juce::Component
 {
 public:
@@ -16,11 +14,10 @@ public:
 
     void setTitle (const juce::String& newTitle) { title = newTitle; repaint(); }
 
-    // Nested groups (e.g. Character) sit on the tint fill so they read as part
-    // of their parent section rather than as another card.
+    // パネルの中のグループ (Character) は色を変えて親のパネルの一部に見せる
     void setUsesTintedFill (bool shouldUseTint) { tinted = shouldUseTint; repaint(); }
 
-    // Area left for content once the title band and padding are removed.
+    // 余白と題の行を除いた、部品を置ける領域
     juce::Rectangle<int> contentArea() const
     {
         auto area = getLocalBounds().reduced (Metrics::innerPadding, Metrics::panelGap);
@@ -31,13 +28,13 @@ public:
         return area;
     }
 
+    // 塗りと枠、題を描く
     void paint (juce::Graphics& g) override
     {
         const auto& c = palette();
         const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
 
-        // Slightly translucent, so the background decoration reads through a
-        // panel instead of being cut into slivers at its edges.
+        // 塗りは少し透かし、背景の装飾がパネルの縁で途切れて見えないようにする
         g.setColour ((tinted ? c.panelTint : c.panel).withAlpha (0.88f));
         g.fillRoundedRectangle (bounds, Metrics::panelRadius);
         g.setColour (c.border);
@@ -50,6 +47,7 @@ public:
                         .withY (Metrics::panelGap)
                         .withHeight (16);
 
+        // 題の行: アクセント色の短い縦線、題、右端までの細い線
         const auto tick = band.removeFromLeft (3);
         g.setColour (c.accent);
         g.fillRect (tick.withSizeKeepingCentre (2, 11));
@@ -62,8 +60,6 @@ public:
         g.drawFittedText (title.toUpperCase(), band.removeFromLeft (textWidth + 4),
                           juce::Justification::centredLeft, 1);
 
-        // A hairline continues to the panel edge where the reference mock had a
-        // decorative caption; the rule carries the same rhythm without any copy.
         band.removeFromLeft (10);
 
         if (band.getWidth() > 12)

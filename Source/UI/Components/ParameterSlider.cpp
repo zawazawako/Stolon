@@ -24,6 +24,7 @@ ParameterSlider::ParameterSlider (juce::AudioProcessorValueTreeState& state,
 
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, parameterId, bar);
 
+    // ダブルクリックで既定値に戻す
     if (auto* parameter = state.getParameter (parameterId))
         bar.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
 }
@@ -40,6 +41,7 @@ void ParameterSlider::setValueWidth (int width)
     resized();
 }
 
+// 左に見出し、右に数値の欄、間にスライダーを置く
 void ParameterSlider::resized()
 {
     auto area = getLocalBounds();

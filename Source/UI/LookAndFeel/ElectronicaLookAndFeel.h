@@ -6,19 +6,17 @@
 
 namespace electronica
 {
-// Series-wide LookAndFeel: flat pale surfaces, hairline outlines, a single
-// low-saturation accent that only ever marks value or state. No bevels, no
-// gradients on controls, no shadows, no glow (design spec sections 7 and 8).
+// 部品の描き方。平らな淡い面と細い枠で描き、立体感や影は付けない
 class ElectronicaLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
     ElectronicaLookAndFeel();
 
-    // Tick box geometry, shared with ParameterToggle so a toggle can be sized
-    // to end exactly at the last glyph of its text.
+    // チェックボックスの四角の大きさと文字までの間隔。ParameterToggle が幅を求めるのにも使う
     static float toggleTickWidth (float fontHeight) noexcept { return fontHeight * 1.05f; }
     static constexpr int toggleTextGap = 9;
 
+    // JUCE の描画関数の差し替え
     void drawRotarySlider (juce::Graphics&, int x, int y, int width, int height,
                            float sliderPosProportional, float rotaryStartAngle,
                            float rotaryEndAngle, juce::Slider&) override;

@@ -4,8 +4,7 @@ namespace voxchord
 {
 namespace
 {
-    // Where each voice ends, as a fraction of half the glyph height. The lead
-    // stays near the centre line so the branch reads as growth, not a fan.
+    // 各線の終点の高さ。中心線からの距離を高さの半分に対する比で表す
     constexpr float voiceEndOffsets[] = { -0.60f, -0.20f, 0.22f, 0.62f };
     constexpr float voiceStrokeAlpha[] = { 0.85f, 0.60f, 0.45f, 0.32f };
 }
@@ -15,6 +14,7 @@ void StolonGlyph::resized()
     rebuildPaths();
 }
 
+// 4 本の線の形を作る
 void StolonGlyph::rebuildPaths()
 {
     const auto bounds = getLocalBounds().toFloat().reduced (1.0f, 2.0f);
@@ -30,28 +30,27 @@ void StolonGlyph::rebuildPaths()
     const auto left = bounds.getX();
     const auto midY = bounds.getCentreY();
     const auto halfHeight = h * 0.5f;
-    const auto branchX = left + w * 0.44f; // single source up to here
+    const auto branchX = left + w * 0.44f; // ここで分かれる
 
     for (int index = 0; index < voiceCount; ++index)
     {
         auto& path = voices[static_cast<size_t> (index)];
         const auto endY = midY + voiceEndOffsets[index] * halfHeight;
 
-        // Shared source segment: every voice starts on the same line, so the
-        // overlap draws as one stroke that opens into several.
+        // 分かれるまでは全部の線が同じ曲線をたどり、1 本に見える
         path.startNewSubPath (left, midY);
         path.cubicTo (left + w * 0.16f, midY - h * 0.05f,
                       left + w * 0.30f, midY + h * 0.03f,
                       branchX, midY);
 
-        // Separation, then a shallow settle so the voices leave the glyph as
-        // near-parallel lines rather than as a fan.
+        // 分かれた後は終点に近づくにつれ水平に近くなる
         path.cubicTo (branchX + w * 0.20f, midY + (endY - midY) * 0.20f,
                       branchX + w * 0.36f, endY + (midY - endY) * 0.12f,
                       bounds.getRight(), endY);
     }
 }
 
+// 線を描く。1 本目を太く濃くし、後の線ほど薄くする
 void StolonGlyph::paint (juce::Graphics& g)
 {
     const auto& c = electronica::palette();

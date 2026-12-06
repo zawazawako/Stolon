@@ -6,6 +6,7 @@
 
 namespace electronica
 {
+// 押鍵を受け取る。負の値は空きとして飛ばす
 void MiniKeyboard::setActiveNotes (const int* notes, int count)
 {
     std::array<int, maxActiveNotes> incoming {};
@@ -20,7 +21,7 @@ void MiniKeyboard::setActiveNotes (const int* notes, int count)
     if (incomingCount == activeCount
         && std::equal (incoming.begin(), incoming.begin() + incomingCount, active.begin()))
     {
-        return; // nothing visible changed
+        return; // 変わっていない
     }
 
     active = incoming;
@@ -34,6 +35,7 @@ bool MiniKeyboard::isBlackKey (int midiNote) noexcept
     return note == 1 || note == 3 || note == 6 || note == 8 || note == 10;
 }
 
+// firstNote から数えて何番目の白鍵か。黒鍵にはすぐ右の白鍵の番号を返す
 int MiniKeyboard::whiteIndexForNote (int midiNote) noexcept
 {
     int whiteIndex = 0;
@@ -58,14 +60,16 @@ bool MiniKeyboard::isActive (int midiNote) const noexcept
     return false;
 }
 
+// 白鍵、黒鍵、C の音名の順に描く
 void MiniKeyboard::paint (juce::Graphics& g)
 {
     const auto& c = palette();
 
     auto bounds = getLocalBounds().toFloat();
-    const auto labelStrip = bounds.removeFromBottom (14.0f);
+    const auto labelStrip = bounds.removeFromBottom (14.0f); // 音名の行
     bounds = bounds.reduced (1.0f, 0.0f);
 
+    // 鍵の寸法。白鍵の幅は幅いっぱいに白鍵を並べて決める
     int whiteKeyCount = 0;
 
     for (auto note = firstNote; note <= lastNote; ++note)
@@ -78,6 +82,7 @@ void MiniKeyboard::paint (juce::Graphics& g)
     const auto blackHeight = bounds.getHeight() * 0.62f;
     const auto blackWidth = whiteKeyWidth * 0.54f;
 
+    // 白鍵
     for (auto note = firstNote; note <= lastNote; ++note)
     {
         if (isBlackKey (note))
@@ -92,6 +97,7 @@ void MiniKeyboard::paint (juce::Graphics& g)
         g.drawRect (key.reduced (0.5f, 0.0f), Metrics::borderWidth);
     }
 
+    // 黒鍵。白鍵の境目に重ねる
     for (auto note = firstNote; note <= lastNote; ++note)
     {
         if (! isBlackKey (note))
@@ -100,12 +106,12 @@ void MiniKeyboard::paint (juce::Graphics& g)
         const auto x = bounds.getX() + static_cast<float> (whiteIndexForNote (note)) * whiteKeyWidth;
         const juce::Rectangle<float> key { x - blackWidth * 0.5f, bounds.getY(), blackWidth, blackHeight };
 
-        // Held notes use the same accent on both key colours, so a chord reads
-        // as one shape rather than two.
+        // 押された黒鍵は白鍵と同じ系統の色にして、和音がまとまって見えるようにする
         g.setColour (isActive (note) ? c.accentStrong : c.keyBlack);
         g.fillRect (key);
     }
 
+    // C の音名
     g.setColour (c.textSecondary);
     g.setFont (type::keyLabel());
 

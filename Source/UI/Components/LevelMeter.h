@@ -4,10 +4,8 @@
 
 namespace electronica
 {
-// Segmented level meter: title, slots, dB readout. Fed from the GUI timer with
-// values the audio thread published atomically; it never reads the processor
-// itself and repaints only when the drawn state actually changed
-// (design spec sections 12 and 13).
+// 区切りのあるレベルメーター。上に題、下に dB の数値を出す。
+// 値はエディタのタイマーが渡す。描く内容が変わったときだけ再描画する
 class LevelMeter final : public juce::Component
 {
 public:
@@ -19,12 +17,12 @@ public:
     void paint (juce::Graphics&) override;
     void mouseDown (const juce::MouseEvent&) override;
 
-    // Invoked on click; products use it to clear latched clip flags.
+    // クリックで呼ぶ。エディタは CLIP 表示を消すのに使う
     std::function<void()> onClick;
 
 private:
-    // Ballistics run on the 30 Hz timer: instant attack, ~250 ms release, and a
-    // 1.5 s peak-hold marker that then decays.
+    // 表示の動き。30 Hz のタイマーで進み、上がるときは即座に、下がるときは約 250 ms で落ちる。
+    // ピークの印は 1.5 秒止まってから下がる
     static constexpr float floorDb = -60.0f;
     static constexpr float releaseCoefficient = 0.28f;
     static constexpr int peakHoldFrameCount = 45;
@@ -35,13 +33,13 @@ private:
     juce::Colour colourForSlot (int index) const;
 
     juce::String title;
-    float peak = 0.0f;         // raw linear peak, for the readout
-    float displayLevel = 0.0f; // ballistic level, 0..1
-    float peakHold = 0.0f;     // peak-hold marker, 0..1
+    float peak = 0.0f;         // 渡されたピーク (リニア)。数値の表示に使う
+    float displayLevel = 0.0f; // 表示するレベル。0..1
+    float peakHold = 0.0f;     // ピークの印の位置。0..1
     int peakHoldFrames = 0;
     bool clipped = false;
 
-    // Last drawn state, so a steady signal does not repaint every frame.
+    // 前回描いた内容。変わっていなければ再描画しない
     int paintedSlots = -1;
     int paintedHoldSlot = -1;
     bool paintedClip = false;

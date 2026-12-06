@@ -6,6 +6,7 @@
 
 namespace electronica
 {
+// 数値の表示の形式
 enum class ValueFormat
 {
     decibels,
@@ -13,9 +14,8 @@ enum class ValueFormat
     integer
 };
 
-// Editable readout for one APVTS parameter. Owns the formatting, the parsing
-// and the gesture, so a product editor never repeats that logic per control.
-// Refreshed from the editor timer; skips itself while the user is typing.
+// パラメータの値を表示し、打ち込んだ値をパラメータに書き込む欄。
+// 表示はエディタのタイマーが refresh() で更新する。入力中は更新しない
 class ParameterValueLabel final : public juce::Label
 {
 public:
@@ -35,7 +35,7 @@ private:
     juce::AudioProcessorValueTreeState* apvts = nullptr;
     juce::String parameter;
     ValueFormat valueFormat = ValueFormat::percent;
-    bool updating = false;
+    bool updating = false; // refresh() が文字を書き換えている間 true
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParameterValueLabel)
 };

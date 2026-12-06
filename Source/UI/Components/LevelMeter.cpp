@@ -6,6 +6,7 @@ namespace electronica
 {
 namespace
 {
+    // ピークを dB の文字列にする
     juce::String formatPeak (float gain)
     {
         if (gain <= 0.000001f)
@@ -24,12 +25,14 @@ void LevelMeter::setTitle (const juce::String& newTitle)
     repaint();
 }
 
+// ピークを -60..0 dB の範囲で 0..1 に変換する
 float LevelMeter::normalisedFor (float linearPeak) noexcept
 {
     const auto db = juce::Decibels::gainToDecibels (linearPeak, floorDb);
     return juce::jmap (juce::jlimit (floorDb, 0.0f, db), floorDb, 0.0f, 0.0f, 1.0f);
 }
 
+// タイマーから新しいピークを受け取り、表示を進める
 void LevelMeter::setLevel (float linearPeak, bool isClipped)
 {
     peak = juce::jlimit (0.0f, 1.5f, linearPeak);
@@ -37,12 +40,12 @@ void LevelMeter::setLevel (float linearPeak, bool isClipped)
 
     const auto target = normalisedFor (peak);
 
-    // Instant attack so transients are never under-read; smooth release so the
-    // meter reads as a level rather than a flicker.
+    // 上がるときは即座に追い、下がるときはゆっくり落とす
     displayLevel = target > displayLevel
                        ? target
                        : displayLevel + (target - displayLevel) * releaseCoefficient;
 
+    // ピークの印。一定時間止めてから表示のレベルまで下げる
     if (target >= peakHold)
     {
         peakHold = target;
@@ -57,8 +60,7 @@ void LevelMeter::setLevel (float linearPeak, bool isClipped)
         peakHold = juce::jmax (displayLevel, peakHold - peakHoldDecayPerFrame);
     }
 
-    // Repaint only when something visible changed: a held note or a steady tone
-    // must not cost a redraw every frame.
+    // 見た目が変わったときだけ再描画する。音が伸びている間は毎フレーム描き直さない
     const auto slots = juce::roundToInt (displayLevel * slotCount);
     const auto holdSlot = peakHold > 0.001f
                               ? juce::jlimit (0, slotCount - 1, juce::roundToInt (peakHold * slotCount) - 1)
@@ -82,11 +84,11 @@ void LevelMeter::mouseDown (const juce::MouseEvent&)
         onClick();
 }
 
+// 区切りの色。高さで決まり、今のレベルには依らない。一番上は danger、その下の 2 つは warning
 juce::Colour LevelMeter::colourForSlot (int index) const
 {
     const auto& c = palette();
 
-    // A given height always has the same colour, whatever the current level.
     if (index >= slotCount - 1)
         return c.danger;
 
@@ -96,6 +98,7 @@ juce::Colour LevelMeter::colourForSlot (int index) const
     return c.accent;
 }
 
+// 題、区切り、数値を描く
 void LevelMeter::paint (juce::Graphics& g)
 {
     const auto& c = palette();
@@ -105,10 +108,12 @@ void LevelMeter::paint (juce::Graphics& g)
     const auto valueArea = bounds.removeFromBottom (16);
     const auto meterArea = bounds.reduced (4, 4).toFloat();
 
+    // 題
     g.setColour (c.textSecondary);
     g.setFont (type::caption());
     g.drawFittedText (title, titleArea, juce::Justification::centred, 1);
 
+    // 区切りを下から塗る。レベルまでは区切りの色、ピークの印は薄く、残りはトラックの色
     const auto slotGap = 1.5f;
     const auto slotHeight = (meterArea.getHeight() - slotGap * (slotCount - 1)) / slotCount;
 
@@ -125,13 +130,14 @@ void LevelMeter::paint (juce::Graphics& g)
         if (index < filled)
             g.setColour (colourForSlot (index));
         else if (index == paintedHoldSlot)
-            g.setColour (colourForSlot (index).withAlpha (0.55f)); // peak hold
+            g.setColour (colourForSlot (index).withAlpha (0.55f));
         else
             g.setColour (c.controlTrack);
 
         g.fillRect (slot);
     }
 
+    // dB の数値。クリップ中は CLIP
     g.setColour (clipped ? c.danger : c.textSecondary);
     g.setFont (type::meterUnit());
     g.drawFittedText (paintedReadout.isEmpty() ? formatPeak (peak) : paintedReadout,

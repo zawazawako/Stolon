@@ -6,13 +6,12 @@
 
 namespace electronica
 {
-// Caption plus dropdown. The box is exposed so a product can drive it by hand
-// where an APVTS attachment is not appropriate (for example a continuous
-// parameter presented as a few named settings).
+// 見出しつきのドロップダウン。attachTo でパラメータにつなぐ。
+// 連続値のパラメータを数段階で見せるときなどは box() を直接操作する
 class ParameterComboBox final : public juce::Component
 {
 public:
-    enum class CaptionPlacement { above, left };
+    enum class CaptionPlacement { above, left }; // 見出しの位置
 
     explicit ParameterComboBox (const juce::String& caption,
                                 CaptionPlacement placement = CaptionPlacement::above)
@@ -37,6 +36,7 @@ public:
 
     juce::ComboBox& box() noexcept { return comboBox; }
 
+    // ボックスと見出しの幅。ボックスの幅が 0 なら使える幅いっぱいにする
     void setBoxWidth (int width) { boxWidth = width; resized(); }
     void setCaptionWidth (int width) { captionWidth = width; resized(); }
 
@@ -44,6 +44,7 @@ public:
     {
         auto area = getLocalBounds();
 
+        // 見出しが上: 見出しの下にボックスを中央寄せで置く
         if (captionPlacement == CaptionPlacement::above)
         {
             captionLabel.setBounds (area.removeFromTop (Metrics::captionHeight));
@@ -52,9 +53,7 @@ public:
         }
         else
         {
-            // Caption and box are one row, centred together: a left-aligned
-            // pair reads as off-centre inside a panel that is otherwise
-            // symmetrical.
+            // 見出しが左: 見出しとボックスを 1 行に並べ、組にして中央に置く
             const auto width = boxWidth > 0 ? juce::jmin (boxWidth, juce::jmax (0, area.getWidth() - captionWidth))
                                             : area.getWidth() - captionWidth;
             auto row = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), captionWidth + width),

@@ -20,9 +20,7 @@
  #include "melatonin_inspector/melatonin_inspector.h"
 #endif
 
-// Stolon editor: section panels own their controls, the shared UI layer owns
-// how those controls look, and this class only decides where they sit and how
-// they are fed from the processor.
+// プラグインの画面。部品の見た目は UI/ 以下の共通部品が決め、このクラスは配置とプロセッサからの値の受け渡しだけを受け持つ
 class VoxChordAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            private juce::Timer
 {
@@ -40,23 +38,26 @@ public:
 private:
     void timerCallback() override;
 
+    // 各パネルの部品を作る
     void buildHeader();
     void buildHarmony();
     void buildMidi();
     void buildLevel();
 
+    // 各パネルの中の配置
     void layoutHeader (juce::Rectangle<int> panelBounds);
     void layoutHarmony (juce::Rectangle<int> panelBounds);
     void layoutMidi (juce::Rectangle<int> panelBounds);
     void layoutLevel (juce::Rectangle<int> panelBounds);
 
+    // タイマーで呼ぶ表示の更新
     void updateMidiState();
     void updateMeters();
     void updateStatusText();
     void updateGlideBoxFromParameter();
     void commitGlideBoxSelection();
 
-    // LookAndFeel is declared first so it outlives every component that reads it.
+    // LookAndFeel は使う部品より長く生きるように最初に宣言する
     electronica::ElectronicaLookAndFeel lookAndFeel;
     electronica::OrganicBackdrop backdrop;
 
@@ -68,6 +69,7 @@ private:
     electronica::SectionPanel levelPanel { "Level" };
     electronica::SectionPanel characterPanel { "Character" };
 
+    // ヘッダー
     juce::Label titleLabel;
     juce::Label versionLabel;
     voxchord::StolonGlyph glyph;
@@ -79,6 +81,7 @@ private:
     electronica::ParameterComboBox inputSourceBox { "Input", electronica::ParameterComboBox::CaptionPlacement::left };
     juce::TextButton panicButton { "PANIC" };
 
+    // Harmony パネル
     electronica::ParameterComboBox voiceCountBox { "Voices" };
     electronica::ParameterComboBox glideBox { "Glide" };
     electronica::ParameterComboBox characterTypeBox { "Type", electronica::ParameterComboBox::CaptionPlacement::left };
@@ -86,19 +89,21 @@ private:
     electronica::ParameterKnob spreadKnob;
     electronica::ParameterKnob dryWetKnob;
 
+    // MIDI パネルと Level パネル
     juce::Label midiNotesLabel;
     electronica::MiniKeyboard miniKeyboard;
     electronica::LevelMeter inputMeter;
     electronica::LevelMeter outputLeftMeter;
     electronica::LevelMeter outputRightMeter;
 
+    // Debug ビルドだけの診断の表示
 #if JUCE_DEBUG
     juce::Label pitchDebugLabel;
     juce::Label midiStatusLabel;
 #endif
 
 #if VoxChord_ENABLE_INSPECTOR
-    melatonin::Inspector inspector { *this, false }; // toggled with F12, Debug only
+    melatonin::Inspector inspector { *this, false }; // F12 で表示を切り替える
 #endif
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxChordAudioProcessorEditor)

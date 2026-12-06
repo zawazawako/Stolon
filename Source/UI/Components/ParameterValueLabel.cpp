@@ -8,6 +8,7 @@ namespace electronica
 {
 namespace
 {
+    // 形式ごとの数値の文字列。percent は 0..1 の値を 0〜100% で表す
     juce::String formatDecibels (float value)
     {
         return juce::String (value > 0.0f ? "+" : "") + juce::String (value, 1) + " dB";
@@ -28,6 +29,7 @@ ParameterValueLabel::ParameterValueLabel()
 {
     const auto& c = palette();
 
+    // クリックで入力できる。フォーカスが外れたら確定する
     setEditable (true, true, false);
     setJustificationType (juce::Justification::centred);
     setFont (type::value());
@@ -50,6 +52,7 @@ void ParameterValueLabel::attachTo (juce::AudioProcessorValueTreeState& state,
     refresh();
 }
 
+// パラメータの今の値を表示する
 void ParameterValueLabel::refresh()
 {
     if (apvts == nullptr || isBeingEdited())
@@ -59,9 +62,9 @@ void ParameterValueLabel::refresh()
     setText (formatted(), juce::dontSendNotification);
 }
 
+// 打ち込んだ値をパラメータに書き込む。読めない文字列なら元の表示に戻す
 void ParameterValueLabel::commit()
 {
-    // Ignore the text change we caused ourselves in refresh().
     if (updating || apvts == nullptr)
         return;
 
@@ -73,6 +76,7 @@ void ParameterValueLabel::commit()
         return;
     }
 
+    // 範囲に収めて書き込み、ホストに 1 回の操作として伝える
     if (auto* target = apvts->getParameter (parameter))
     {
         const auto& range = target->getNormalisableRange();
@@ -85,6 +89,7 @@ void ParameterValueLabel::commit()
     refresh();
 }
 
+// パラメータの値を表示の形式の文字列にする
 juce::String ParameterValueLabel::formatted() const
 {
     auto value = 0.0f;
@@ -103,6 +108,7 @@ juce::String ParameterValueLabel::formatted() const
     return {};
 }
 
+// 打ち込んだ文字列を数値にする。単位 (dB, %) と空白は無視し、数値として読めなければ false
 bool ParameterValueLabel::parse (const juce::String& text, float& value) const
 {
     auto cleaned = text.trim().toLowerCase();
@@ -121,6 +127,7 @@ bool ParameterValueLabel::parse (const juce::String& text, float& value) const
     if (end == raw.c_str() || *end != '\0' || errno == ERANGE || ! std::isfinite (parsed))
         return false;
 
+    // パラメータの単位に直す
     switch (valueFormat)
     {
         case ValueFormat::decibels: value = parsed; break;

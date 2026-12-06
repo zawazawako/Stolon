@@ -4,8 +4,8 @@
 
 namespace electronica
 {
-// One horizontal row: caption, linear slider, editable readout. Used for the
-// header gain controls, where a knob would cost more height than it earns.
+// 見出し、横長のスライダー、数値の欄を 1 行に並べた部品。パラメータにつなぐ。
+// ヘッダーのゲインに使う。ノブより高さを取らない
 class ParameterSlider final : public juce::Component
 {
 public:

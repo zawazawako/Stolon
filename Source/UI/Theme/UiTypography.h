@@ -6,8 +6,7 @@
 
 namespace electronica
 {
-// Type is deliberately not the star of this design: one plain sans, a small set
-// of sizes, restrained tracking (STOLON_UI_DESIGN_SPEC.md section 5.3).
+// 文字の書式。書体は既定のものだけを使い、大きさの種類を絞る
 namespace type
 {
     inline juce::Font productName (float height)
@@ -15,7 +14,7 @@ namespace type
         return juce::Font { juce::FontOptions { height } };
     }
 
-    // Small letterspaced uppercase, used for HARMONY / MIDI / LEVEL.
+    // パネルの題 (HARMONY, MIDI, LEVEL など)。小さい太字で字間を少し広げる
     inline juce::Font sectionTitle()
     {
         auto font = juce::Font { juce::FontOptions { 12.0f, juce::Font::bold } };
@@ -23,7 +22,7 @@ namespace type
         return font;
     }
 
-    // Group heading inside a section (e.g. CHARACTER).
+    // パネルの中のグループの題
     inline juce::Font groupTitle()
     {
         auto font = juce::Font { juce::FontOptions { 11.0f, juce::Font::bold } };
@@ -37,7 +36,7 @@ namespace type
     inline juce::Font meterUnit() { return juce::Font { juce::FontOptions { 11.5f } }; }
     inline juce::Font keyLabel()  { return juce::Font { juce::FontOptions { 10.5f } }; }
 
-    // Width of `text` in `font`, for layouts that must end exactly at a glyph edge.
+    // text を font で書いたときの幅。文字の端に合わせて配置するときに使う
     inline int widthOf (const juce::Font& font, const juce::String& text)
     {
         juce::GlyphArrangement arrangement;

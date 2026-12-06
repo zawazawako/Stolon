@@ -6,9 +6,7 @@
 
 namespace electronica
 {
-// Toggle bound to an APVTS parameter. Knows its own natural width, so a header
-// row can align several toggles to their glyph edges without the layout code
-// re-deriving the LookAndFeel tick metrics.
+// パラメータにつなぐチェックボックス
 class ParameterToggle final : public juce::ToggleButton
 {
 public:
@@ -19,7 +17,7 @@ public:
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, parameterId, *this);
     }
 
-    // Width at which the text ends exactly at the right edge.
+    // 文字の終わりがちょうど右端になる幅。チェックの寸法は LookAndFeel の描画と同じ式で求める
     int intrinsicWidth (int height) const
     {
         const auto fontHeight = juce::jmin (14.0f, static_cast<float> (height) * 0.72f);

@@ -6,14 +6,13 @@
 
 namespace electronica
 {
-// Read-only keyboard showing which notes are currently held. Repaints only when
-// the held set changes, so a sustained chord costs nothing per frame.
+// 押鍵を表示するだけの鍵盤。押鍵が変わったときだけ再描画する
 class MiniKeyboard final : public juce::Component
 {
 public:
     MiniKeyboard() = default;
 
-    static constexpr int firstNote = 36; // C2 in JUCE naming with middleC = 3
+    static constexpr int firstNote = 36; // 真ん中の C を C3 とする表記で C1
     static constexpr int lastNote = 84;
     static constexpr int maxActiveNotes = 16;
 

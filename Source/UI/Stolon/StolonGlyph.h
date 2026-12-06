@@ -4,9 +4,8 @@
 
 namespace voxchord
 {
-// Product mark for Stolon: one voice enters from the left and separates into
-// four slightly phase-shifted lines - a digital choir, not a waveform icon
-// (design spec section 9). Static geometry, rebuilt only on resize.
+// 製品名の横のマーク。左から来た 1 本の線が 4 本に分かれる。
+// 形はサイズが変わったときだけ作り直す
 class StolonGlyph final : public juce::Component
 {
 public:

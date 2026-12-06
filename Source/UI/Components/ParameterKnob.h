@@ -4,10 +4,8 @@
 
 namespace electronica
 {
-// Caption, rotary dial and editable readout as one unit, bound to an APVTS
-// parameter. Size hierarchy is expressed by the bounds the parent gives it plus
-// an optional inset, so a supporting control can read as smaller without any
-// change to its drawing code (design spec section 8.1).
+// 見出し、ノブ、数値の欄をまとめた部品。パラメータにつなぐ。
+// ノブの大きさは親が渡す領域で決まり、setKnobInset で小さくできる
 class ParameterKnob final : public juce::Component
 {
 public:

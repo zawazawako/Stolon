@@ -24,6 +24,7 @@ ParameterKnob::ParameterKnob (juce::AudioProcessorValueTreeState& state,
 
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, parameterId, dial);
 
+    // ダブルクリックで既定値に戻す
     if (auto* parameter = state.getParameter (parameterId))
         dial.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
 }
@@ -34,6 +35,7 @@ void ParameterKnob::setKnobInset (int inset)
     resized();
 }
 
+// 上に見出し、下に数値の欄、間の正方形にノブを置く
 void ParameterKnob::resized()
 {
     auto area = getLocalBounds();

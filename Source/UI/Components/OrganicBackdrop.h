@@ -4,14 +4,12 @@
 
 namespace electronica
 {
-// Faint background geometry: a few slow curves and two soft fields that give the
-// window an organic, non-corporate ground. Not a Component and not interactive:
-// the paths are rebuilt only when the window size changes and painted behind the
-// panels, always far below them in contrast (design spec section 10).
+// 背景の淡い装飾。上部を横切る 3 本の曲線と、隅にかかる 2 つの面。
+// Component ではなく、エディタの paint() から呼ぶ。形はウィンドウのサイズが変わったときだけ作り直す
 class OrganicBackdrop
 {
 public:
-    // Motif seed lets sibling products differ without new drawing code.
+    // motifSeed で曲線の位置を少しずらせる
     explicit OrganicBackdrop (int motifSeed = 0) : seed (motifSeed) {}
 
     void rebuild (juce::Rectangle<float> bounds);

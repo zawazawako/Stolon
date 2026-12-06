@@ -2,6 +2,7 @@
 
 namespace electronica
 {
+// ウィンドウのサイズに合わせて曲線と面の形を作る
 void OrganicBackdrop::rebuild (juce::Rectangle<float> bounds)
 {
     for (auto& path : curves)
@@ -16,8 +17,7 @@ void OrganicBackdrop::rebuild (juce::Rectangle<float> bounds)
     if (w < 10.0f || h < 10.0f)
         return;
 
-    // Three long curves crossing the upper band, each offset a little in phase:
-    // the same idea as the product glyph, at window scale.
+    // 上部を横切る 3 本の曲線。同じ形を少しずつ下にずらす
     for (size_t index = 0; index < curves.size(); ++index)
     {
         const auto offset = static_cast<float> (index) * h * 0.035f
@@ -33,9 +33,8 @@ void OrganicBackdrop::rebuild (juce::Rectangle<float> bounds)
                       w * 1.05f, h * 0.06f + offset);
     }
 
-    // Two soft fields anchored off-canvas in opposite corners. They are large
-    // and slow so that a panel edge crossing them reads as a gradient, not as a
-    // cut-out shape.
+    // 左下と右上の、ウィンドウの外から入り込む 2 つの面。
+    // 大きくゆるい形にして、パネルの縁で切れても切り抜きのように見えないようにする
     fields[0].startNewSubPath (-w * 0.22f, h * 0.34f);
     fields[0].cubicTo (w * 0.12f, h * 0.30f, w * 0.20f, h * 0.66f, w * 0.10f, h * 0.92f);
     fields[0].cubicTo (w * 0.05f, h * 1.06f, -w * 0.08f, h * 1.10f, -w * 0.22f, h * 1.12f);
@@ -47,6 +46,7 @@ void OrganicBackdrop::rebuild (juce::Rectangle<float> bounds)
     fields[1].closeSubPath();
 }
 
+// 面を塗り、その上に曲線を細く描く
 void OrganicBackdrop::paint (juce::Graphics& g) const
 {
     const auto& c = palette();

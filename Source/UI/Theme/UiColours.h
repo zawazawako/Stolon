@@ -4,44 +4,37 @@
 
 namespace electronica
 {
-// Shared palette for the Electronica plugin series. Components never hardcode a
-// colour: they read it from here, so a sibling product only has to install its
-// own Palette (different accent hue) to inherit the whole visual language.
-//
-// Design rules this palette encodes (STOLON_UI_DESIGN_SPEC.md section 5):
-//   - the main background is a very pale blue-gray, never pure white
-//   - accents are low-saturation teal, used only to carry state or value
-//   - text is dark enough to stay readable on a stage in daylight
-//   - decoration sits far below controls in contrast
+// UI の配色。部品は色を直接書かずにここから読む。
+// 背景は淡い青灰色で、アクセントは彩度の低い青緑。アクセントは値と状態を示すときだけ使う
 struct Palette
 {
-    juce::Colour background;     // window ground
-    juce::Colour panel;          // section fill, barely above the ground
-    juce::Colour panelTint;      // nested group fill (e.g. Character)
-    juce::Colour border;         // ordinary 1px separation
-    juce::Colour borderStrong;   // outline of something clickable
+    juce::Colour background;     // ウィンドウの背景
+    juce::Colour panel;          // パネルの塗り
+    juce::Colour panelTint;      // パネルの中のグループの塗り (Character)
+    juce::Colour border;         // 1px の区切り線
+    juce::Colour borderStrong;   // 操作できる部品の枠
 
-    juce::Colour textPrimary;    // values, product name, control text
-    juce::Colour textSecondary;  // captions, section titles, units
-    juce::Colour textDisabled;
+    juce::Colour textPrimary;    // 値、製品名、部品の文字
+    juce::Colour textSecondary;  // 見出し、パネルの題、単位
+    juce::Colour textDisabled;   // 無効な部品の文字
 
-    juce::Colour accent;         // value arcs, fills, active states
-    juce::Colour accentStrong;   // hover / focus / pressed
-    juce::Colour accentSoft;     // decoration, held-key wash
+    juce::Colour accent;         // ノブの値の弧、塗り、オンの状態
+    juce::Colour accentStrong;   // マウスが乗ったとき、フォーカス、押したとき
+    juce::Colour accentSoft;     // 背景の装飾、選択の背景
 
-    juce::Colour controlTrack;   // unfilled slider / arc track
-    juce::Colour knobBody;       // dial face
-    juce::Colour valueBox;       // editable value field
+    juce::Colour controlTrack;   // スライダーと弧の値のない部分
+    juce::Colour knobBody;       // ノブの盤面とスライダーのつまみ
+    juce::Colour valueBox;       // 数値を入力できる欄
 
-    juce::Colour keyWhite;       // keyboard naturals
-    juce::Colour keyBlack;       // keyboard sharps
+    juce::Colour keyWhite;       // 白鍵
+    juce::Colour keyBlack;       // 黒鍵
 
-    juce::Colour warning;        // meter upper band
-    juce::Colour danger;         // PANIC text, clip state
-    juce::Colour dangerSoft;     // PANIC fill
+    juce::Colour warning;        // メーターの上から 2〜3 番目
+    juce::Colour danger;         // PANIC の文字、CLIP、メーターの一番上
+    juce::Colour dangerSoft;     // PANIC の塗り
 };
 
-// Stolon / series default: pale blue-gray ground, muted teal accent.
+// 既定の配色
 inline Palette defaultPalette()
 {
     Palette p;
@@ -67,7 +60,7 @@ inline Palette defaultPalette()
     p.keyBlack      = juce::Colour (0xff3d4c55);
 
     p.warning       = juce::Colour (0xffc59a5e);
-    // Dark enough to stay readable as PANIC text on its own soft fill.
+    // PANIC の塗りの上でも文字が読める濃さ
     p.danger        = juce::Colour (0xff8a4b42);
     p.dangerSoft    = juce::Colour (0xffe4d0cb);
     return p;
@@ -82,11 +75,10 @@ namespace detail
     }
 }
 
-// Read the active palette. Called from paint(); returns a reference, no copy.
+// 今の配色。paint() から呼ぶのでコピーせず参照を返す
 inline const Palette& palette() noexcept { return detail::activePalette(); }
 
-// Installed once at startup by a product that wants a different accent hue.
-// Not thread-safe by design: call it before any editor exists.
+// 配色を差し替える。スレッドセーフではないので、エディタを作る前に呼ぶ
 inline void setPalette (const Palette& p) { detail::activePalette() = p; }
 
 } // namespace electronica
