@@ -1,9 +1,11 @@
+// Standalone のアプリ本体。JUCE の標準の Standalone に MIDI Mapping を足したもの
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 #include "MidiMappingPanel.h"
 
 namespace voxchord
 {
+// MIDI Mapping のウィンドウ。閉じても破棄せずに隠す
 struct MappingWindow final : juce::DocumentWindow
 {
     explicit MappingWindow (StandaloneMidi& m)
@@ -12,6 +14,9 @@ struct MappingWindow final : juce::DocumentWindow
     void closeButtonPressed() override { midi.cancelLearn(); setVisible (false); }
     StandaloneMidi& midi;
 };
+
+// Standalone のメインウィンドウ
+// MIDI 入力を受けて演奏用のメッセージだけをプラグインに渡し、Options に MIDI Mapping を足す
 class StandaloneWindow final : public juce::StandaloneFilterWindow, private juce::MidiInputCallback
 {
 public:
@@ -21,11 +26,15 @@ public:
           deviceAccess (getDeviceManager())
     {
         setLookAndFeel (&windowLookAndFeel);
+
+        // MIDI 入力のコールバックを標準の player から自分に替える
         getDeviceManager().removeMidiInputDeviceCallback ({}, &pluginHolder->player);
         getDeviceManager().addMidiInputDeviceCallback ({}, this);
+
         midi = std::make_unique<StandaloneMidi> (static_cast<VoxChordAudioProcessor&> (*getAudioProcessor()),
             deviceAccess, settings.getFile().getSiblingFile ("midi-mapping.xml"));
-        // JUCE has no extension hook for the private stock Options button.
+
+        // 標準の Options ボタンを隠し、自前のボタンに替える。JUCE には標準のボタンを差し替える方法がない
         for (auto* child : getChildren())
             if (auto* button = dynamic_cast<juce::TextButton*> (child))
                 if (button->getButtonText() == "Options") button->setVisible (false);
@@ -39,7 +48,7 @@ public:
         mappingWindow.reset();
         midi.reset();
         getDeviceManager().removeMidiInputDeviceCallback ({}, this);
-        // Holder teardown will remove its usual callback; leave its contract intact.
+        // pluginHolder は破棄のときに player のコールバックを外すので、登録した状態に戻しておく
         getDeviceManager().addMidiInputDeviceCallback ({}, &pluginHolder->player);
     }
     void resized() override
@@ -47,14 +56,19 @@ public:
         StandaloneFilterWindow::resized();
         options.setBounds (8, 6, 72, getTitleBarHeight() - 8);
     }
+
+    // MIDI Mapping のウィンドウを開く。初めて開くときに作る
     void showMapping()
     {
         if (! mappingWindow) mappingWindow = std::make_unique<MappingWindow> (*midi);
         mappingWindow->setVisible (true); mappingWindow->toFront (true);
     }
 private:
+    // ノブの CC などは渡さず、演奏用のメッセージだけをプラグインに渡す
     void handleIncomingMidiMessage (juce::MidiInput* input, const juce::MidiMessage& message) override
     { if (isPerformanceMidi (message)) pluginHolder->player.handleIncomingMidiMessage (input, message); }
+
+    // Options のメニュー。MIDI Mapping と Reset 以外は標準の処理に任せる
     void showOptions()
     {
         juce::PopupMenu menu;
@@ -68,7 +82,8 @@ private:
             if (result == 5) safe->showMapping();
             else if (result == 4)
             {
-                // Preserve processor identity while the mapping/dialog references it.
+                // 標準の Reset はプロセッサを作り直すが、MIDI Mapping がプロセッサを参照している
+                // ここではプロセッサはそのままにして、パラメータを既定値に戻す
                 safe->pluginHolder->stopPlaying();
                 for (auto* p : safe->getAudioProcessor()->getParameters()) p->setValueNotifyingHost (p->getDefaultValue());
                 safe->getAudioProcessor()->reset();
@@ -85,6 +100,7 @@ private:
     std::unique_ptr<MappingWindow> mappingWindow;
 };
 
+// JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP で標準のアプリの代わりに使う
 class StandaloneApp final : public juce::JUCEApplication
 {
 public:
@@ -92,12 +108,15 @@ public:
     const juce::String getApplicationVersion() override { return JucePlugin_VersionString; }
     bool moreThanOneInstanceAllowed() override { return true; }
     void anotherInstanceStarted (const juce::String&) override {}
+
+    // 起動。--midi-mapping なら MIDI Mapping のウィンドウも開く
     void initialise (const juce::String& commandLine) override
     {
        #if JUCE_DEBUG
         if (commandLine.contains ("--midi-mapping-preview") || commandLine.contains ("--ui-preview"))
         {
-            // No audio initialisation or physical MIDI input in UI verification.
+            // Debug だけ: 画面の確認用。オーディオも MIDI 入力も使わずにウィンドウだけを開く
+            // --midi-mapping-preview は MIDI Mapping の画面、--ui-preview はプラグインの画面
             previewProcessor = std::make_unique<VoxChordAudioProcessor>();
             previewDevices = std::make_unique<PreviewDevices>();
             previewMidi = std::make_unique<StandaloneMidi> (*previewProcessor, *previewDevices,
@@ -111,6 +130,8 @@ public:
             previewWindow->setVisible (true); return;
         }
        #endif
+
+        // 設定ファイルの名前は改名前の VoxChord のまま。変えると保存した設定が読めなくなる
         juce::PropertiesFile::Options opts;
         opts.applicationName = "VoxChord"; opts.filenameSuffix = ".settings"; opts.osxLibrarySubFolder = "Application Support";
         properties.setStorageParameters (opts);
@@ -124,12 +145,14 @@ public:
        #endif
         window.reset(); properties.saveIfNeeded();
     }
+    // 終了の前にプラグインの状態を保存する
     void systemRequestedQuit() override
     { if (window) window->pluginHolder->savePluginState(); quit(); }
 private:
     juce::ApplicationProperties properties;
     std::unique_ptr<StandaloneWindow> window;
    #if JUCE_DEBUG
+    // 画面の確認用。デバイスがない状態にする
     struct PreviewDevices final : MidiDevices
     {
         juce::Array<juce::MidiDeviceInfo> list() override { return {}; }

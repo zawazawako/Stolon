@@ -4,6 +4,7 @@
 
 namespace voxchord
 {
+// Standalone の MIDI Mapping の画面。デバイスを選び、パラメータごとに CC を割り当てる
 class MidiMappingPanel final : public juce::Component, private juce::Timer
 {
 public:
@@ -13,6 +14,8 @@ public:
         addAndMakeVisible (device); addAndMakeVisible (refresh);
         addAndMakeVisible (status);
         status.setFont (juce::FontOptions (13.0f));
+
+        // デバイスの選択。ID 1 は選択なし、2 以降は deviceList の番号 + 2
         device.onChange = [this]
         {
             const auto i = device.getSelectedId() - 2;
@@ -20,6 +23,8 @@ public:
             refreshDevices(); update();
         };
         refresh.onClick = [this] { refreshDevices(); midi.pollDevices(); update(); };
+
+        // パラメータごとの行
         for (int i = 0; i < mapping::targetCount; ++i)
         {
             auto& r = rows[i];
@@ -34,9 +39,12 @@ public:
             r.learn.onClick = [this, i] { if (midi.learningTarget() == i) midi.cancelLearn(); else midi.learn (i); update(); };
             r.clear.onClick = [this, i] { midi.clear (i); update(); };
         }
+
         refreshDevices(); update(); setSize (780, 380); startTimerHz (10);
     }
     ~MidiMappingPanel() override { midi.cancelLearn(); setLookAndFeel (nullptr); }
+
+    // タイトル・列の見出し・行の背景
     void paint (juce::Graphics& g) override
     {
         g.fillAll (electronica::palette().background);
@@ -50,6 +58,7 @@ public:
         for (int i = 0; i < mapping::targetCount; ++i)
         { g.setColour ((i % 2 == 0 ? electronica::palette().panel : electronica::palette().panelTint)); g.fillRoundedRectangle (20.0f, float (134 + 46 * i), float (getWidth() - 40), 42.0f, 5.0f); }
     }
+
     void resized() override
     {
         device.setBounds (20, 49, getWidth() - 135, 28);
@@ -64,6 +73,7 @@ public:
         }
     }
 private:
+    // デバイスの一覧を作り直し、選んでいるデバイスを表示する
     void refreshDevices()
     {
         deviceList = midi.devices(); device.clear (juce::dontSendNotification); device.addItem ("Select port", 1);
@@ -77,6 +87,8 @@ private:
         { device.addItem ("Saved device (disconnected)", deviceList.size() + 2); selected = deviceList.size() + 2; }
         device.setSelectedId (selected, juce::dontSendNotification);
     }
+
+    // 状態の表示と各行の割り当てを更新する
     void update()
     {
         const auto notice = midi.status();
@@ -94,6 +106,8 @@ private:
             r.learn.setEnabled (midi.isConnected()); r.clear.setEnabled (assigned);
         }
     }
+
+    // 表示を更新し、Learn で CC が届いたら割り当てる。ほかのパラメータと CC が重なるときは確認する
     void timerCallback() override
     {
         if (! isShowing()) return;
@@ -110,11 +124,13 @@ private:
             {
                 if (! safe) return;
                 safe->confirming = false;
+                // 確認の間に割り当てやデバイスの構成が変わっていたら何もしない
                 if (safe->midi.learnRevision() != revision) return;
                 if (result != 0) safe->midi.acceptLearn (true); else safe->midi.cancelLearn();
                 safe->update();
             }));
     }
+
     struct Row { juce::Label name, channel, cc; juce::ComboBox mode; juce::TextButton learn, clear; };
     StandaloneMidi& midi;
     electronica::ElectronicaLookAndFeel lookAndFeel;

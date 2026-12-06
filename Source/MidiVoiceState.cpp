@@ -18,6 +18,7 @@ namespace
     }
 }
 
+// すべての押鍵を消す
 void MidiVoiceState::reset() noexcept
 {
     for (auto& voice : voices)
@@ -26,6 +27,7 @@ void MidiVoiceState::reset() noexcept
     ageCounter = 0;
 }
 
+// 声部数の上限より後ろのスロットを空ける
 void MidiVoiceState::enforceVoiceLimit (int voiceLimit) noexcept
 {
     const auto limit = clampVoiceLimit (voiceLimit);
@@ -34,8 +36,10 @@ void MidiVoiceState::enforceVoiceLimit (int voiceLimit) noexcept
         clearVoice (voices[static_cast<size_t> (index)]);
 }
 
+// MIDI メッセージ 1 つで押鍵を更新する
 void MidiVoiceState::handleMidiMessage (const juce::MidiMessage& message, int voiceLimit) noexcept
 {
+    // ベロシティ 0 のノートオンは isNoteOff の側に入る
     if (message.isNoteOn())
     {
         noteOn (message.getNoteNumber(), message.getFloatVelocity(), voiceLimit);
@@ -48,10 +52,12 @@ void MidiVoiceState::handleMidiMessage (const juce::MidiMessage& message, int vo
         return;
     }
 
+    // CC 123・120・121 は押鍵をすべて消す
     if (message.isAllNotesOff() || message.isAllSoundOff() || message.isResetAllControllers())
         reset();
 }
 
+// スロットごとの押鍵のノート番号。空きは -1
 MidiVoiceState::NoteSnapshot MidiVoiceState::getActiveNotes() const noexcept
 {
     NoteSnapshot notes {};
@@ -66,10 +72,12 @@ MidiVoiceState::NoteSnapshot MidiVoiceState::getActiveNotes() const noexcept
     return notes;
 }
 
+// 押鍵をスロットに割り当てる
 void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexcept
 {
     const auto limit = clampVoiceLimit (voiceLimit);
 
+    // 同じ音がすでに鳴っていれば、そのスロットを使い続ける
     for (int index = 0; index < limit; ++index)
     {
         auto& voice = voices[static_cast<size_t> (index)];
@@ -84,6 +92,7 @@ void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexc
         }
     }
 
+    // 空いているスロットを探す
     int selectedIndex = -1;
 
     for (int index = 0; index < limit; ++index)
@@ -95,6 +104,7 @@ void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexc
         }
     }
 
+    // 空きがなければ、音程の最も近い声部を奪う。同じ距離なら古いほう
     if (selectedIndex < 0)
     {
         auto bestDistance = std::numeric_limits<int>::max();
@@ -114,6 +124,7 @@ void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexc
         }
     }
 
+    // 選んだスロットに新しい音を入れる
     auto& voice = voices[static_cast<size_t> (selectedIndex)];
     voice.active = true;
     voice.midiNote = midiNote;
@@ -128,6 +139,7 @@ void MidiVoiceState::noteOn (int midiNote, float velocity, int voiceLimit) noexc
     voice.age = ++ageCounter;
 }
 
+// その音のスロットを空ける
 void MidiVoiceState::noteOff (int midiNote) noexcept
 {
     for (auto& voice : voices)

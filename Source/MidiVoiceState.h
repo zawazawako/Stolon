@@ -7,6 +7,7 @@
 
 namespace voxchord
 {
+// 押鍵 1 つ分の状態。今読まれているのは active・midiNote・age だけ
 struct MidiVoice
 {
     bool active = false;
@@ -22,11 +23,12 @@ struct MidiVoice
     std::uint64_t age = 0;
 };
 
+// MIDI の押鍵を声部のスロットに割り当てる
 class MidiVoiceState final
 {
 public:
     static constexpr int maxVoices = 8;
-    using NoteSnapshot = std::array<int, maxVoices>;
+    using NoteSnapshot = std::array<int, maxVoices>; // スロットごとのノート番号。空きは -1
 
     void reset() noexcept;
     void enforceVoiceLimit (int voiceLimit) noexcept;
@@ -40,7 +42,7 @@ private:
     void clearVoice (MidiVoice& voice) noexcept;
 
     std::array<MidiVoice, maxVoices> voices {};
-    std::uint64_t ageCounter = 0;
+    std::uint64_t ageCounter = 0; // ノートオンのたびに増える。age の比較に使う
 };
 
 } // namespace voxchord

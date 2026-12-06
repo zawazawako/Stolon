@@ -4,6 +4,7 @@ namespace voxchord
 {
 namespace
 {
+    // 値の表示: 0〜1 を % で、dB は小数 1 桁で
     juce::String formatPercent (float value, int)
     {
         return juce::String (juce::roundToInt (value * 100.0f)) + "%";
@@ -22,6 +23,7 @@ namespace
     }
 }
 
+// Character の選択肢の番号 (0〜3) を、エンジンが使うモード番号 (1〜4) に変える
 int characterModeGuiIndexToInternalMode (int guiIndex) noexcept
 {
     switch (guiIndex)
@@ -36,6 +38,7 @@ int characterModeGuiIndexToInternalMode (int guiIndex) noexcept
     return juce::jlimit (1, 4, guiIndex + 1);
 }
 
+// プラグインのパラメータを登録する
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
     using Layout = juce::AudioProcessorValueTreeState::ParameterLayout;
@@ -52,11 +55,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         juce::AudioParameterIntAttributes()
             .withStringFromValueFunction ([] (int value, int) { return juce::String (value); })));
 
-    // "Retune" = Lead Tune snap speed / Retune Speed (directions/0708_9.md).
-    // Parameter ID stays `tune` for state compatibility; only the display
-    // name changes. Deliberately not given an on-screen knob (one-screen UI
-    // principle): the default 1.0 = instant hard-tune snap is the intended
-    // live behaviour, and the value stays host-automatable for the rest.
+    // Retune: Lead Tune が音程を合わせる速さ。1.0 ですぐに合わせる。ID は保存データのために tune のまま
+    // ライブでは既定の 1.0 を使うので画面にノブは置かない。ほかの値はホストから設定できる
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         ParameterID { ParameterIDs::tune, 1 },
         "Retune",
@@ -121,7 +121,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         "Input Source",
         juce::StringArray { "Auto", "Input 1", "Input 2", "Mix 1+2" },
         0,
-        // Only Standalone uses it, so hosts should not offer it for automation.
+        // Standalone でしか使わないので、ホストのオートメーションには出さない
         juce::AudioParameterChoiceAttributes().withAutomatable (false)));
 
     layout.add (std::make_unique<juce::AudioParameterBool> (
@@ -134,11 +134,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         "Mono Out",
         false));
 
-    // Formerly the High Quality (PSOLA) / Classic engine switch. Since 0.6.13
-    // the harmony always uses PSOLA and this value is ignored; the parameter
-    // stays registered, unchanged, so saved states and sessions still load
-    // (directions/2026-12-01-remove-engine-switch.md). Not automatable, so hosts
-    // do not offer a control that does nothing.
+    // 以前の PSOLA と Classic の切り替え。0.6.13 からハーモニーは常に PSOLA で、この値は使わない
+    // 保存データとセッションを読めるように登録だけ残す。効かない操作をホストに出さないようオートメーションから外す
     layout.add (std::make_unique<juce::AudioParameterBool> (
         ParameterID { ParameterIDs::psolaEnabled, 1 },
         "High Quality",

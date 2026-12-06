@@ -4,6 +4,7 @@
 
 namespace voxchord
 {
+// メーターに出すピークと CLIP 表示。オーディオスレッドが書き、UI が読む
 class LevelMeterState final
 {
 public:
@@ -17,6 +18,7 @@ public:
         outputRightClipped.store (false, std::memory_order_relaxed);
     }
 
+    // ブロックごとのピークを書く。CLIP 表示は一度立つと消すまで残る
     void publish (float newInputPeak, float newOutputLeftPeak, float newOutputRightPeak) noexcept
     {
         inputPeak.store (newInputPeak, std::memory_order_relaxed);
@@ -33,6 +35,7 @@ public:
             outputRightClipped.store (true, std::memory_order_relaxed);
     }
 
+    // 以下は UI からの読み出し
     float getInputPeak() const noexcept
     {
         return inputPeak.load (std::memory_order_relaxed);
