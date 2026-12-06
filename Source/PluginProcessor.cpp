@@ -118,15 +118,19 @@ void VoxChordAudioProcessor::changeProgramName (int index, const juce::String& n
     juce::ignoreUnused (index, newName);
 }
 
+// 再生開始前の初期化
 void VoxChordAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    midiVoices.reset();
+    // ブロック長は 1 以上にする
     samplesPerBlock = juce::jmax (1, samplesPerBlock);
+
+    // processBlock で使うメモリはここで確保する
     choirEngine.prepare (sampleRate, samplesPerBlock);
-    meters.reset();
     dryBuffer.setSize (2, samplesPerBlock, false, false, true);
     wetBuffer.setSize (2, samplesPerBlock, false, false, true);
     tunedLeadBuffer.setSize (2, samplesPerBlock, false, false, true);
+
+    // スムーザーを現在のパラメータ値で初期化
     dryWetSmoothed.reset (sampleRate, 0.02);
     dryWetSmoothed.setCurrentAndTargetValue (getDryWet());
     leadTuneDryMixSmoothed.reset (sampleRate, 0.012);
@@ -139,11 +143,18 @@ void VoxChordAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     outputGainSmoothed.setCurrentAndTargetValue (getOutputGain());
     monoOutputSmoothed.reset (sampleRate, 0.012);
     monoOutputSmoothed.setCurrentAndTargetValue (getMonoOutputEnabled() ? 1.0f : 0.0f);
+
+    // 押鍵とメーターのリセット
+    midiVoices.reset();
+    meters.reset();
+
+    // UI とホストへの通知
     publishMidiSnapshot();
     publishPitchSnapshot();
     setLatencySamples (0);
 }
 
+// 状態のリセット(メモリは解放しない)
 void VoxChordAudioProcessor::reset()
 {
     midiVoices.reset();
@@ -152,10 +163,12 @@ void VoxChordAudioProcessor::reset()
     wetBuffer.clear();
     tunedLeadBuffer.clear();
     meters.reset();
+
     publishMidiSnapshot();
     publishPitchSnapshot();
 }
 
+// 再生停止後にメモリを解放
 void VoxChordAudioProcessor::releaseResources()
 {
     reset();
@@ -164,25 +177,23 @@ void VoxChordAudioProcessor::releaseResources()
     tunedLeadBuffer.setSize (0, 0);
 }
 
+// 入力も出力もモノかステレオなら対応する
 bool VoxChordAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto input = layouts.getMainInputChannelSet();
     const auto output = layouts.getMainOutputChannelSet();
 
-    if (! isMonoOrStereo (input))
-        return false;
-
-    if (! isMonoOrStereo (output))
-        return false;
-
-    return true;
+    return isMonoOrStereo (input) && isMonoOrStereo (output);
 }
 
+// 毎ブロック呼ばれるメイン処理
 void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                            juce::MidiBuffer& midiMessages)
 {
+    // この関数を抜けるまで極小な float を 0 に丸める
     juce::ScopedNoDenormals noDenormals;
 
+    // 診断: MIDI 信号が届いているか
     const auto midiEventCount = midiMessages.getNumEvents();
     midiProcessBlockCounter.fetch_add (1, std::memory_order_relaxed);
     midiLastBlockEventCount.store (midiEventCount, std::memory_order_relaxed);
@@ -196,45 +207,67 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     const auto samples = buffer.getNumSamples();
     const auto outputChannels = juce::jmin (getTotalNumOutputChannels(), buffer.getNumChannels());
 
+    // PANIC が押されたら全体をリセット
     if (panicRequested.exchange (false, std::memory_order_acq_rel))
     {
-        midiVoices.reset();
-        choirEngine.resetRatioClampHitCount();
+        reset();
+
         publishMidiActivity (MidiActivity::panic);
         publishMidiSnapshot();
     }
 
+    // 声部数の上限を超えた声部を止める
     const auto voiceLimit = getVoiceLimit();
     midiVoices.enforceVoiceLimit (voiceLimit);
-    auto position = 0;
+
+    int position = 0; // どこまでブロックを処理したか
     auto inputPeak = 0.0f;
 
     for (const auto metadata : midiMessages)
     {
-        // Only these three-byte channel messages affect the instrument. Inspect
-        // the view first: constructing a MidiMessage for SysEx may allocate.
+        // 3 バイトのメッセージだけを扱う。
+        // SysEx は MidiMessage にすると確保が起きるので先にバイト列で判定する
         if (metadata.numBytes != 3)
             continue;
 
-        const auto type = metadata.data[0] & 0xf0;
-        if ((type != 0x80 && type != 0x90 && type != 0xb0)
-            || metadata.data[1] >= 0x80 || metadata.data[2] >= 0x80)
+        const int type = metadata.data[0] & 0xf0;
+        // 0x80=ノートオフ・0x90=ノートオン・0xb0=コントロール
+        if (type != 0x80 && type != 0x90 && type != 0xb0)
             continue;
 
+        // データバイトは 0〜127。外れていれば壊れたメッセージ
+        if (metadata.data[1] >= 0x80 || metadata.data[2] >= 0x80)
+            continue;
+
+        // CC は全音停止 (120)・コントローラーのリセット (121)・全ノートオフ (123) だけ通す
         if (type == 0xb0 && metadata.data[1] != 120
                         && metadata.data[1] != 121 && metadata.data[1] != 123)
             continue;
 
+        // イベントの手前までを今の押鍵のまま処理する
         const auto eventPosition = juce::jlimit (position, samples, metadata.samplePosition);
-        inputPeak = juce::jmax (inputPeak, processAudioRange (buffer, position, eventPosition - position));
+        const auto rangeInputPeak = processAudioRange (buffer, position, eventPosition - position);
+        inputPeak = juce::jmax (inputPeak, rangeInputPeak);
         position = eventPosition;
+
         const auto message = metadata.getMessage();
-        midiVoices.handleMidiMessage (message, voiceLimit);
-        publishMidiActivity (message.isNoteOn() ? MidiActivity::noteOn
-                             : message.isNoteOff() ? MidiActivity::noteOff : MidiActivity::allNotesOff);
+        midiVoices.handleMidiMessage (message, voiceLimit); // 押鍵の状態を更新
+
+        // UI の MIDI 表示を更新
+        auto activity = MidiActivity::allNotesOff;
+        if (message.isNoteOn())
+            activity = MidiActivity::noteOn;
+        else if (message.isNoteOff())
+            activity = MidiActivity::noteOff;
+
+        publishMidiActivity (activity);
     }
 
-    inputPeak = juce::jmax (inputPeak, processAudioRange (buffer, position, samples - position));
+    // 最後のイベントからブロックの終わりまでを処理する
+    const auto lastRangeInputPeak = processAudioRange (buffer, position, samples - position);
+    inputPeak = juce::jmax (inputPeak, lastRangeInputPeak);
+
+    // UI への通知
     publishMidiSnapshot();
     publishPitchSnapshot();
 
@@ -522,6 +555,8 @@ VoxChordAudioProcessor::InputSource VoxChordAudioProcessor::getInputSource() con
     return static_cast<InputSource> (index);
 }
 
+// buffer の指定区間でハーモニーを作り入力を出力で上書きする
+// 戻り値はメーター用の入力の最大値
 float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffer,
                                                 int startSample, int numSamples) noexcept
 {

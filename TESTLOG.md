@@ -1,5 +1,28 @@
 # VoxChord Test Log
 
+## 0.7.4 Panic resets the whole processor; readability pass on PluginProcessor.cpp
+
+Date: 2026-12-07
+
+Branch: `refactor/readability` (from main at bc75849).
+
+Implementation status:
+
+- Panic: the pending request in `processBlock()` now calls `reset()` instead of `midiVoices.reset()` and `choirEngine.resetRatioClampHitCount()`. Held notes, engine history (detector, tracker, shifters, Lead Tune state, clamp count), the three scratch buffers, meters and GUI snapshots are cleared. Buffers are not freed. User decision: Panic is pressed when input or output has gone wrong, so it should restore the whole state.
+- `prepareToPlay()`: statements regrouped into blocks with headings (allocation, smoothers, state reset, notifications). `midiVoices.reset()` and `meters.reset()` moved after allocation. No other order change.
+- `processBlock()`: nested ternary for the MIDI activity rewritten as if / else. Each `processAudioRange()` call moved out of `jmax` onto its own line. The combined byte filter split into three `if` checks with the same conditions. `type` is an explicit `int`.
+- `isBusesLayoutSupported()`: three returns folded into one expression with the same result.
+- Japanese comments: function heads, block headings, and reasons that are not visible in the code. Some English comments were replaced by them.
+- CMake: `/utf-8` for MSVC, so BOM-less UTF-8 sources with Japanese comments compile without C4819. This triggers one full rebuild.
+- Unchanged: parameter IDs, plugin codes, DSP, MIDI handling, latency, saved-state format.
+
+Build status:
+
+- Release build by user. Agent ran the Release test executables: `VoxChordProcessorTests` (Failures: 0) and `VoxChordMidiMappingTests` (Failures: 0).
+- The version bump to 0.7.4 was made after that build; rebuild to embed it.
+
+User check (2026-12-07): Release Standalone, PANIC while playing: no problem heard.
+
 ## 0.7.3 Lead Tune note hysteresis 20 cents by default
 
 Date: 2026-12-06

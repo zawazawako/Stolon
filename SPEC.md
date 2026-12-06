@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
-Last updated: 2026-12-06
-Project version: 0.7.3
-Status: 0.7.3 (after the 0.7.0 first public beta), Electronica UI system
+Last updated: 2026-12-07
+Project version: 0.7.4
+Status: 0.7.4 (after the 0.7.0 first public beta), Electronica UI system
 
-This document describes the current VoxChord 0.7.3 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.7.4 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -25,7 +25,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.7.3`
+- CMake project version: `0.7.4`
 - Main target: `VoxChord`
 - Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).
@@ -76,7 +76,7 @@ Documentation split:
 - Implements `VoxChordAudioProcessor`.
 - Owns APVTS, MIDI state, choir DSP, dry/wet buffers, pitch/debug snapshots, and level meters.
 - Accepts MIDI, does not produce MIDI, and is not a MIDI effect.
-- Handles Panic through an atomic request consumed at the start of `processBlock()`.
+- Handles Panic through an atomic request consumed at the start of `processBlock()`. Panic calls `reset()` (since 0.7.4): held notes, DSP history (detector, tracker, shifters, Lead Tune state, clamp count), scratch buffers, meters and GUI snapshots are cleared without freeing buffers.
 - Selects mono vocal input, applies input gain, renders wet harmony and optional tuned lead, mixes dry/wet, applies output gain, then publishes meters.
 - VST3 uses channel 0/L as the vocal input; only Standalone uses (and shows) the `inputSource` selector. `usesInputSourceSelection()` (true only for `wrapperType_Standalone`) is the single predicate both the DSP and the editor use.
 - Debug startup self tests are disabled by default. They can be re-enabled in code for pitch detector or pitch shifter diagnostics.
@@ -160,7 +160,7 @@ Input/output:
 
 Per-block flow:
 
-1. Apply pending Panic request.
+1. Apply pending Panic request (a full `reset()`).
 2. Split processing at supported MIDI event sample positions and at scratch-buffer capacity. Apply each MIDI event after rendering the preceding samples; events at the block end affect subsequent audio.
 3. Select mono vocal input for the current processing interval.
 4. Apply smoothed Input Gain and replace non-finite input samples with zero before they reach DSP history.
@@ -180,7 +180,7 @@ Buffer and lifecycle handling:
 - MIDI handling accepts validated three-byte Note On/Off and CC 120/121/123 messages. SysEx and unrelated events are skipped before constructing an owning `MidiMessage`, avoiding heap operations in the callback.
 - Host `reset()` clears voices, DSP history, meters and GUI snapshots without freeing buffers; `releaseResources()` additionally releases processor scratch buffers.
 - Pitch-detector timeout/confirmation counters saturate at their decision thresholds. MIDI allocation ages use unsigned 64-bit counters.
-- Existing MIDI channel-agnostic note allocation and envelope-based Panic/note release remain unchanged.
+- MIDI note allocation is channel-agnostic and notes release through their envelopes. Panic does not wait for the envelopes: it resets the engine (since 0.7.4).
 
 Smoothing:
 
