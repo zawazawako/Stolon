@@ -10,6 +10,7 @@ namespace
 {
     constexpr double kPi = 3.14159265358979323846;
 
+    // 分析の印の決め方。プロセス全体の設定で、prepare() が読む
     std::atomic<int> psolaMarkRuleSetting { static_cast<int> (PsolaMarkRule::correlation) };
 
     inline std::int64_t absDistance (std::int64_t a, std::int64_t b) noexcept
@@ -38,6 +39,7 @@ PsolaMarkRule getPsolaMarkRule() noexcept
     return static_cast<PsolaMarkRule> (psolaMarkRuleSetting.load (std::memory_order_relaxed));
 }
 
+// 粒の最大幅とレイテンシを最悪の値から決め、リングを確保する
 void PsolaShifter::prepare (double sampleRate,
                             float minInputF0Hz,
                             float minPitchRatio,
@@ -58,9 +60,8 @@ void PsolaShifter::prepare (double sampleRate,
     const auto widestFromCap = maxPeriodSamples * static_cast<double> (grainCapPeriods);
     auto widest = std::max (maxPeriodSamples, std::min (widestFromRatio, widestFromCap));
 
-    // The ring must hold the constant latency plus one full grain behind the
-    // emit point; clamp the grain width if an extreme configuration would
-    // exceed it (keeps indexing valid at the cost of gaps in that case).
+    // リングにはレイテンシの分と粒 1 つ分が入る必要がある。
+    // 極端な設定では粒の幅をここで抑える。その場合は粒の間に隙間ができる
     const auto ringBudget = static_cast<double> (ringSize) * 0.45;
     widest = std::min (widest, ringBudget / 4.0);
 
@@ -75,11 +76,10 @@ void PsolaShifter::prepare (double sampleRate,
     olaRing.assign (ringSize, 0.0f);
     windowSumRing.assign (ringSize, 0.0f);
 
-    // Peak search runs on a ~700 Hz one-pole lowpass so formant ripple on real
-    // voices cannot pull marks off the glottal cycle (directions/0708_5.md).
+    // 山の探索は約 700 Hz の 1 次ローパスを通した信号で行う。実際の声ではフォルマントの山で印が声門の周期からずれるため
     guideCoefficient = 1.0f - std::exp (static_cast<float> (-2.0 * kPi * 700.0 / sampleRateHz));
 
-    // ~15 ms voiced/unvoiced crossfade (directions/0708_8.md).
+    // 有声と無声のクロスフェードは約 15 ms
     voicedSmoothingCoefficient = 1.0f - std::exp (static_cast<float> (-1.0 / (0.015 * sampleRateHz)));
 
     markRule = getPsolaMarkRule();
@@ -88,6 +88,7 @@ void PsolaShifter::prepare (double sampleRate,
     reset();
 }
 
+// リングと状態を消す。印の統計は残す
 void PsolaShifter::reset() noexcept
 {
     std::fill (inputRing.begin(), inputRing.end(), 0.0f);
@@ -122,21 +123,20 @@ void PsolaShifter::setVoicedAmount (float amount) noexcept
 void PsolaShifter::setInputPitchHz (float f0Hz) noexcept
 {
     if (f0Hz <= 0.0f)
-        return; // unvoiced / not yet detected: hold the previous period
+        return; // 無声か、まだ検出していない。前の周期を保つ
 
     auto period = std::clamp (sampleRateHz / static_cast<double> (f0Hz),
                               minPeriodSamples,
                               maxPeriodSamples);
 
-    // Slew-limit the period (+/-8% per block) so momentary detector jumps
-    // cannot modulate the mark spacing into low-frequency artifacts
-    // (directions/0708_5.md item 2).
+    // 周期の変化は 1 回あたり ±8% までにする。検出器が一瞬飛んだときに印の間隔が揺れ、低い周波数の雑音になるため
     if (inputPeriodSamples > 0.0)
         period = std::clamp (period, inputPeriodSamples * 0.92, inputPeriodSamples * 1.08);
 
     inputPeriodSamples = period;
 }
 
+// 粒の左半分の幅 H = max(P, min(出力の周期, cap × P))
 int PsolaShifter::currentGrainHalfWidth() const noexcept
 {
     const auto periodOut = inputPeriodSamples / static_cast<double> (currentRatio);
@@ -151,16 +151,15 @@ int PsolaShifter::rightHalfWidthFor (int leftHalfWidth) const noexcept
     return std::max (8, static_cast<int> (std::lround (rightFactor * static_cast<float> (leftHalfWidth))));
 }
 
+// 探索の範囲が書き込み済みになった分析の印を確定し、storedMarks に足す
 void PsolaShifter::finalizeAnalysisMarksUpTo() noexcept
 {
     const auto searchHalf = std::clamp (static_cast<int> (inputPeriodSamples * 0.25), 2, searchHalfMax);
 
-    // A finalized mark only guarantees the peak-search context; whether the
-    // grain around it is fully written is checked at placement time instead
-    // (directions/0708_1.md item 1: folds the search lookahead into the
-    // grain's own extraction wait).
+    // 確定に要るのは山の探索の範囲だけ。粒の範囲が書き込み済みかは置くときに確かめる
     while (writePos > static_cast<std::int64_t> (std::llround (nextMarkGuess)) + searchHalf + 1)
     {
+        // 印の位置を決める。相関で決まらなければガイドの最大値
         const auto guess = static_cast<std::int64_t> (std::llround (nextMarkGuess));
         auto best = markRule == PsolaMarkRule::correlation ? bestCorrelatedPeak (guess, searchHalf)
                                                            : std::int64_t { -1 };
@@ -178,6 +177,7 @@ void PsolaShifter::finalizeAnalysisMarksUpTo() noexcept
         if (static_cast<double> (absDistance (best, guess)) > markSlipFraction * inputPeriodSamples)
             ++markStats.slips;
 
+        // 新しい印を足す。いっぱいなら最も古い印を捨てる
         if (storedMarkCount < maxStoredMarks)
         {
             storedMarks[storedMarkCount++] = best;
@@ -195,8 +195,7 @@ void PsolaShifter::finalizeAnalysisMarksUpTo() noexcept
     }
 }
 
-// The rule before 0.6.9: the strongest positive value of the lowpassed guide
-// in the search window. Still used where no correlation is available.
+// 探索の範囲でガイドが最大になる位置。0.6.9 より前の規則で、相関が使えないときに使う
 std::int64_t PsolaShifter::strongestGuidePeak (std::int64_t guess, int searchHalf) const noexcept
 {
     auto best = guess;
@@ -219,25 +218,24 @@ std::int64_t PsolaShifter::strongestGuidePeak (std::int64_t guess, int searchHal
     return best;
 }
 
-// Among the tallest local maxima of the guide inside the search window, the
-// one whose preceding period of input looks most like the period preceding the
-// previous mark. Restricting the choice to guide peaks keeps marks anchored to
-// the waveform (a free correlation search drifted by up to 0.15 period within a
-// note); comparing whole periods of the raw input decides between near-equal
-// peaks, such as the glottal peak and a strong first-formant peak about 0.2
-// period later in an open "a" (directions/2026-11-30-psola-mark-correlation.md).
-// Only past samples are compared, so the mark is final as early as before.
-// Returns -1 when no correlation is usable.
+// 探索の範囲にあるガイドの高い山のうち、直前 1 周期の入力が前の印の直前 1 周期と最も似ているもの。
+// 候補をガイドの山に限るのは、印を波形に固定するため。自由に相関を探すと、1 つの音の中で最大 0.15 周期ずれた。
+// 1 周期分の入力を比べるのは、高さの近い山を見分けるため。
+// 例えば開いた「あ」では、声門の山の約 0.2 周期後に第 1 フォルマントの強い山がある。
+// 比べるのは過去のサンプルだけなので、印が確定する時刻は最大値の規則と変わらない。
+// 相関が使えなければ -1 を返す
 std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept
 {
     const auto length = static_cast<int> (std::lround (inputPeriodSamples));
 
+    // 前の印がない、比べる過去が足りない、前の印がリングに残っていない
     if (lastAnalysisMark < 0 || length < 2
         || lastAnalysisMark - length < 0
         || guess - searchHalf - length < 0
         || writePos - (lastAnalysisMark - length) >= static_cast<std::int64_t> (ringSize) / 2)
         return -1;
 
+    // 候補: ガイドの極大のうち高いもの maxMarkCandidates 個を、高い順に並べて持つ
     std::int64_t candidates[maxMarkCandidates] = {};
     float heights[maxMarkCandidates] = {};
     int count = 0;
@@ -250,7 +248,6 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
                && value > guideRing[static_cast<size_t> ((p + 1) & ringMask)]))
             continue;
 
-        // Keep the tallest maxMarkCandidates, sorted by height (descending).
         if (count < maxMarkCandidates)
             ++count;
         else if (value <= heights[maxMarkCandidates - 1])
@@ -272,6 +269,7 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     if (count == 0)
         return -1;
 
+    // 基準: 前の印の直前 1 周期のエネルギー
     const auto referenceStart = lastAnalysisMark - length;
     auto referenceEnergy = 0.0;
 
@@ -284,6 +282,7 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     if (referenceEnergy <= 1.0e-12)
         return -1;
 
+    // 候補ごとに直前 1 周期と基準との正規化相関を求め、最も高いものを選ぶ
     auto best = std::int64_t { -1 };
     auto bestHeight = 0.0f;
     auto bestScore = -2.0;
@@ -318,19 +317,17 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     if (bestScore < minMarkCorrelation)
         return -1;
 
-    // Consistency alone can keep marks on a minor peak for a whole note (8 % of
-    // steady marks on the recordings, e.g. after an onset). Move to the tallest
-    // peak when it is clearly dominant; near-equal peaks keep the consistent one.
-    // Once moved, the tallest peak is also the most consistent, so it does not flip back.
+    // 相関だけでは、音の頭などで低い山に乗った印が音の終わりまでそこに残る。録音では安定した印の 8 % だった。
+    // 最も高い山がはっきり高ければそちらに移る。高さが近ければ相関の高いほうを保つ。
+    // 移った後は最も高い山が最も相関も高くなるので、元には戻らない
     if (best != candidates[0] && heights[0] >= markReanchorRatio * bestHeight)
         return candidates[0];
 
     return best;
 }
 
-// Loudness compensation: downshift gaps (duty < 1) and upshift comb thinning
-// both lower the wet RMS relative to unison; compensate per grain from the
-// duty cycle / ratio (empirically calibrated, directions/0708_5.md item 3).
+// 粒ごとの音量の補正。下げたときの粒の隙間 (duty < 1) と、上げたときに倍音がまばらになることで wet の RMS が下がる。
+// duty か比から補正する。係数は実測で合わせた
 float PsolaShifter::grainGainFor (int leftHalfWidth, int rightHalfWidth, double periodOut) const noexcept
 {
     if (periodOut <= 1.0)
@@ -344,7 +341,7 @@ float PsolaShifter::grainGainFor (int leftHalfWidth, int rightHalfWidth, double 
     else if (currentRatio > 1.0f)
         gain = std::pow (currentRatio, 0.35f);
 
-    return std::min (gain, 2.2f); // cap ~ +6.8 dB
+    return std::min (gain, 2.2f); // 上限は約 +6.8 dB
 }
 
 void PsolaShifter::placeGrain (std::int64_t analysisMark,
@@ -353,15 +350,10 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
                                int rightHalfWidth,
                                float gain) noexcept
 {
-    // Two-piece Hann: continuous at k = 0 (peak 1); the shorter right half
-    // trades spectral sharpness for lookahead (directions/0708_3.md item 1).
+    // 窓は左右で幅の違う Hann。k = 0 で 1 になり、そこでつながる。
     //
-    // The grain is deposited at the *fractional* synthesis position: rounding
-    // the synthesis grid to integers modulates the grain spacing with a
-    // sawtooth at the grid's beat rate against the sample clock, which shows
-    // up as low-frequency sidebands at incommensurate ratios
-    // (directions/0708_5.md item 2). Window and content are both evaluated at
-    // the fractional offset (linear interpolation on the content).
+    // 粒は合成の印の小数の位置に置く。整数に丸めると粒の間隔がのこぎり波状に揺れ、割り切れない比で低い側帯波が出る。
+    // 窓と中身はどちらも小数のずれの位置で求め、中身は線形補間する
     const auto invLeft = 1.0f / static_cast<float> (leftHalfWidth);
     const auto invRight = 1.0f / static_cast<float> (rightHalfWidth);
     const auto baseIndex = static_cast<std::int64_t> (std::floor (synthesisMark));
@@ -369,13 +361,13 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
 
     for (auto j = -leftHalfWidth; j <= rightHalfWidth + 1; ++j)
     {
-        const auto k = static_cast<float> (j) - fraction; // offset from the fractional mark
+        const auto k = static_cast<float> (j) - fraction; // 小数の位置の印からのずれ
 
         if (k < static_cast<float> (-leftHalfWidth) || k > static_cast<float> (rightHalfWidth))
             continue;
 
         const auto destinationIndex = baseIndex + j;
-        const auto sourceFloor = analysisMark + j - 1; // analysisMark + k lies in [sourceFloor, sourceFloor + 1]
+        const auto sourceFloor = analysisMark + j - 1; // analysisMark + k は sourceFloor と sourceFloor + 1 の間にある
 
         if (destinationIndex < 0 || sourceFloor < 0)
             continue;
@@ -394,6 +386,7 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
     }
 }
 
+// 置ける分析の印がある所まで合成の印を進め、粒を出力のリングに足す
 void PsolaShifter::placeReadyGrains() noexcept
 {
     if (storedMarkCount == 0)
@@ -402,12 +395,9 @@ void PsolaShifter::placeReadyGrains() noexcept
     const auto leftHalfWidth = currentGrainHalfWidth();
     const auto rightHalfWidth = rightHalfWidthFor (leftHalfWidth);
 
-    // A mark is placeable once its whole grain is inside the written input;
-    // only the right (future) half needs waiting for (mark + Hr < writePos).
-    // Synthesis marks do not wait for the nearest mark to become placeable;
-    // they use the nearest *placeable* one, and the P/2 loop bound below
-    // guarantees that mark is within half a period of the synthesis position
-    // (directions/0708_1.md item 2, 0708_2.md item 1, 0708_3.md item 1).
+    // 粒の全体が書き込み済みになった印だけが置ける。待つのは右半分だけ (mark + Hr < writePos)。
+    // 合成の印は最も近い印が置けるようになるのを待たず、置ける印のうち最も近いものを使う。
+    // 下のループを P/2 で止めるので、その印は合成の印から半周期以内にある
     auto placeableCount = storedMarkCount;
 
     while (placeableCount > 0 && storedMarks[placeableCount - 1] + rightHalfWidth >= writePos)
@@ -423,11 +413,10 @@ void PsolaShifter::placeReadyGrains() noexcept
 
     const auto periodOut = std::max (2.0, inputPeriodSamples / static_cast<double> (currentRatio));
 
-    // Bound P/2 (not P): guarantees a placeable mark within half a period of
-    // every synthesis position, so grain content age averages zero and unison
-    // reduces to exact reconstruction (directions/0708_2.md item 1).
+    // P ではなく P/2 で止める。どの合成の印にも半周期以内に置ける印があり、粒の中身の遅れが平均 0 になる
     while (nextSynthMark <= static_cast<double> (newestPlaceable) + inputPeriodSamples * 0.5)
     {
+        // 置ける印のうち合成の印に最も近いもの
         const auto synthesisMark = static_cast<std::int64_t> (std::llround (nextSynthMark));
 
         auto nearest = storedMarks[0];
@@ -450,11 +439,13 @@ void PsolaShifter::placeReadyGrains() noexcept
     }
 }
 
+// 1 サンプル書くごとに、印の確定と粒の配置を進める
 void PsolaShifter::onSampleWritten() noexcept
 {
     if (inputPeriodSamples <= 0.0)
         return;
 
+    // 最初の印は、粒の左半分と探索の範囲が 0 より後ろに収まる位置から探す
     if (nextMarkGuess < 0.0)
         nextMarkGuess = static_cast<double> (maxGrainHalfWidth + searchHalfMax + 2);
 
@@ -462,6 +453,7 @@ void PsolaShifter::onSampleWritten() noexcept
     placeReadyGrains();
 }
 
+// 入力を書き込み、レイテンシの分だけ前の位置から出力を取り出す
 void PsolaShifter::processBlock (const float* input, float* output, int numSamples) noexcept
 {
     auto blockInputEnergy = 0.0f;
@@ -469,6 +461,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
 
     for (int i = 0; i < numSamples; ++i)
     {
+        // 入力とガイドをリングに書く
         inputRing[static_cast<size_t> (writePos & ringMask)] = input[i];
         guideState += guideCoefficient * (input[i] - guideState);
         guideRing[static_cast<size_t> (writePos & ringMask)] = guideState;
@@ -485,6 +478,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
             continue;
         }
 
+        // 足した窓の和で割って取り出し、そのセルを空ける
         const auto cell = static_cast<size_t> (emitPosition & ringMask);
         const auto windowSum = windowSumRing[cell];
 
@@ -494,19 +488,17 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
         olaRing[cell] = 0.0f;
         windowSumRing[cell] = 0.0f;
 
-        // D4 (directions/0708_8.md): crossfade to the latency-matched dry
-        // input while unvoiced (consonants/breath are not pitch-shifted).
-        // The makeup gain only applies to the shifted (voiced) branch.
+        // 無声の間は、同じ遅れの dry にクロスフェードする。子音や息のピッチは変えない。
+        // 音量の正規化のゲインはピッチを変えた側にだけかける
         const auto dryDelayed = inputRing[cell];
         voicedSmoothedAmount += voicedSmoothingCoefficient * (voicedTargetAmount - voicedSmoothedAmount);
         output[i] = shifted * agcGain * voicedSmoothedAmount
                   + dryDelayed * (1.0f - voicedSmoothedAmount);
     }
 
-    // Slow loudness normalization (see header): smooth block energies with a
-    // ~250 ms time constant and steer the makeup gain toward input RMS parity.
-    // Open loop (energy measured pre-gain), so it cannot pump. Frozen while
-    // unvoiced so consonant statistics don't steer the voiced gain.
+    // 遅い音量の正規化。ブロックのエネルギーを時定数約 250 ms で平滑化し、ゲインを入力と同じ RMS になる値に近づける。
+    // 出力のエネルギーはゲインをかける前に測る開ループなので、ポンピングしない。
+    // 無声の間は止める。子音の音量で有声のゲインを動かさないため
     if (numSamples > 0 && voicedTargetAmount > 0.5f)
     {
         const auto n = static_cast<float> (numSamples);

@@ -17,6 +17,7 @@ namespace voxchord
 {
 namespace
 {
+    // プロセス全体の設定。検出器が prepare() で読む
     std::atomic<int> yinKernelSetting { static_cast<int> (YinKernel::fft) };
 } // namespace
 
@@ -41,8 +42,7 @@ YinKernel getYinKernel() noexcept
     return static_cast<YinKernel> (yinKernelSetting.load (std::memory_order_relaxed));
 }
 
-// The loop moved verbatim from SimpleChoirEngine::SimplePitchDetector::detectPitchYin()
-// (0.6.2): float accumulation in index order, so results are bit-identical.
+// 0.6.2 の検出器のループをそのまま移したもの。float でインデックス順に足すので、結果はビット単位で一致する
 void computeYinDifferenceReference (const float* frame, int frameLength, int maxTau, float* difference) noexcept
 {
     difference[0] = 0.0f;
@@ -62,6 +62,7 @@ void computeYinDifferenceReference (const float* frame, int frameLength, int max
     }
 }
 
+// SSE2 版。SSE2 がなければ reference で計算する
 void computeYinDifferenceSimd (const float* frame, int frameLength, int maxTau, float* difference) noexcept
 {
    #if VOXCHORD_YIN_HAS_SSE2
@@ -79,6 +80,7 @@ void computeYinDifferenceSimd (const float* frame, int frameLength, int maxTau, 
         auto acc3 = _mm_setzero_ps();
         int i = 0;
 
+        // 16 サンプルずつ、4 本の累算器に足す
         for (; i + 16 <= count; i += 16)
         {
             const auto d0 = _mm_sub_ps (_mm_loadu_ps (a + i),      _mm_loadu_ps (b + i));
@@ -91,12 +93,14 @@ void computeYinDifferenceSimd (const float* frame, int frameLength, int maxTau, 
             acc3 = _mm_add_ps (acc3, _mm_mul_ps (d3, d3));
         }
 
+        // 残りを 4 サンプルずつ
         for (; i + 4 <= count; i += 4)
         {
             const auto d = _mm_sub_ps (_mm_loadu_ps (a + i), _mm_loadu_ps (b + i));
             acc0 = _mm_add_ps (acc0, _mm_mul_ps (d, d));
         }
 
+        // 累算器とレーンを決まった順に足し、端数の 0〜3 サンプルを足す
         const auto acc = _mm_add_ps (_mm_add_ps (acc0, acc1), _mm_add_ps (acc2, acc3));
         alignas (16) float lanes[4];
         _mm_store_ps (lanes, acc);
@@ -127,8 +131,8 @@ struct YinDifferenceFft::Impl
     {
     }
 
-    // Smallest order with 2^order >= 2 * frameLength, so N >= frameLength + maxTau
-    // for every allowed maxTau and the circular correlation never wraps.
+    // 2^order >= 2 × frameLength となる最小の order。どの maxTau でも N >= frameLength + maxTau なので、
+    // 循環相関が折り返さない
     static int orderFor (int frameLengthToUse)
     {
         int result = 1;
@@ -148,6 +152,7 @@ struct YinDifferenceFft::Impl
 YinDifferenceFft::YinDifferenceFft() = default;
 YinDifferenceFft::~YinDifferenceFft() = default;
 
+// この frameLength 用の FFT と作業用の配列を作る。同じ長さで作ってあれば何もしない
 void YinDifferenceFft::prepare (int frameLength)
 {
     if (isPreparedFor (frameLength))
@@ -161,6 +166,8 @@ bool YinDifferenceFft::isPreparedFor (int frameLength) const noexcept
     return impl != nullptr && impl->frameLength == frameLength;
 }
 
+// d(tau) = (先頭 frameLength - tau 個の 2 乗和) + (末尾 frameLength - tau 個の 2 乗和) - 2 r(tau)。
+// r は自己相関で、FFT で求める
 void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau, float* difference) noexcept
 {
     if (! isPreparedFor (frameLength))
@@ -173,7 +180,7 @@ void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau,
     auto* work = impl->work.data();
     const auto size = impl->size;
 
-    // 1. Prefix sums of the squared samples (double).
+    // 2 乗の累積和を double で求める
     prefix[0] = 0.0;
     for (int k = 0; k < frameLength; ++k)
     {
@@ -181,11 +188,11 @@ void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau,
         prefix[static_cast<size_t> (k + 1)] = prefix[static_cast<size_t> (k)] + x * x;
     }
 
-    // 2. Zero-padded frame.
+    // フレームをゼロ詰めする
     std::copy (frame, frame + frameLength, work);
     std::fill (work + frameLength, work + 2 * size, 0.0f);
 
-    // 3-5. r(tau) = IFFT(|FFT(x)|^2): bins 0 .. N/2 are interleaved (re, im).
+    // r(tau) = IFFT(|FFT(x)|^2)。ビン 0 .. N/2 は re と im が交互に並ぶ
     impl->fft.performRealOnlyForwardTransform (work, true);
     for (int k = 0; k <= size / 2; ++k)
     {
@@ -194,9 +201,9 @@ void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau,
         work[2 * k] = re * re + im * im;
         work[2 * k + 1] = 0.0f;
     }
-    impl->fft.performRealOnlyInverseTransform (work); // JUCE scales the inverse by 1/N
+    impl->fft.performRealOnlyInverseTransform (work); // JUCE の逆変換は 1/N 倍されている
 
-    // 6. d(tau) = eHead + eTail - 2 r(tau).
+    // d(tau) を組み立てる。桁落ちで負になった値は 0 にする
     const auto total = prefix[static_cast<size_t> (frameLength)];
     difference[0] = 0.0f;
     for (int tau = 1; tau <= maxTau; ++tau)

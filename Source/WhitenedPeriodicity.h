@@ -2,24 +2,21 @@
 
 #include <memory>
 
-// Whitened periodicity d'w for test tools only (directions/2026-12-04-w0-whitening-record.md).
+// 白色化した周期性 d'w。テスト用の道具だけが使う。
 //
-// The frame is Hann-windowed and zero-padded to 2 x frameLength, its power
-// spectrum is weighted per band (Klapuri 2006, 30 triangular bands, nu = 0.33),
-// and the inverse transform gives an autocorrelation. Dividing by the window's
-// own autocorrelation (Boersma 1993) gives rho(tau); d_w = max(0, 1 - rho) goes
-// through the same cumulative-mean normalisation as the detector's CMNDF.
+// フレームに Hann 窓をかけて 2 × frameLength にゼロ詰めし、パワースペクトルに帯域ごとの重みをかける。
+// 帯域は Klapuri 2006 の三角形の 30 帯域で、nu = 0.33。逆変換で自己相関を得て、
+// 窓自身の自己相関で割ると rho(tau) になる (Boersma 1993)。
+// d_w = max(0, 1 - rho) に検出器の CMNDF と同じ累積平均の正規化をかける。
 //
-//  - flat: every band gain is 1 (a check of the scale against the detector's d').
-//  - cut:  only a band holding more than q = 0.10 of the total band power is
-//          attenuated: its power excess over q x total shrinks to the power nu in
-//          dB. No band is ever raised.
+//  - flat: どの帯域のゲインも 1。検出器の d' とスケールが合うかの確認用
+//  - cut:  全帯域の電力の q = 0.10 を超える帯域だけを弱める。q × 全体を超えた分を dB で nu 倍に縮める。
+//          強める帯域はない
 //
-// The detector never reads d'w; it is written to the frame log only.
+// 検出器は d'w を読まない。フレームのログに書くだけ。
 //
-// Realtime safety: prepare() allocates (not on the audio thread). compute() does
-// not allocate or lock; the JUCE fallback FFT uses ~32 KB of stack per transform
-// at 4096 points, as in YinDifferenceFft.
+// prepare() はメモリを確保するので、オーディオスレッドでは呼ばない。compute() は確保もロックもしない。
+// JUCE のフォールバックの FFT は YinDifferenceFft と同じく、4096 点で 1 回あたり約 32 KB のスタックを使う。
 
 namespace voxchord
 {
@@ -32,12 +29,12 @@ public:
     WhitenedPeriodicity (const WhitenedPeriodicity&) = delete;
     WhitenedPeriodicity& operator= (const WhitenedPeriodicity&) = delete;
 
-    // Allocates; not on the audio thread.
+    // メモリを確保するので、オーディオスレッドでは呼ばない
     void prepare (int frameLength, double analysisRateHz);
     bool isPreparedFor (int frameLength) const noexcept;
 
-    // Writes dPrimeW[0] = 1 and dPrimeW[tau] for tau = 1 .. maxTau. Entries above
-    // maxTau are not written. Not prepared for this frame length: fills 1.
+    // dPrimeW[0] = 1 と tau = 1 .. maxTau の dPrimeW[tau] を書く。maxTau より上は書かない。
+    // この frameLength で prepare していなければ 1 で埋める
     void compute (const float* frame, int frameLength, int maxTau, bool cut, float* dPrimeW) noexcept;
 
 private:

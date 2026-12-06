@@ -3,47 +3,33 @@
 #include <cstdint>
 #include <vector>
 
-// Experimental TD-PSOLA pitch shifter (branch exp/d3-psola, phase D3 trial).
+// TD-PSOLA のピッチシフター。モノラルの 1 声部ぶんで、ハーモニーの声部ごとに 1 つ使う。
+// メモリは prepare() でだけ確保する。processBlock() は確保もロックもしない。
 //
-// Streaming, single-voice, mono. All memory is allocated in prepare(); the
-// process path is allocation-free, lock-free and exception-free so the class
-// could later be hosted on the audio thread (realtime-rules compliant).
+// 仕組み。時間は伸縮せず、ピッチだけを変える
+//  - 分析の印: 入力の周期 P ごとに置く。位置は「前の印 + P」の ±P/4 の範囲で探す。
+//    約 700 Hz のローパスを通したガイドの山のうち高いもの最大 4 つから、
+//    直前 1 周期の入力が前の印の直前 1 周期と最もよく相関するものを選ぶ。
+//    ただし最も高い山がそれより 1.25 倍以上高ければ、最も高い山を選ぶ。
+//    前の印や山がないとき、相関が 0.5 未満のときは、ガイドの最大値の位置にする。
+//  - 合成の印: 同じ時間軸に、出力の周期 P / 比 ごとに置く。
+//  - 合成の印ごとに、最も近い分析の印のまわりを Hann 窓で切り出し、窓と一緒に出力のリングに足す。
+//    出力は足した窓の和で割って正規化する。
+//  - 粒の左半分の幅 H = max(P, min(出力の周期, cap × P))。右半分の幅は rightHalfWidthFactor × H。
+//    cap = 1 は低レイテンシで、比が 1 / (1 + rightHalfWidthFactor) より下だと粒の間に隙間ができる。
+//    cap >= 1 / minRatio なら隙間はできないが、レイテンシとにじみが増える。
 //
-// Algorithm outline (classic pitch-scale-only TD-PSOLA, time scale = 1):
-//  - Analysis pitch marks are laid down one input period apart. Each mark is
-//    refined within a +/- period/4 search window around (previous mark + P):
-//    among the (up to 4) tallest local maxima of a ~700 Hz lowpassed guide,
-//    take the one whose preceding period of input best correlates with the
-//    period preceding the previous mark, unless the tallest candidate is at
-//    least 1.25x taller (directions/2026-11-30-psola-mark-correlation.md).
-//    Without a usable correlation (no previous mark, no candidate, best
-//    correlation < 0.5) the strongest guide peak is taken.
-//  - Synthesis marks are laid down one *output* period (inputPeriod / ratio)
-//    apart on the same timeline.
-//  - For every synthesis mark the nearest finalized analysis mark is windowed
-//    (Hann, half-width H) from the input ring and overlap-added into an output
-//    accumulation ring together with the window itself; emitted samples are
-//    normalized by the accumulated window sum.
-//  - Grain half-width H = max(inputPeriod, min(outputPeriod, cap * inputPeriod)).
-//    cap = 1 gives the low-latency mode (gaps appear below ratio 0.5);
-//    cap >= 1/minRatio gives the quality mode (no gaps, more latency + smear).
-//
-// Latency is constant per prepare() configuration:
-//    latency = Hlmax + Hrmax + Pmax/2 + margin (margin = 64 samples)
-// where Hr = rightHalfWidthFactor * Hl (two-piece Hann window; factor 1.0 is
-// the symmetric case). Worst-case values must be chosen up front
-// (minInputF0Hz, minPitchRatio). The peak search lookahead is folded into the
-// grain's extraction wait, and the Pmax/2 term pays for mark-phase
-// quantization so every synthesis mark can use a mark within half a period of
-// its position (content age averages zero; unison is exact reconstruction).
-// Shrinking the right (future) half trades spectral sharpness for latency.
-// See directions/0708_1.md, 0708_2.md and 0708_3.md.
+// レイテンシは prepare() の設定ごとに一定:
+//    latency = 左半分の最大 + 右半分の最大 + 最長の周期 / 2 + 64
+// 最悪の値は minInputF0Hz と minPitchRatio で前もって決める。
+// 山の探索に要る先読みは、粒の右半分を待つ間に済む。
+// 最長の周期 / 2 の分があるので、どの合成の印も半周期以内にある分析の印を使える。粒の中身の遅れは平均 0 になる。
+// 右半分を短くすると、スペクトルの鋭さと引き換えにレイテンシが減る。
 
 namespace voxchord
 {
-// How analysis marks are refined (process-wide test setting, not a user
-// parameter; read by PsolaShifter::prepare()). highestPeak is the rule before
-// 0.6.9, kept for comparisons (VoxChordReplay --psola-marks).
+// 分析の印の決め方。ユーザーのパラメータではなくテスト用のプロセス全体の設定で、prepare() が読む。
+// highestPeak は 0.6.9 より前の規則で、比較のために残している (VoxChordReplay --psola-marks)
 enum class PsolaMarkRule
 {
     highestPeak = 0,
@@ -54,17 +40,18 @@ const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept;
 void setPsolaMarkRule (PsolaMarkRule rule) noexcept;
 PsolaMarkRule getPsolaMarkRule() noexcept;
 
-// Diagnostics only (never read by the audio path): counts since prepare(). reset() keeps them.
+// 診断: 分析の印の数。音声の処理は読まない。prepare() からの数で、reset() では消えない
 struct PsolaMarkStats
 {
-    uint32_t marks = 0;      // analysis marks finalized
-    uint32_t fallbacks = 0;  // marks taken by the strongest-peak rule under PsolaMarkRule::correlation
-    uint32_t slips = 0;      // marks more than 0.1 period away from (previous mark + P)
+    uint32_t marks = 0;      // 確定した分析の印
+    uint32_t fallbacks = 0;  // correlation の規則のもとで、ガイドの最大値で決めた印
+    uint32_t slips = 0;      // 予測した位置 (前の印 + P) から 0.1 周期より離れた印
 };
 
 class PsolaShifter final
 {
 public:
+    // minInputF0Hz と minPitchRatio はレイテンシを決める最悪の値。grainCapInputPeriods は上の cap
     void prepare (double sampleRate,
                   float minInputF0Hz,
                   float minPitchRatio,
@@ -72,21 +59,21 @@ public:
                   float rightHalfWidthFactor = 1.0f);
     void reset() noexcept;
 
-    // ratio > 1 shifts up. Clamped to [1/16, 8]. Takes effect per grain.
+    // 比が 1 より大きいと上げる。1/16〜8 に収める。次に置く粒から効く
     void setTargetPitchRatio (float ratio) noexcept;
 
-    // Detected input fundamental in Hz; <= 0 holds the previous value.
+    // 検出した入力の基本周波数。0 以下なら前の値を保つ
     void setInputPitchHz (float f0Hz) noexcept;
 
-    // D4 voiced/unvoiced split (directions/0708_8.md): 1 = fully voiced
-    // (pitch-shifted output), 0 = unvoiced (latency-matched dry passthrough,
-    // consonants/breath are not shifted). Crossfaded per sample (~15 ms).
+    // 有声と無声の切り替え。1 はピッチを変えた音、0 はレイテンシを合わせた dry をそのまま出す。
+    // 子音や息のピッチは変えない。約 15 ms でクロスフェードする
     void setVoicedAmount (float amount) noexcept;
 
     void processBlock (const float* input, float* output, int numSamples) noexcept;
 
     int getLatencySamples() const noexcept { return latencySamples; }
 
+    // 診断
     const PsolaMarkStats& getMarkStats() const noexcept { return markStats; }
     void resetMarkStats() noexcept { markStats = {}; }
 
@@ -102,37 +89,36 @@ private:
     int rightHalfWidthFor (int leftHalfWidth) const noexcept;
     float grainGainFor (int leftHalfWidth, int rightHalfWidth, double periodOut) const noexcept;
 
-    static constexpr int ringSizePow2 = 17; // 131072 samples (~3 s @ 44.1 kHz)
+    static constexpr int ringSizePow2 = 17; // 131072 サンプル。44.1 kHz で約 3 秒
     static constexpr int ringSize = 1 << ringSizePow2;
     static constexpr int ringMask = ringSize - 1;
     static constexpr int maxStoredMarks = 16;
     static constexpr float absoluteMinRatio = 1.0f / 16.0f;
     static constexpr float absoluteMaxRatio = 8.0f;
 
-    // Mark correlation (directions/2026-11-30-psola-mark-correlation.md).
-    // 4 candidates: on the 2026-11-30 recordings (106 take x note cells) the
-    // same result as no limit, while 2 left two cells above 2 % slips; it also
-    // bounds the cost in unvoiced stretches (up to 92 guide maxima per window).
-    // 0.5: the best correlation of steady voiced marks stayed above 0.93 at the
-    // 1st percentile, so only unvoiced frames and transitions fall back.
-    // 1.25: re-anchor to the tallest candidate when it is at least this much
-    // taller than the most consistent one. It cut marks away from the
-    // strongest-peak marks (> 0.15 period, where that rule was stable) from
-    // 7.9 % to 2.4 % with no cell above 2 % slips; 1.5 left 3.6 %.
+    // 分析の印を相関で選ぶときの定数。値は 2026-11-30 の録音 (テイクと音の組が 106) で決めた
+    // - 候補 4 つ: 制限なしと同じ結果。2 つではずれが 2 % を超える組が 2 つ残った。
+    //   無声の区間での計算量も抑える。1 つの範囲にガイドの山が最大 92 ある
+    // - 0.5: 安定した有声の印では、最良の相関が下位 1 % でも 0.93 を超えた。
+    //   ガイドの最大値に戻るのは無声のフレームと音の変わり目だけ
+    // - 1.25: 最も高い山が、最も相関の高い山よりこれだけ高ければ最も高い山に移る。
+    //   最大値の規則が安定していた所で、その印から 0.15 周期より離れた印が 7.9 % から 2.4 % に減った。
+    //   ずれが 2 % を超える組はなかった。1.5 では 3.6 % 残った
+    // - markSlipFraction: 診断で slips と数える距離。周期に対する割合
     static constexpr int maxMarkCandidates = 4;
     static constexpr double minMarkCorrelation = 0.5;
     static constexpr float markReanchorRatio = 1.25f;
     static constexpr double markSlipFraction = 0.1;
 
     std::vector<float> inputRing;
-    std::vector<float> guideRing; // ~700 Hz one-pole lowpass of the input; peak search runs on this
+    std::vector<float> guideRing; // 入力に約 700 Hz の 1 次ローパスをかけたもの。山の探索に使う
     std::vector<float> olaRing;
     std::vector<float> windowSumRing;
     std::int64_t storedMarks[maxStoredMarks] = {};
     int storedMarkCount = 0;
 
     double sampleRateHz = 44100.0;
-    double inputPeriodSamples = 0.0;   // 0 until the first voiced pitch arrives
+    double inputPeriodSamples = 0.0;   // 最初に有声のピッチが来るまで 0
     double minPeriodSamples = 32.0;
     double maxPeriodSamples = 512.0;
     float currentRatio = 1.0f;
@@ -140,10 +126,8 @@ private:
     float rightFactor = 1.0f;
     float guideCoefficient = 0.1f;
     float guideState = 0.0f;
-    // Slow loudness normalization (~250 ms): matches wet RMS to input RMS so
-    // material-dependent spectral-envelope loss (high targets on dark voices)
-    // is compensated adaptively; the per-grain static gain stays as the fast
-    // first-order term (directions/0708_7.md).
+    // 遅い音量の正規化 (約 250 ms)。wet の RMS を入力の RMS に合わせる。
+    // 暗い声を高く上げたときのように、素材によって変わる音量の低下を補う。粒ごとの固定のゲインは別にかける
     float agcInputEnergy = 0.0f;
     float agcOutputEnergy = 0.0f;
     float agcGain = 1.0f;
@@ -154,10 +138,11 @@ private:
     int searchHalfMax = 0;
     int latencySamples = 0;
 
-    std::int64_t writePos = 0;         // absolute count of samples written
-    double nextMarkGuess = -1.0;       // absolute position of next analysis mark
-    double nextSynthMark = -1.0;       // absolute position of next synthesis mark
-    std::int64_t lastAnalysisMark = -1; // previous finalized analysis mark (-1 = none)
+    // 位置はすべて reset() から数えたサンプルの通し番号
+    std::int64_t writePos = 0;         // 書き込んだサンプルの数
+    double nextMarkGuess = -1.0;       // 次の分析の印の予測位置
+    double nextSynthMark = -1.0;       // 次の合成の印の位置
+    std::int64_t lastAnalysisMark = -1; // 直前に確定した分析の印。-1 はなし
     PsolaMarkRule markRule = PsolaMarkRule::correlation;
     PsolaMarkStats markStats;
 };

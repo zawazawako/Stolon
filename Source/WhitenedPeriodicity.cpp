@@ -11,17 +11,16 @@ namespace voxchord
 {
 namespace
 {
-    // Klapuri, "Multiple Fundamental Frequency Estimation by Summing Harmonic
-    // Amplitudes", ISMIR 2006, section 2.1: bands b = 1 .. 30 with triangular power
-    // responses from c_{b-1} to c_{b+1}, c_b = 229 (10^((b+1)/21.4) - 1) Hz, and
-    // gains sigma_b^(nu - 1) with nu = 0.33, interpolated linearly between centres.
-    constexpr int bandCount = 30;           // bands 1 .. 30; edges c_0 .. c_31
+    // 帯域は Klapuri, "Multiple Fundamental Frequency Estimation by Summing Harmonic
+    // Amplitudes", ISMIR 2006 の 2.1 節のもの。帯域 b = 1 .. 30 は c_{b-1} から c_{b+1} までの
+    // 三角形の電力応答を持ち、c_b = 229 (10^((b+1)/21.4) - 1) Hz。
+    // 論文のゲインは sigma_b^(nu - 1)、nu = 0.33 で、中心周波数の間を線形補間する
+    constexpr int bandCount = 30;           // 帯域 1 .. 30。端は c_0 .. c_31
     constexpr double whiteningNu = 0.33;
-    // cut only (not in the paper; directions/2026-12-04-w0-whitening-record.md, an
-    // estimate from the proposal's section 4.3): bands above this share of the
-    // total band power are attenuated, no band is raised.
+    // cut だけで使う値で、論文にはない。全帯域の電力に対してこの割合を超えた帯域だけを弱め、強める帯域はない
     constexpr double cutReferenceShare = 0.10;
 
+    // 帯域 b の中心周波数 c_b
     double bandCentreHz (int b) noexcept
     {
         return 229.0 * (std::pow (10.0, (b + 1) / 21.4) - 1.0);
@@ -43,12 +42,12 @@ struct WhitenedPeriodicity::Impl
           gainFrac (static_cast<size_t> (size / 2 + 1), 0.0f),
           work (static_cast<size_t> (2 * size), 0.0f)
     {
-        // 1. Periodic Hann window.
+        // 周期的な Hann 窓
         const auto w = static_cast<double> (frameLength);
         for (int n = 0; n < frameLength; ++n)
             window[static_cast<size_t> (n)] = static_cast<float> (0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * n / w));
 
-        // 2. a[0] / a[tau], a = the window's autocorrelation.
+        // 窓の自己相関 a から a[0] / a[tau] を求める。tau は frameLength / 2 まで
         std::vector<double> a (static_cast<size_t> (frameLength / 2 + 1), 0.0);
         for (size_t tau = 0; tau < a.size(); ++tau)
         {
@@ -64,7 +63,7 @@ struct WhitenedPeriodicity::Impl
         for (size_t tau = 0; tau < a.size(); ++tau)
             windowNorm[tau] = a[tau] > 0.0 ? static_cast<float> (a[0] / a[tau]) : 0.0f;
 
-        // 3-4. Bin -> band tables. Edges c_0 .. c_31.
+        // ビンから帯域への表。端は c_0 .. c_31
         std::array<double, bandCount + 2> edge {};
         for (int b = 0; b <= bandCount + 1; ++b)
             edge[static_cast<size_t> (b)] = bandCentreHz (b);
@@ -74,8 +73,8 @@ struct WhitenedPeriodicity::Impl
             const auto f = k * analysisRateHz / size;
             const auto index = static_cast<size_t> (k);
 
-            // Power to bands: f in [c_b, c_{b+1}) gives (1 - frac) to band b and frac
-            // to band b + 1; shares for b = 0 and b = 31 are dropped.
+            // 電力の振り分け。c_b <= f < c_{b+1} なら帯域 b に (1 - frac)、帯域 b + 1 に frac を足す。
+            // 帯域 0 と 31 に入った分は使わない
             if (f >= edge.front() && f < edge.back())
             {
                 int b = 0;
@@ -86,7 +85,7 @@ struct WhitenedPeriodicity::Impl
                                                       / (edge[static_cast<size_t> (b + 1)] - edge[static_cast<size_t> (b)]));
             }
 
-            // Gain interpolation between band centres; the end gains hold outside c_1 .. c_30.
+            // ゲインは中心周波数の間で補間する。c_1 .. c_30 の外は端の帯域のゲインのまま
             if (f <= edge[1])
             {
                 gainLower[index] = 1;
@@ -109,7 +108,7 @@ struct WhitenedPeriodicity::Impl
         }
     }
 
-    // N = 2 x frameLength (Klapuri's zero-padding to twice the frame).
+    // N は 2 × frameLength 以上の最小の 2 のべき。Klapuri と同じくフレームの 2 倍にゼロ詰めする
     static int orderFor (int frameLengthToUse)
     {
         int result = 1;
@@ -124,13 +123,13 @@ struct WhitenedPeriodicity::Impl
     juce::dsp::FFT fft;
     std::vector<float> window;
     std::vector<float> windowNorm;
-    std::vector<int> bandLower;   // band b with c_b <= f_k < c_{b+1}; -1 = outside c_0 .. c_31
+    std::vector<int> bandLower;   // c_b <= f_k < c_{b+1} となる帯域 b。c_0 .. c_31 の外は -1
     std::vector<float> bandFrac;
     std::vector<int> gainLower;   // 1 .. 29
     std::vector<float> gainFrac;
     std::vector<float> work;
     std::array<double, bandCount + 2> bandPower {};
-    std::array<double, bandCount + 2> bandGain {}; // amplitude gain gamma_b, b = 1 .. 30
+    std::array<double, bandCount + 2> bandGain {}; // 振幅のゲイン gamma_b。b = 1 .. 30
 };
 
 WhitenedPeriodicity::WhitenedPeriodicity() = default;
@@ -146,6 +145,7 @@ bool WhitenedPeriodicity::isPreparedFor (int frameLength) const noexcept
     return impl != nullptr && impl->frameLength == frameLength;
 }
 
+// 1 フレームの d'w を求める
 void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxTau, bool cut, float* dPrimeW) noexcept
 {
     if (! isPreparedFor (frameLength))
@@ -158,12 +158,12 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
     auto* work = d.work.data();
     const auto size = d.size;
 
-    // 1. Windowed, zero-padded frame.
+    // 窓をかけてゼロ詰めしたフレーム
     for (int n = 0; n < frameLength; ++n)
         work[n] = d.window[static_cast<size_t> (n)] * frame[n];
     std::fill (work + frameLength, work + 2 * size, 0.0f);
 
-    // 2. Power spectrum, bins 0 .. N/2 (interleaved re, im; the power goes into re).
+    // パワースペクトル。ビン 0 .. N/2 は re と im が交互に並び、電力を re の位置に書く
     d.fft.performRealOnlyForwardTransform (work, true);
     for (int k = 0; k <= size / 2; ++k)
     {
@@ -173,7 +173,7 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
         work[2 * k + 1] = 0.0f;
     }
 
-    // 3. Band powers S_b, b = 1 .. 30.
+    // 帯域の電力 S_b と、b = 1 .. 30 の合計
     d.bandPower.fill (0.0);
     for (int k = 0; k <= size / 2; ++k)
     {
@@ -191,7 +191,7 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
     for (int b = 1; b <= bandCount; ++b)
         total += d.bandPower[static_cast<size_t> (b)];
 
-    // 4. Amplitude gains: 1 everywhere (flat), or (S_b / (q S_tot))^((nu - 1) / 2) above q (cut).
+    // 振幅のゲイン。flat はすべて 1。cut は q を超えた帯域だけ (S_b / (q S_tot))^((nu - 1) / 2)
     const auto reference = cutReferenceShare * total;
     for (int b = 1; b <= bandCount; ++b)
     {
@@ -201,7 +201,7 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
                                                   : 1.0;
     }
 
-    // 5-6. Weighted power -> autocorrelation.
+    // ゲインの 2 乗をかけた電力を逆変換して自己相関にする
     for (int k = 0; k <= size / 2; ++k)
     {
         const auto index = static_cast<size_t> (k);
@@ -212,7 +212,8 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
     }
     d.fft.performRealOnlyInverseTransform (work);
 
-    // 7-9. rho(tau), d_w = max(0, 1 - rho), cumulative-mean normalisation.
+    // rho(tau)、d_w = max(0, 1 - rho)、累積平均の正規化。
+    // 無音などで r(0) が正でなければ 1 で埋める
     dPrimeW[0] = 1.0f;
     const auto r0 = work[0];
     if (! (r0 > 0.0f))
@@ -221,6 +222,7 @@ void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxT
         return;
     }
 
+    // 窓の自己相関で割れるのは frameLength / 2 まで。その先は 1 にする
     const auto lastNormalised = static_cast<int> (d.windowNorm.size()) - 1;
     auto runningSum = 0.0f;
     for (int tau = 1; tau <= maxTau; ++tau)
