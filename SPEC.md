@@ -551,7 +551,7 @@ Character diagnostics:
   - `setDetectorPeriodRule` (`VoxChordReplay --period-rule first|ratio|continuity`), read in `prepare()`, is the one test setting that changes the detector's choice. The plugin never sets it and always uses the default, `continuity` (see Period above).
     - `first` is step 1 alone, the plugin's rule up to 0.7.0. The harness also accepts its old name `current`.
     - `ratio` takes the first d' dip below 0.30 that is also at most 20 x (deepest + 0.003).
-- Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (80-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
+- Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (100-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
 
 ## Harmony DSP
 

@@ -4,11 +4,12 @@
 #include <limits>
 #include <vector>
 
-// Offline diagnostics only; kept separate from the real-time rendering path.
+// エンジンの自己テストと、その計測に使う関数。開発用で、オーディオの処理中には呼ばない
 namespace voxchord
 {
 namespace
 {
+    // ログに出すピッチの文字列。検出なしは --
     juce::String formatSelfTestPitch (float pitchHz)
     {
         if (pitchHz <= 0.0f)
@@ -17,12 +18,14 @@ namespace
         return juce::String (pitchHz, 1) + " Hz";
     }
 
+    // 最後に実行したシフターの自己テストの結果
     PitchShifterSelfTestSummary& pitchShifterSelfTestSummary() noexcept
     {
         static PitchShifterSelfTestSummary summary;
         return summary;
     }
 
+    // 倍音補正の種類をログ用の文字列にする
     juce::String describeHarmonicCorrectionMode (int mode)
     {
         switch (mode)
@@ -37,6 +40,7 @@ namespace
         return "none";
     }
 
+    // measuredHz が expectedHz から何セントずれているか
     float centsError (float measuredHz, float expectedHz)
     {
         if (measuredHz <= 0.0f || expectedHz <= 0.0f)
@@ -45,11 +49,13 @@ namespace
         return 1200.0f * std::log2 (measuredHz / expectedHz);
     }
 
+    // 負から正へのゼロ交差の平均間隔から周波数を測る
     float measureFrequencyFromPositiveZeroCrossings (const std::vector<float>& samples, double sampleRate)
     {
         if (samples.size() < 2 || sampleRate <= 0.0)
             return 0.0f;
 
+        // 交差の位置。サンプルの間は線形補間で求める
         std::vector<double> crossings;
         crossings.reserve (samples.size() / 64);
 
@@ -72,6 +78,7 @@ namespace
         if (crossings.size() < 2)
             return 0.0f;
 
+        // 周期の平均
         auto periodSum = 0.0;
 
         for (size_t index = 1; index < crossings.size(); ++index)
@@ -85,6 +92,7 @@ namespace
         return static_cast<float> (sampleRate / averagePeriodSamples);
     }
 
+    // 値を 1 つずつ受け取り、最小・最大・平均を集計する
     struct RunningStats
     {
         void add (float value) noexcept
@@ -121,6 +129,7 @@ namespace
         float magnitude = 0.0f;
     };
 
+    // スペクトルの分析結果。大きい順に 5 つのピークと、期待した周波数と測った周波数のビン
     struct SpectralDiagnostics
     {
         std::array<SpectralPeak, 5> topPeaks {};
@@ -129,6 +138,7 @@ namespace
         float binResolutionHz = 0.0f;
     };
 
+    // 位相が 0〜1 の端で折り返したか。進む向きは phaseDelta の符号で決まる
     bool didPhaseWrap (float previous, float current, float phaseDelta) noexcept
     {
         if (phaseDelta > 0.0f)
@@ -140,6 +150,7 @@ namespace
         return false;
     }
 
+    // リングバッファ上の 2 つの位置の差。バッファの端をまたいだ分を補正する
     float circularDelta (float current, float previous, int bufferSize) noexcept
     {
         auto delta = current - previous;
@@ -154,6 +165,7 @@ namespace
         return delta;
     }
 
+    // Hann 窓をかけた区間の 1 ビンの振幅を Goertzel 法で求める。窓の和で正規化する
     float goertzelMagnitudeForBin (const std::vector<float>& samples, int startSample, int sampleCount, int bin)
     {
         if (sampleCount <= 1 || bin <= 0)
@@ -183,6 +195,7 @@ namespace
         return static_cast<float> (magnitude / juce::jmax (1.0, windowSum));
     }
 
+    // 大きい順に並んだ peaks に candidate を入れる。末尾からあふれた 1 つは捨てる
     void insertSpectralPeak (std::array<SpectralPeak, 5>& peaks, SpectralPeak candidate) noexcept
     {
         for (int index = 0; index < static_cast<int> (peaks.size()); ++index)
@@ -198,6 +211,7 @@ namespace
         }
     }
 
+    // 出力の末尾の最大 32768 サンプルについて 20〜4000 Hz のスペクトルを調べる
     SpectralDiagnostics analyseSpectrum (const std::vector<float>& samples,
                                          double sampleRate,
                                          float expectedHz,
@@ -215,11 +229,13 @@ namespace
         const auto maxBin = juce::jmin (analysisSamples / 2 - 1, static_cast<int> (std::ceil (4000.0f / binHz)));
         diagnostics.binResolutionHz = binHz;
 
+        // 各ビンの振幅
         std::vector<float> magnitudes (static_cast<size_t> (maxBin + 1), 0.0f);
 
         for (auto bin = minBin; bin <= maxBin; ++bin)
             magnitudes[static_cast<size_t> (bin)] = goertzelMagnitudeForBin (samples, startSample, analysisSamples, bin);
 
+        // 極大のビンを大きい順に 5 つ残す
         for (auto bin = minBin + 1; bin < maxBin; ++bin)
         {
             const auto previous = magnitudes[static_cast<size_t> (bin - 1)];
@@ -230,6 +246,7 @@ namespace
                 insertSpectralPeak (diagnostics.topPeaks, { static_cast<float> (bin) * binHz, current });
         }
 
+        // 期待した周波数と測った周波数に最も近いビン
         const auto expectedBin = juce::jlimit (minBin, maxBin, juce::roundToInt (expectedHz / binHz));
         const auto measuredBin = juce::jlimit (minBin, maxBin, juce::roundToInt (measuredHz / binHz));
         diagnostics.expectedBin = { static_cast<float> (expectedBin) * binHz, magnitudes[static_cast<size_t> (expectedBin)] };
@@ -237,6 +254,7 @@ namespace
         return diagnostics;
     }
 
+    // スペクトルもログに出すテストケース
     bool shouldReportSpectrum (float inputHz, float ratio) noexcept
     {
         return (std::abs (inputHz - 440.0f) < 0.01f && std::abs (ratio - 0.5f) < 0.001f)
@@ -246,6 +264,7 @@ namespace
     }
 }
 
+// 検出器の自己テスト。サイン波を 1 秒ずつ通し、最後のブロックの検出結果をログに出す
 void SimpleChoirEngine::runPitchDetectorSelfTest()
 {
     SimplePitchDetector detector;
@@ -262,6 +281,7 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
 
     juce::AudioBuffer<float> block (1, blockSize);
 
+    // 1 回目: 100〜880 Hz。倍音補正なし
     DBG ("VoxChord PitchDetector SelfTest: range 80-900 Hz, harmonic correction OFF");
 
     for (const auto frequencyHz : testFrequencies)
@@ -272,6 +292,7 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
         auto phase = 0.0;
         PitchState result;
 
+        // サイン波を 1 ブロックずつ作って検出器に通す
         for (int processed = 0; processed < testSamples; processed += blockSize)
         {
             const auto samplesThisBlock = juce::jmin (blockSize, testSamples - processed);
@@ -299,9 +320,7 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
              + ", Confidence: " + juce::String (result.confidence, 2));
     }
 
-    // D1 low-pitch diagnostics: extend coverage below the nominal 70 Hz detection
-    // floor and run with harmonic correction ON so its activation is observable
-    // (see directions/0703_1.md, item 1).
+    // 2 回目: 検出範囲の下限 80 Hz の前後。倍音補正を有効にし、補正が働くかをログに出す
     constexpr std::array<float, 9> lowFrequencyTestFrequencies {{
         50.0f, 60.0f, 65.0f, 70.0f, 80.0f, 90.0f, 100.0f, 110.0f, 130.0f
     }};
@@ -316,6 +335,7 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
         auto phase = 0.0;
         PitchState result;
 
+        // サイン波を 1 ブロックずつ作って検出器に通す
         for (int processed = 0; processed < testSamples; processed += blockSize)
         {
             const auto samplesThisBlock = juce::jmin (blockSize, testSamples - processed);
@@ -345,6 +365,7 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
     }
 }
 
+// 窓方式のシフターの自己テスト。比を固定してサイン波をずらし、出力の周波数が目標の ±10 セントに収まるかを調べる
 void SimpleChoirEngine::runPitchShifterSelfTest()
 {
     struct TestCase
@@ -356,8 +377,10 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
 
     constexpr double testSampleRate = 48000.0;
     constexpr int maxBlockSize = 512;
+    // 1.2 秒流し、最初の 0.35 秒は測らない
     constexpr int totalSamples = 57600;
     constexpr int skipSamples = 16800;
+    // 先頭の 9 件は固定長の窓、残りは入力の周期に合わせた窓
     constexpr std::array<TestCase, 44> testCases {{
         { 440.0f, 1.0f },
         { 660.0f, 1.0f },
@@ -423,6 +446,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         SimpleChoirEngine engine;
         engine.prepare (testSampleRate, maxBlockSize);
 
+        // 声部 0 を発音中にし、比を最初から目標の値にする
         auto& voice = engine.voiceStates[0];
         voice.wasActive = true;
         voice.lastMidiNote = 0;
@@ -436,6 +460,8 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
 
         auto phase = 0.0;
         auto* delay = engine.delayBuffer.getWritePointer (0);
+
+        // 窓の長さを決めて声部に設定する
         const auto windowSamples = testCase.useInputSyncedWindow
                                        ? getInputSyncedPitchWindowSamples (testCase.inputFrequencyHz, testSampleRate)
                                        : engine.pitchWindowSamples;
@@ -443,6 +469,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         voice.windowSamplesA = windowSamples;
         voice.windowSamplesB = windowSamples;
 
+        // 2 つの読み出し位置 A と B の計測の初期値
         const auto phaseDelta = (1.0f - testCase.ratio) / static_cast<float> (windowSamples);
         const auto baseDelay = static_cast<float> (engine.minimumDelaySamples);
         auto previousPhaseA = voice.phaseA;
@@ -460,13 +487,16 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         RunningStats wrapIntervalAStats;
         RunningStats wrapIntervalBStats;
 
+        // 1 サンプルずつ入力を書き込んでシフターを通し、A と B の動きを集計する
         for (int sample = 0; sample < totalSamples; ++sample)
         {
             const auto input = 0.35f * std::sin (static_cast<float> (phase));
             delay[engine.writeIndex] = input;
 
+            // Glide の係数 1 で比をすぐ目標にし、Character の遅延は 0 にする
             const auto shifted = engine.renderPitchShiftedSample (voice, 1.0f, 0.0f, windowSamples);
 
+            // このサンプルでの遅延と読み出し位置
             const auto currentDelayA = baseDelay + voice.phaseA * static_cast<float> (voice.windowSamplesA);
             const auto currentDelayB = baseDelay + voice.phaseB * static_cast<float> (voice.windowSamplesB);
             const auto currentReadA = static_cast<float> ((engine.writeIndex + 1) % engine.delayBufferSize) - currentDelayA;
@@ -474,6 +504,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
             const auto wrappedA = didPhaseWrap (previousPhaseA, voice.phaseA, phaseDelta);
             const auto wrappedB = didPhaseWrap (previousPhaseB, voice.phaseB, phaseDelta);
 
+            // 1 サンプルあたりの遅延と読み出し位置の変化。折り返したサンプルは除く
             if (sample > 0 && ! wrappedA)
             {
                 delayStepAStats.add (currentDelayA - previousDelayA);
@@ -486,6 +517,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
                 readStepBStats.add (circularDelta (currentReadB, previousReadB, engine.delayBufferSize));
             }
 
+            // 折り返しの間隔
             if (wrappedA)
             {
                 if (lastWrapA >= 0)
@@ -505,6 +537,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
             if (sample >= skipSamples)
                 output.push_back (shifted);
 
+            // 書き込み位置と入力の位相を進める
             engine.writeIndex = (engine.writeIndex + 1) % engine.delayBufferSize;
 
             phase += juce::MathConstants<double>::twoPi
@@ -522,6 +555,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
             previousReadB = currentReadB;
         }
 
+        // 出力の周波数をゼロ交差から測り、目標とのずれを求める
         const auto expectedHz = testCase.inputFrequencyHz * testCase.ratio;
         const auto measuredHz = measureFrequencyFromPositiveZeroCrossings (output, testSampleRate);
         const auto errorCents = centsError (measuredHz, expectedHz);
@@ -533,6 +567,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         const auto withinTenCents = std::abs (errorCents) <= 10.0f;
         const auto windowMode = testCase.useInputSyncedWindow ? "input-synced" : "fixed";
 
+        // 窓の種類ごとに最も悪いケースを残す。1 件でも ±10 セントを超えたら FAIL
         auto& modeSummary = testCase.useInputSyncedWindow ? summary.inputSyncedWindow : summary.fixedWindow;
 
         if (absoluteErrorCents > modeSummary.maxErrorCents)
@@ -547,6 +582,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         if (! withinTenCents)
             modeSummary.passed = false;
 
+        // このケースの結果をログに出す
         DBG (juce::String ("PitchShifterSelfTest input ")
              + juce::String (testCase.inputFrequencyHz, 1) + " Hz"
              + ", ratio " + juce::String (testCase.ratio, 3)
@@ -624,6 +660,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         }
     }
 
+    // 結果を保存し、窓の種類ごとのまとめをログに出す
     pitchShifterSelfTestSummary() = summary;
 
     const auto logSummary = [] (const char* label, const PitchShifterSelfTestModeSummary& modeSummary)
@@ -642,6 +679,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
     logSummary ("input-synced", summary.inputSyncedWindow);
 }
 
+// 最後に実行したシフターの自己テストの結果
 PitchShifterSelfTestSummary SimpleChoirEngine::getPitchShifterSelfTestSummary() noexcept
 {
     return pitchShifterSelfTestSummary();
