@@ -7,7 +7,7 @@
 
 #include "LevelMeterState.h"
 #include "MidiVoiceState.h"
-#include "SimpleChoirEngine.h"
+#include "ChoirEngine.h"
 #include "VoxChordParameters.h"
 
 // プラグイン本体。ホストとのやり取りと入出力の混合を受け持ち、ハーモニーはエンジンが作る
@@ -129,7 +129,7 @@ private:
     std::atomic<uint64_t> stateRevision { 0 };
     APVTS apvts;
     voxchord::MidiVoiceState midiVoices;
-    voxchord::SimpleChoirEngine choirEngine;
+    voxchord::ChoirEngine choirEngine;
     voxchord::EngineTestSettings engineTestSettings;
     voxchord::LevelMeterState meters;
 

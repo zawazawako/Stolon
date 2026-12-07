@@ -1,11 +1,11 @@
-#include "SimpleChoirEngine.h"
+#include "PitchDetector.h"
 #include "WindowShifter.h"
 
 #include <cmath>
 #include <limits>
 #include <vector>
 
-// エンジンの自己テストと、その計測に使う関数。開発用で、オーディオの処理中には呼ばない
+// 検出器と窓方式のシフターの自己テストと、その計測に使う関数。開発用で、オーディオの処理中には呼ばない
 namespace voxchord
 {
 namespace
@@ -258,7 +258,7 @@ namespace
 }
 
 // 検出器の自己テスト。サイン波を 1 秒ずつ通し、最後のブロックの検出結果をログに出す
-void SimpleChoirEngine::runPitchDetectorSelfTest()
+void PitchDetector::runSelfTest()
 {
     constexpr double testSampleRate = 48000.0;
     constexpr int testSamples = 48000;

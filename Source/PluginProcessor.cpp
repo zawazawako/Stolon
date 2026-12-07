@@ -62,7 +62,7 @@ VoxChordAudioProcessor::VoxChordAudioProcessor()
     #if JUCE_DEBUG
     if constexpr (enableDebugStartupSelfTests)
     {
-        voxchord::SimpleChoirEngine::runPitchDetectorSelfTest();
+        voxchord::PitchDetector::runSelfTest();
         voxchord::WindowShifter::runSelfTest();
     }
     #endif

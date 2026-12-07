@@ -1,4 +1,4 @@
-#include "SimpleChoirEngine.h"
+#include "ChoirEngine.h"
 
 #include "DspBasics.h"
 
@@ -8,7 +8,7 @@
 namespace voxchord
 {
 // 再生開始前の初期化。render で使うメモリはここで確保する
-void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize, const EngineTestSettings& settings)
+void ChoirEngine::prepare (double sampleRate, int maxBlockSize, const EngineTestSettings& settings)
 {
     currentSampleRate = juce::jmax (1.0, sampleRate);
     testSettings = settings;
@@ -29,7 +29,7 @@ void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize, const Engi
 }
 
 // 状態のリセット(メモリは解放しない)。PANIC とホストの reset から呼ばれる
-void SimpleChoirEngine::reset() noexcept
+void ChoirEngine::reset() noexcept
 {
     pitchDetector.reset();
     leadTuner.reset();
@@ -43,7 +43,7 @@ void SimpleChoirEngine::reset() noexcept
 }
 
 // 1 ブロック分の入力から、ハーモニー (wet) と音程を直したリード (lead) を作る
-void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
+void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                 juce::AudioBuffer<float>& wetOutput,
                                 juce::AudioBuffer<float>& leadOutput,
                                 const MidiVoiceState::NoteSnapshot& activeNotes,
@@ -138,7 +138,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 // 以下は診断とテスト用の道具の入口。プラグインの音には影響しない
 
 // テスト用の道具だけが使う: フレームの記録のための正解ピッチを検出器に渡す。プラグインでは 0
-void SimpleChoirEngine::setDetectorProbeForBlock() noexcept
+void ChoirEngine::setDetectorProbeForBlock() noexcept
 {
     auto blockProbeHz = 0.0f;
 
@@ -155,7 +155,7 @@ void SimpleChoirEngine::setDetectorProbeForBlock() noexcept
 }
 
 // リプレイのハーネス用の正解ピッチで、検出したピッチを上書きする。プラグインでは何もしない
-void SimpleChoirEngine::applyPitchOverride() noexcept
+void ChoirEngine::applyPitchOverride() noexcept
 {
     const auto* overrideHz = testSettings.pitchOverrideHz;
 
@@ -183,7 +183,7 @@ void SimpleChoirEngine::applyPitchOverride() noexcept
 }
 
 // ブロックの終わりに診断の値を pitchState に書く
-void SimpleChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& activeNotes,
+void ChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& activeNotes,
                                                  const RenderSettings& settings,
                                                  float inputFrequencyHz) noexcept
 {
@@ -227,7 +227,7 @@ void SimpleChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnaps
 }
 
 // 押鍵のある声部の数
-int SimpleChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes) noexcept
+int ChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes) noexcept
 {
     int count = 0;
 
@@ -241,7 +241,7 @@ int SimpleChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& ac
 }
 
 // 鳴っている声部を左から右へ等間隔に並べ、Spread で幅を決める。1 声部なら中央
-float SimpleChoirEngine::getPanForVoice (int activeIndex, int activeCount, float spread) noexcept
+float ChoirEngine::getPanForVoice (int activeIndex, int activeCount, float spread) noexcept
 {
     const auto safeSpread = juce::jlimit (0.0f, 1.0f, spread);
 
@@ -253,7 +253,7 @@ float SimpleChoirEngine::getPanForVoice (int activeIndex, int activeCount, float
 }
 
 // Glide から、比が目標に追いつく 1 次の係数 (サンプルごと)。時定数は 5〜500 ms で、Glide が 0 なら即座に追いつく
-float SimpleChoirEngine::getGlideCoefficient (float glide, double sampleRate) noexcept
+float ChoirEngine::getGlideCoefficient (float glide, double sampleRate) noexcept
 {
     const auto safeGlide = juce::jlimit (0.0f, 1.0f, glide);
 
@@ -265,7 +265,7 @@ float SimpleChoirEngine::getGlideCoefficient (float glide, double sampleRate) no
 }
 
 // 比が目標に追いつく最も速い係数。時定数は 8 ms で、Glide が 0 でも比は跳ばない
-float SimpleChoirEngine::getNoteTransitionRatioCoefficient (double sampleRate) noexcept
+float ChoirEngine::getNoteTransitionRatioCoefficient (double sampleRate) noexcept
 {
     return getOnePoleCoefficient (noteTransitionRatioSmoothingSeconds, sampleRate);
 }

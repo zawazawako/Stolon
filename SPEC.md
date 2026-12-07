@@ -118,13 +118,35 @@ Documentation split:
 - Level area shows vertical input and stereo output meters.
 - GUI refresh timer runs at `30 Hz`.
 
-`Source/SimpleChoirEngine.h`, `Source/SimpleChoirEngine.cpp`
+`Source/ChoirEngine.h`, `Source/ChoirEngine.cpp`
 
-- Implements wet choir rendering, pitch detection, pitch tracking, pitch shifting, per-voice envelopes, Character processing, and stereo Spread.
-- Uses mono delay-line input and stereo wet output.
-- Harmony uses the TD-PSOLA bank; the tuned lead uses the input-synced window shifter.
+- `ChoirEngine` renders one block: it runs the pitch detector, the Lead Tune and the harmony voices, mixes the voices into the stereo wet output and publishes the block's diagnostics to `PitchState`.
+- Per block it decides each voice's pan from Spread (active voices spaced evenly left to right) and the ratio-smoothing speed from Glide.
+- `EngineTestSettings` (with `DetectorSettings` inside) holds every test-only setting. The processor passes it to `prepare()`; the plugin always uses the defaults. See Pitch Detector for the settings themselves.
+
+`Source/PitchDetector.h`, `Source/PitchDetector.cpp`, `Source/PitchState.h`
+
+- `PitchDetector`: YIN per analysis frame, harmonic correction and the tracker, summarised in `PitchState` (see Pitch Detector).
+- `PitchState` also carries the engine's per-block diagnostics for the UI and the tests.
+
+`Source/HarmonyVoice.h`, `Source/HarmonyVoice.cpp`
+
+- One harmony voice per MIDI slot: TD-PSOLA shifter, tracking highpass, envelope, pan gains and Character. The engine processes the voices one at a time through a two-channel scratch buffer.
 - Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune/gain offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, zero detune).
-- Offline self-test implementations and their spectral-analysis helpers live in `Source/SimpleChoirDiagnostics.cpp`; their public methods remain on `SimpleChoirEngine`. They are not run during normal realtime processing.
+
+`Source/LeadTuner.h`, `Source/LeadTuner.cpp`, `Source/WindowShifter.h`, `Source/WindowShifter.cpp`
+
+- `LeadTuner`: the tuned lead (see the `leadTuneEnabled` parameter). It owns the note hysteresis, the lead envelope and a `WindowShifter`.
+- `WindowShifter`: the input-synced window shifter, a mono delay line read by two crossfaded windows.
+
+`Source/DspBasics.h`, `Source/DspBasics.cpp`
+
+- Small shared DSP types: `Biquad` (float, transposed direct form II) with RBJ peaking, high-shelf and high-pass setters, `Envelope` (one-pole attack/release), the one-pole coefficient, log-frequency smoothing and the mono input read.
+
+`Source/SelfTests.cpp`
+
+- Offline self tests of `PitchDetector` and `WindowShifter` and their spectral-analysis helpers. Run only from the Debug startup switch, never during realtime processing.
+
 
 `Source/YinDifference.h`, `Source/YinDifference.cpp`
 
@@ -165,7 +187,7 @@ Per-block flow:
 3. Select mono vocal input for the current processing interval.
 4. Apply smoothed Input Gain and replace non-finite input samples with zero before they reach DSP history.
 5. Copy the selected input into the stereo dry buffer.
-6. Render wet choir and optional tuned lead with `SimpleChoirEngine`.
+6. Render wet choir and optional tuned lead with `ChoirEngine`.
 7. Retain the last interval pitch/debug state; publish it once at callback end.
 8. Mix dry/wet, optionally using tuned lead as the dry-side source.
 9. Apply smoothed Output gain.
@@ -301,7 +323,7 @@ Smoothing:
 
 Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is no engine selector; `psolaEnabled` is ignored (see Parameters). The Classic windowed harmony path has been removed. Pitch detection, MIDI voice management, envelopes, Character tone/gain/pitch offsets and Spread are unchanged. The per-voice Character delay offsets (Vowel and Digital) only ever applied to the Classic path and were removed with it. The tuned **Lead** uses the window shifter (it replaces the dry monitor signal, where the window shifter's lower, pitch-synced latency and snappier retune feel more natural).
 
-- **High Quality / PSOLA** (the only harmony engine since 0.6.13): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: analysis marks chosen by period correlation (below), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
+- **High Quality / PSOLA** (the only harmony engine since 0.6.13): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/HarmonyVoice.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: analysis marks chosen by period correlation (below), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
   - Since 0.6.11 (`directions/2026-11-30-pitch-ratio-clamp.md`), `getPitchRatioForNote` returns the unclamped ratio, and the PSOLA range is applied once.
   - Until 0.6.10 that helper clamped to the Classic range first, so High Quality also stopped two octaves below the voice.
   - Below ratio 0.5 the PSOLA grains (1 input period wide, for latency) no longer fill the output period. Deep downshifts are therefore pulse-like in timbre, while their pitch follows the key.

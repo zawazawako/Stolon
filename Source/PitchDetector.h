@@ -94,6 +94,8 @@ public:
     void prepare (double sampleRate, const DetectorSettings& settings = {}); // メモリを確保するので noexcept にしない
     void reset() noexcept;
     void setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept; // 自己診断だけが使う
+    // 起動時の自己診断。サイン波を通して検出結果を DBG に出す
+    static void runSelfTest();
     PitchState processBlock (const juce::AudioBuffer<float>& input) noexcept;
     // フレームの記録。テスト用の道具だけが使う
     void setProbeHz (float hz) noexcept { probeHz = hz; }

@@ -53,9 +53,9 @@ target_sources(VoxChord
         Source/PluginProcessor.h
         Source/PsolaShifter.cpp
         Source/PsolaShifter.h
-        Source/SimpleChoirEngine.cpp
-        Source/SimpleChoirDiagnostics.cpp
-        Source/SimpleChoirEngine.h
+        Source/ChoirEngine.cpp
+        Source/SelfTests.cpp
+        Source/ChoirEngine.h
         Source/PitchDetector.cpp
         Source/PitchDetector.h
         Source/PitchState.h

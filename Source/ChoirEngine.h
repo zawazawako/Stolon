@@ -55,13 +55,11 @@ struct RenderSettings
 
 // ハーモニーのエンジン。入力のピッチを検出し、押鍵の声部ごとに音程を変えたハーモニー (wet) と、
 // Lead Tune で音程を直したリードを作る
-class SimpleChoirEngine final
+class ChoirEngine final
 {
 public:
     void prepare (double sampleRate, int maxBlockSize, const EngineTestSettings& settings = {});
     void reset() noexcept;
-    // 起動時の自己診断。結果は DBG に出す
-    static void runPitchDetectorSelfTest();
 
     void render (const juce::AudioBuffer<float>& dryInput,
                  juce::AudioBuffer<float>& wetOutput,
