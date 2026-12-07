@@ -467,16 +467,9 @@ Primary fields:
 - `voiced`: the periodic state (axis A) and a confirmed pitch (tracker not idle). The PSOLA gate and Lead Tune read it.
 - `periodic`, `trackState`: the axis A state and the tracker state (`0` idle, `1` tracking, `2` holding).
 - `selectedDipValue`, `dPrimeAtHalf`, `dPrimeAtDouble`, `dPrimeAtTriple`, `dPrimeAtPrevious`: diagnostics only. `d'` at the chosen lag, and the lowest `d'` within ±3% of half, twice and three times that lag and of the confirmed pitch's lag (`-1` outside the computed range).
-- `ratioSmoothingCoefficient`: current per-voice pitch-ratio smoothing coefficient.
 
-Compatibility aliases:
+Representative-voice diagnostics (observation only, does not affect DSP behavior):
 
-- `stablePitchHz`: display stable pitch alias.
-- `harmonyPitchHz`: correction input pitch alias.
-
-D1 low-pitch diagnostics (observation only, does not affect DSP behavior):
-
-- `windowPitchHz`: smoothed pitch used for grain/window length calculation.
 - `representativeVoiceMidiNote`: MIDI note of the lowest-target active voice, or `-1` if none.
 - `representativeGrainWindowSamples`: that voice's current grain window length in samples.
 - `representativePitchRatioRaw` / `representativePitchRatioClamped`: that voice's target-to-input pitch ratio before the clamp, and the ratio the active engine actually uses (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11).
@@ -488,9 +481,6 @@ Character diagnostics:
 
 - `characterAmountRaw`: APVTS Character Amount value.
 - `characterAmountSmoothed`: processor-smoothed Character Amount value.
-- `characterDeltaRms`: per-block RMS difference between clean shifted harmony and Character-processed harmony.
-- `characterDeltaPeak`: per-block peak difference between clean shifted harmony and Character-processed harmony.
-- `characterDeltaRatioDb`: dB ratio between Character delta RMS and Character input RMS.
 
 ## Pitch Detector
 

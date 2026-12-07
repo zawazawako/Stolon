@@ -23,18 +23,12 @@ struct PitchState
     float correctedPitchHz = 0.0f; // 倍音の補正をかけたピッチ。有効な観測でなければ 0
     float displayStablePitchHz = 0.0f; // correctionInputPitchHz をさらに平滑化した表示用のピッチ
     float correctionInputPitchHz = 0.0f; // ハーモニーが使うピッチ。保持中は前の値のまま、追跡が idle に戻ると 0
-    float stablePitchHz = 0.0f; // displayStablePitchHz と同じ値
-    float harmonyPitchHz = 0.0f; // correctionInputPitchHz と同じ値
     // Lead Tune が使うピッチ。倍音の補正だけをかけ、平滑化しない。有効な観測でなければ 0
     float tunePitchHz = 0.0f;
 
-    // 診断: ハーモニーの比が目標に追いつく 1 サンプルあたりの係数と、Character の効き具合
-    float ratioSmoothingCoefficient = 0.0f;
+    // 診断: Character の Amount。範囲に収めた値と、平滑化した値
     float characterAmountRaw = 0.0f;
     float characterAmountSmoothed = 0.0f;
-    float characterDeltaRms = 0.0f; // Character をかける前後の差
-    float characterDeltaPeak = 0.0f;
-    float characterDeltaRatioDb = -100.0f; // 差の RMS を入力の RMS との比にしたもの
 
     float confidence = 0.0f; // 1 - 範囲内で最も深い d'
     bool voiced = false; // periodic で、追跡が idle でない
@@ -49,11 +43,8 @@ struct PitchState
     float dPrimeAtDouble = -1.0f;
     float dPrimeAtTriple = -1.0f;
     float dPrimeAtPrevious = -1.0f;
-    int characterModeRaw = 0; // 診断: 受け取った Character のモードと、範囲に収めた値
-    int characterModeSanitized = 0;
 
     // 診断: 最も低い音の声部を代表として見る。音には影響しない
-    float windowPitchHz = 0.0f; // 窓方式のシフターの窓の長さを決めるピッチ
     int representativeVoiceMidiNote = -1; // -1 は鳴っている声部なし
     int representativeGrainWindowSamples = 0; // 代表の声部の、窓方式のシフターの窓の長さ
     float representativePitchRatioRaw = 0.0f; // 制限する前の比
@@ -182,24 +173,6 @@ bool getDetectorFrameLogging() noexcept;
 // 検出器の出力は変わらない
 void setDipProbeTrack (const float* hz, int count, int hopSamples) noexcept;
 
-// 窓方式のシフターの自己診断の結果。固定の窓と入力に同期した窓の 2 通りを測る
-struct PitchShifterSelfTestModeSummary
-{
-    bool hasRun = false;
-    bool passed = false;
-    float maxErrorCents = 0.0f;
-    float worstInputHz = 0.0f;
-    float worstRatio = 0.0f;
-    float worstActualRatio = 0.0f;
-    float worstMeasuredHz = 0.0f;
-};
-
-struct PitchShifterSelfTestSummary
-{
-    PitchShifterSelfTestModeSummary fixedWindow;
-    PitchShifterSelfTestModeSummary inputSyncedWindow;
-};
-
 // render に渡す 1 区間分の設定。プロセッサがパラメータから読んで詰める
 struct RenderSettings
 {
@@ -225,7 +198,6 @@ public:
     // 起動時の自己診断。結果は DBG に出す
     static void runPitchDetectorSelfTest();
     static void runPitchShifterSelfTest();
-    static PitchShifterSelfTestSummary getPitchShifterSelfTestSummary() noexcept;
 
     void render (const juce::AudioBuffer<float>& dryInput,
                  juce::AudioBuffer<float>& wetOutput,
@@ -321,17 +293,14 @@ private:
         void acceptObservation (float candidatePitchHz) noexcept;
         void enterHolding() noexcept;
         void clearTracking() noexcept;
-        void clearContinuityHistory() noexcept;
-        // tau の +-3% で最も小さい d'。範囲外なら -1
-        float lowestDPrimeNear (float tau, int maxLag) const noexcept;
-        // lowestDPrimeNear と同じ範囲を whitenedDPrime で探す。範囲外なら -1
-        float lowestWhitenedNear (float tau, int maxLag) const noexcept;
+        void clearHarmonicCorrectionHistory() noexcept;
+        // values (d' か d'w) のうち、tau の +-3% で最も小さい値。範囲外なら -1
+        static float lowestValueNear (const std::array<float, 2048>& values, float tau, int maxLag) noexcept;
         // continuity の規則で選び直した整数の lag。規則が当てはまらなければ currentTau を返す
         int chooseContinuityTau (int currentTau, float deepestValue, int minLag, int maxLag) const noexcept;
         static float computeRmsDb (const std::array<float, 2048>& frame) noexcept;
         static float getParabolicOffset (float previous, float current, float next) noexcept;
         static float centsBetween (float a, float b) noexcept;
-        static float smoothFrequencyLog (float previous, float target, float alpha) noexcept;
 
         // フレームとホップは解析レートのサンプル数
         static constexpr int frameLength = 2048;
@@ -413,7 +382,7 @@ private:
         int highConfidenceRawFrames = 0;
         // continuity の規則が使う、最新の有効なフレームの lag (解析レート、0 はなし)
         // どの規則でも記録するが、読むのは continuity の規則だけ
-        // 追跡器と一緒に消す (clearTracking、reset)。clearContinuityHistory() では消さない
+        // 追跡器と一緒に消す (clearTracking、reset)。clearHarmonicCorrectionHistory() では消さない
         float continuityLag = 0.0f;
         int holdSamples = 4410;
         bool harmonicCorrectionEnabled = true;
@@ -463,7 +432,6 @@ private:
     static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes, int voiceLimit) noexcept;
     static float getPanForVoice (int activeIndex, int activeCount, float spread) noexcept;
     static float getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept;
-    static float applyTuneToRatio (float pitchRatio, float tune) noexcept;
     static float getGlideCoefficient (float glide, double sampleRate) noexcept;
     static float getLeadRetuneCoefficient (float tune, double sampleRate) noexcept;
     static float getNoteTransitionRatioCoefficient (double sampleRate) noexcept;
@@ -478,7 +446,7 @@ private:
     static float getCharacterGain (int slot, int characterMode, float characterAmount) noexcept;
     static float getCharacterDelayOffsetSamples (int slot, int characterMode, float characterAmount, double sampleRate) noexcept;
     static void configureCharacterTone (VoicePitchState& voice, int slot, int characterMode, float characterAmount, double sampleRate, float lfoPhase) noexcept;
-    static float applyCharacterTone (VoicePitchState& voice, float sample, int slot, int characterMode, float characterAmount) noexcept;
+    static float applyCharacterTone (VoicePitchState& voice, float sample, int characterMode, float characterAmount) noexcept;
     static void setPeakingFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float gainDb, float q, double sampleRate) noexcept;
     static void setHighShelfFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float gainDb, float q, double sampleRate) noexcept;
     static void setHighPassFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float q, double sampleRate) noexcept;
@@ -488,10 +456,11 @@ private:
     static int getInputSyncedPitchWindowSamples (float inputFrequencyHz, double sampleRate) noexcept;
     static int getLimitedPitchWindowSamples (int currentWindowSamples, int targetWindowSamples) noexcept;
     static float getWindowPitchSmoothingCoefficient (int samples, double sampleRate) noexcept;
-    static float smoothFrequencyLog (float previous, float target, float alpha) noexcept;
     static float readMonoInput (const juce::AudioBuffer<float>& input, int sample) noexcept;
     static float wrapPhase (float phase) noexcept;
     static float windowGain (float phase) noexcept;
+    // 窓の位相がこのサンプルで一周したか。位相は逆向きにも進む。自己テストも使う
+    static bool didPhaseWrap (float previous, float current, float phaseDelta) noexcept;
 
     float updateWindowPitchHz (float correctionInputPitchHz, int samples) noexcept;
     void updateWetZeroCrossing (float sampleValue) noexcept;
@@ -505,7 +474,6 @@ private:
     // 窓方式のシフターの比の範囲と窓の長さ
     static constexpr float minPitchRatio = 0.25f;
     static constexpr float maxPitchRatio = 8.0f;
-    static constexpr float ratioSmoothingAlpha = 0.35f;
     static constexpr bool useInputSyncedPitchWindowByDefault = true;
     static constexpr float fixedPitchWindowSeconds = 0.018f;
     static constexpr float inputSyncedPitchWindowCycles = 6.0f; // 入力の周期の 6 倍
@@ -584,8 +552,6 @@ private:
     // PSOLA の声部ごとに、目標の f0 の 0.6 倍で高域通過フィルタをかける
     // 出力の基音より低い成分はマークの使い回しで出る側帯波なので、欲しい倍音を削らずに落とせる
     std::array<VoicePitchState::CharacterBiquad, MidiVoiceState::maxVoices> psolaHighpassFilters {};
-    // PsolaShifter::setVoicedAmount に渡す有声と無声。検出器の voiced をそのまま使う
-    bool psolaVoicedState = false;
     juce::AudioBuffer<float> psolaScratch; // ch0 はモノの入力、ch1..maxVoices はハーモニーの声部
     float lastDetectedInputFrequencyHz = 0.0f;
     float windowPitchHz = 0.0f; // 窓の長さを決めるピッチ。correctionInputPitchHz を平滑化したもの

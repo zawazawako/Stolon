@@ -18,12 +18,16 @@ namespace
         return juce::String (pitchHz, 1) + " Hz";
     }
 
-    // 最後に実行したシフターの自己テストの結果
-    PitchShifterSelfTestSummary& pitchShifterSelfTestSummary() noexcept
+    // シフターの自己テストの、窓の種類ごとのまとめ。最も悪いケースと、全ケースが ±10 セント以内か
+    struct ShifterWindowModeSummary
     {
-        static PitchShifterSelfTestSummary summary;
-        return summary;
-    }
+        bool passed = true;
+        float maxErrorCents = 0.0f;
+        float worstInputHz = 0.0f;
+        float worstRatio = 0.0f;
+        float worstActualRatio = 0.0f;
+        float worstMeasuredHz = 0.0f;
+    };
 
     // 倍音補正の種類をログ用の文字列にする
     juce::String describeHarmonicCorrectionMode (int mode)
@@ -137,18 +141,6 @@ namespace
         SpectralPeak measuredBin;
         float binResolutionHz = 0.0f;
     };
-
-    // 位相が 0〜1 の端で折り返したか。進む向きは phaseDelta の符号で決まる
-    bool didPhaseWrap (float previous, float current, float phaseDelta) noexcept
-    {
-        if (phaseDelta > 0.0f)
-            return current < previous;
-
-        if (phaseDelta < 0.0f)
-            return current > previous;
-
-        return false;
-    }
 
     // リングバッファ上の 2 つの位置の差。バッファの端をまたいだ分を補正する
     float circularDelta (float current, float previous, int bufferSize) noexcept
@@ -267,10 +259,6 @@ namespace
 // 検出器の自己テスト。サイン波を 1 秒ずつ通し、最後のブロックの検出結果をログに出す
 void SimpleChoirEngine::runPitchDetectorSelfTest()
 {
-    SimplePitchDetector detector;
-    detector.prepare (48000.0);
-    detector.setHarmonicCorrectionEnabled (false);
-
     constexpr double testSampleRate = 48000.0;
     constexpr int testSamples = 48000;
     constexpr int blockSize = 512;
@@ -279,23 +267,21 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
         523.25f, 600.0f, 659.25f, 700.0f, 800.0f, 880.0f
     }};
 
+    SimplePitchDetector detector;
+    detector.prepare (testSampleRate);
     juce::AudioBuffer<float> block (1, blockSize);
 
-    // 1 回目: 100〜880 Hz。倍音補正なし
-    DBG ("VoxChord PitchDetector SelfTest: range 80-900 Hz, harmonic correction OFF");
-
-    for (const auto frequencyHz : testFrequencies)
+    // 検出器を消し、frequencyHz のサイン波を 1 ブロックずつ作って通す。最後のブロックの結果を返す
+    const auto runSine = [&] (float frequencyHz)
     {
         detector.reset();
-        detector.setHarmonicCorrectionEnabled (false);
 
         auto phase = 0.0;
         PitchState result;
 
-        // サイン波を 1 ブロックずつ作って検出器に通す
         for (int processed = 0; processed < testSamples; processed += blockSize)
         {
-            const auto samplesThisBlock = juce::jmin (blockSize, testSamples - processed);
+            const int samplesThisBlock = juce::jmin (blockSize, testSamples - processed);
             block.clear();
 
             for (int sample = 0; sample < samplesThisBlock; ++sample)
@@ -312,6 +298,17 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
 
             result = detector.processBlock (block);
         }
+
+        return result;
+    };
+
+    // 1 回目: 100〜880 Hz。倍音補正なし
+    DBG ("VoxChord PitchDetector SelfTest: range 80-900 Hz, harmonic correction OFF");
+    detector.setHarmonicCorrectionEnabled (false);
+
+    for (const auto frequencyHz : testFrequencies)
+    {
+        const auto result = runSine (frequencyHz);
 
         DBG (juce::String ("SelfTest ") + juce::String (frequencyHz, 2) + " Hz -> Raw: "
              + formatSelfTestPitch (result.rawPitchHz)
@@ -326,35 +323,11 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
     }};
 
     DBG ("VoxChord PitchDetector SelfTest (low-freq extension): range 50-130 Hz, harmonic correction ON");
+    detector.setHarmonicCorrectionEnabled (true);
 
     for (const auto frequencyHz : lowFrequencyTestFrequencies)
     {
-        detector.reset();
-        detector.setHarmonicCorrectionEnabled (true);
-
-        auto phase = 0.0;
-        PitchState result;
-
-        // サイン波を 1 ブロックずつ作って検出器に通す
-        for (int processed = 0; processed < testSamples; processed += blockSize)
-        {
-            const auto samplesThisBlock = juce::jmin (blockSize, testSamples - processed);
-            block.clear();
-
-            for (int sample = 0; sample < samplesThisBlock; ++sample)
-            {
-                block.setSample (0,
-                                 sample,
-                                 0.35f * std::sin (static_cast<float> (phase)));
-
-                phase += juce::MathConstants<double>::twoPi * static_cast<double> (frequencyHz) / testSampleRate;
-
-                if (phase >= juce::MathConstants<double>::twoPi)
-                    phase -= juce::MathConstants<double>::twoPi;
-            }
-
-            result = detector.processBlock (block);
-        }
+        const auto result = runSine (frequencyHz);
 
         DBG (juce::String ("SelfTest(low) ") + juce::String (frequencyHz, 2) + " Hz -> Raw: "
              + formatSelfTestPitch (result.rawPitchHz)
@@ -435,11 +408,8 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
          + "-" + juce::String (inputSyncedMaxWindowSamples)
          + " samples, no empirical ratio correction");
 
-    auto summary = PitchShifterSelfTestSummary {};
-    summary.fixedWindow.hasRun = true;
-    summary.fixedWindow.passed = true;
-    summary.inputSyncedWindow.hasRun = true;
-    summary.inputSyncedWindow.passed = true;
+    ShifterWindowModeSummary fixedWindowSummary;
+    ShifterWindowModeSummary inputSyncedWindowSummary;
 
     for (const auto testCase : testCases)
     {
@@ -568,7 +538,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         const auto windowMode = testCase.useInputSyncedWindow ? "input-synced" : "fixed";
 
         // 窓の種類ごとに最も悪いケースを残す。1 件でも ±10 セントを超えたら FAIL
-        auto& modeSummary = testCase.useInputSyncedWindow ? summary.inputSyncedWindow : summary.fixedWindow;
+        auto& modeSummary = testCase.useInputSyncedWindow ? inputSyncedWindowSummary : fixedWindowSummary;
 
         if (absoluteErrorCents > modeSummary.maxErrorCents)
         {
@@ -660,10 +630,8 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         }
     }
 
-    // 結果を保存し、窓の種類ごとのまとめをログに出す
-    pitchShifterSelfTestSummary() = summary;
-
-    const auto logSummary = [] (const char* label, const PitchShifterSelfTestModeSummary& modeSummary)
+    // 窓の種類ごとのまとめをログに出す
+    const auto logSummary = [] (const char* label, const ShifterWindowModeSummary& modeSummary)
     {
         DBG (juce::String ("PitchShifterSelfTest summary ")
              + label + ": "
@@ -675,14 +643,8 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
              + ", worst measured " + juce::String (modeSummary.worstMeasuredHz, 2) + " Hz");
     };
 
-    logSummary ("fixed", summary.fixedWindow);
-    logSummary ("input-synced", summary.inputSyncedWindow);
-}
-
-// 最後に実行したシフターの自己テストの結果
-PitchShifterSelfTestSummary SimpleChoirEngine::getPitchShifterSelfTestSummary() noexcept
-{
-    return pitchShifterSelfTestSummary();
+    logSummary ("fixed", fixedWindowSummary);
+    logSummary ("input-synced", inputSyncedWindowSummary);
 }
 
 } // namespace voxchord
