@@ -27,7 +27,6 @@ Documentation split:
 
 - CMake project version: `0.7.4`
 - Main target: `VoxChord`
-- Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).
   - Feeds a WAV or synthetic voice, plus optional noise, tones, a synthetic band, a background WAV or closed-loop bleed of its own output, through `processBlock` on the VST3 code path (ch0, mono input on L and R).
   - MIDI comes from a `.mid` file or a held chord.
@@ -38,7 +37,7 @@ Documentation split:
   - `--compare <dirA> <dirB>` compares two output folders (trace CSVs and WAVs, byte-identical or not, decision mismatches, pitch and output differences).
 - Plugin formats: `VST3`, `Standalone`
 - JUCE path: `../JUCE`
-- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel. `VoxChordOfflineTest` and `VoxChordShifterCompare` compile `Source/YinDifference.cpp` and `Source/WhitenedPeriodicity.cpp` and link `juce::juce_dsp` as well, because they compile the engine sources directly.
+- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel. `VoxChordShifterCompare` compiles `Source/YinDifference.cpp` and `Source/WhitenedPeriodicity.cpp` and link `juce::juce_dsp` as well, because it compiles the engine sources directly.
 - MIDI input: enabled via `NEEDS_MIDI_INPUT TRUE`
 - MIDI output: disabled
 - One compatibility program is advertised with the non-empty name `Default`; no preset browser is implemented.
@@ -471,12 +470,8 @@ Primary fields:
 
 Representative-voice diagnostics (observation only, does not affect DSP behavior):
 
-- `representativeVoiceMidiNote`: MIDI note of the lowest-target active voice, or `-1` if none.
-- `representativeGrainWindowSamples`: that voice's current grain window length in samples.
-- `representativePitchRatioRaw` / `representativePitchRatioClamped`: that voice's target-to-input pitch ratio before the clamp, and the ratio the active engine actually uses (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11).
-- `outputPeriodToWindowRatio`: `(sampleRate / targetHz) / grainWindowSamples` for the representative voice; values approaching or exceeding `1.0` indicate the output period no longer fits inside the grain window.
+- `representativePitchRatioRaw` / `representativePitchRatioClamped`: for the lowest-note active voice (`0` when none), the target-to-input pitch ratio before the clamp, and the ratio the active engine actually uses (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11).
 - `ratioClampHitCount`: cumulative count of active-voice pitch ratios that fall outside the active engine's range before clamping (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11). Counts since `prepareToPlay()`; Panic and host `reset()` keep it.
-- `wetZeroCrossingHz` / `wetZeroCrossingCentsDeviation`: lightweight zero-crossing frequency estimate of the representative voice's wet output and its cents deviation from that voice's MIDI target. Accurate for the sine-wave self test; not reliable for real vocal input.
 
 Character diagnostics:
 
@@ -672,7 +667,7 @@ MIDI:
 
 - Active MIDI note names.
 - Display-only mini keyboard covering MIDI notes 36-84, labelled C1 to C5 in the UI (JUCE naming with middle C as C3). In Release builds the keyboard fills the remaining height of the MIDI card.
-- Debug builds only: MIDI delivery counters below the keyboard (VST3 routing diagnostics) and the D1 pitch readout above it. Release builds show neither.
+- Debug builds only: MIDI delivery counters below the keyboard (VST3 routing diagnostics) and the pitch readout above it. Release builds show neither.
 
 Level:
 
@@ -687,7 +682,7 @@ Debug display:
 - Release subtitle uses `Stolon v<version>`.
 - Pitch self-test summary and detailed pitch runtime fields are hidden by default.
 - Character and pitch diagnostic code remains available for future debugging.
-- D1 low-pitch diagnostics (`pitchDebugLabel`, Debug-only) are shown in the band above the mini keyboard in the MIDI area, at a legible font. The readout front-loads the key shifter indicators — pitch ratio raw/clamped, output-period-to-window ratio (Per/Win), and wet zero-crossing frequency/cents deviation — followed by representative voice note, grain window length, and ratio clamp hit count. In Release builds this band is empty (the readout is not shown and takes no MIDI counters space).
+- The pitch readout (`pitchDebugLabel`, Debug-only) is shown in the band above the mini keyboard in the MIDI area: the harmony engine (`[PSOLA]` or `[WIN]`) and the Lead Tune state. In Release builds this band is empty.
 
 ## Real-Time Safety Rules
 
@@ -703,7 +698,7 @@ Debug display:
 
 - Pitch detection quality remains experimental for real vocal material.
 - `Retune` (`tune` parameter) is functional (Lead Tune snap speed) and defaults to `1.00`; by design it has no on-screen knob and is reachable via host automation only.
-- Debug MIDI counters and the D1 pitch readout are Debug-only; Release builds show neither.
+- Debug MIDI counters and the pitch readout are Debug-only; Release builds show neither.
 - Pitch shifter is lightweight and low-latency oriented, not high-quality offline pitch shifting.
 - Standalone device settings persistence has not been implemented as a VoxChord-specific feature.
 - No internal reverb, delay, preset browser, scale/chord detection, or AI voice conversion is implemented.

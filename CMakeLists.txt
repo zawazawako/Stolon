@@ -140,38 +140,6 @@ target_link_libraries(VoxChord
         juce::juce_recommended_warning_flags)
 
 # ---------------------------------------------------------------------------
-# Offline D1 diagnostics harness (tooling only, no DSP/plugin impact).
-# Drives SimpleChoirEngine::render() headlessly to print low-pitch diagnostics
-# for a sine input + descending MIDI notes (see directions/0703_1.md exp #2).
-# ---------------------------------------------------------------------------
-juce_add_console_app(VoxChordOfflineTest
-    PRODUCT_NAME "VoxChordOfflineTest")
-
-target_sources(VoxChordOfflineTest
-    PRIVATE
-        tests/OfflineDiagnosticsMain.cpp
-        Source/PsolaShifter.cpp
-        Source/SimpleChoirEngine.cpp
-        Source/SimpleChoirDiagnostics.cpp
-        Source/MidiVoiceState.cpp
-        Source/YinDifference.cpp
-        Source/WhitenedPeriodicity.cpp)
-
-target_compile_definitions(VoxChordOfflineTest
-    PRIVATE
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-        JUCE_STANDALONE_APPLICATION=1)
-
-target_link_libraries(VoxChordOfflineTest
-    PRIVATE
-        juce::juce_audio_basics
-        juce::juce_dsp
-    PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags)
-
-# ---------------------------------------------------------------------------
 # D3 experiment (branch exp/d3-psola): windowed shifter vs TD-PSOLA offline A/B
 # comparison harness (tooling only, no DSP/plugin impact).
 # ---------------------------------------------------------------------------

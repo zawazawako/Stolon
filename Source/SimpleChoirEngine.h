@@ -44,20 +44,14 @@ struct PitchState
     float dPrimeAtTriple = -1.0f;
     float dPrimeAtPrevious = -1.0f;
 
-    // 診断: 最も低い音の声部を代表として見る。音には影響しない
-    int representativeVoiceMidiNote = -1; // -1 は鳴っている声部なし
-    int representativeGrainWindowSamples = 0; // 代表の声部の、窓方式のシフターの窓の長さ
+    // 診断: 最も低い音の声部 (代表) の比と、比のクリップの回数。音には影響しない
     float representativePitchRatioRaw = 0.0f; // 制限する前の比
     float representativePitchRatioClamped = 0.0f; // 使っているエンジンの範囲に制限した比
-    float outputPeriodToWindowRatio = 0.0f; // 目標の音の周期と窓の長さの比
     uint32_t ratioClampHitCount = 0;
     // 診断: 声部 0 の PSOLA の分析マークの数。prepare() からの累計
     uint32_t psolaMarkCount = 0;
     uint32_t psolaMarkFallbackCount = 0;
     uint32_t psolaMarkSlipCount = 0;
-    // 診断: 代表の声部の wet を零交差で測った周波数と、目標の音とのずれ (セント)
-    float wetZeroCrossingHz = 0.0f;
-    float wetZeroCrossingCentsDeviation = 0.0f;
     // Lead Tune がこのブロックで使ったピッチと、それを速いピッチで測ったか。音程を直さなかったブロックでは 0
     float leadPitchHz = 0.0f;
     bool leadPitchFast = false;
@@ -461,7 +455,6 @@ private:
     static bool didPhaseWrap (float previous, float current, float phaseDelta) noexcept;
 
     float updateWindowPitchHz (float correctionInputPitchHz, int samples) noexcept;
-    void updateWetZeroCrossing (float sampleValue) noexcept;
     void resetVoice (VoicePitchState& voice) noexcept;
     float readDelayLine (float delaySamples) const noexcept;
     float renderPitchShiftedSample (VoicePitchState& voice,
@@ -559,12 +552,6 @@ private:
 
     // 診断
     uint32_t ratioClampHitCount = 0; // prepare() でだけ 0 に戻す。PANIC や reset() では消さない
-    // 代表の声部の wet の零交差
-    int wetZeroCrossingTrackedSlot = -1;
-    double wetZeroCrossingLocalSampleIndex = 0.0;
-    double wetZeroCrossingLastCrossingSampleIndex = -1.0;
-    float wetZeroCrossingPreviousSample = 0.0f;
-    float wetZeroCrossingEstimatedHz = 0.0f;
 
     int delayBufferSize = 0;
     int writeIndex = 0; // delayBuffer の書き込み位置

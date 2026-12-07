@@ -29,27 +29,6 @@ namespace
         return "--";
     }
 
-    // 診断: 代表の声部 (最も低い音) のシフターの状態を 1 行にする
-    juce::String formatD1LowPitchDiagnostics (const voxchord::PitchState& state)
-    {
-        const auto noteName = state.representativeVoiceMidiNote >= 0
-                                  ? juce::MidiMessage::getMidiNoteName (state.representativeVoiceMidiNote, true, true, 3)
-                                  : juce::String ("--");
-        const auto wetHzText = state.wetZeroCrossingHz > 0.0f
-                                   ? juce::String (state.wetZeroCrossingHz, 1) + "Hz"
-                                   : juce::String ("--");
-
-        // 行が幅で切れても見えるように、主な 3 項目 (Ratio, Per/Win, Wet) を先頭に置く
-        return "D1  Ratio " + juce::String (state.representativePitchRatioRaw, 3)
-             + juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x92")) + juce::String (state.representativePitchRatioClamped, 3)
-             + "  |  Per/Win " + juce::String (state.outputPeriodToWindowRatio, 2)
-             + "  |  Wet " + wetHzText
-             + " (" + juce::String (state.wetZeroCrossingCentsDeviation, 0) + "c)"
-             + "  |  " + noteName
-             + "  Grain " + juce::String (state.representativeGrainWindowSamples) + "smp"
-             + "  Clamp#" + juce::String (state.ratioClampHitCount);
-    }
-
     // 診断: Lead Tune の状態を 1 行にする。
     // 追従時間、平滑化していない tunePitchHz と表示用ピッチとの差、tunePitchHz に最も近い半音
     juce::String formatLeadRetuneDiagnostics (const voxchord::PitchState& state, float tune)
@@ -511,8 +490,7 @@ void VoxChordAudioProcessorEditor::updateStatusText()
     const float tuneValue = tuneRaw->load (std::memory_order_relaxed);
 
     pitchDebugLabel.setText (juce::String (processorRef.isPsolaEnabledForUi() ? "[PSOLA] " : "[WIN] ")
-                                 + formatD1LowPitchDiagnostics (pitchState)
-                                 + "  ||  " + formatLeadRetuneDiagnostics (pitchState, tuneValue),
+                                 + formatLeadRetuneDiagnostics (pitchState, tuneValue),
                              juce::dontSendNotification);
 
     midiStatusLabel.setText ("MIDI In: blocks " + juce::String (midiDiagnostics.processBlockCount)

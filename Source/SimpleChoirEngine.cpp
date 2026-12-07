@@ -205,12 +205,6 @@ void SimpleChoirEngine::reset() noexcept
     renderedSamples = 0;
     pitchState = {};
 
-    wetZeroCrossingTrackedSlot = -1;
-    wetZeroCrossingLocalSampleIndex = 0.0;
-    wetZeroCrossingLastCrossingSampleIndex = -1.0;
-    wetZeroCrossingPreviousSample = 0.0f;
-    wetZeroCrossingEstimatedHz = 0.0f;
-
     for (auto& voice : voiceStates)
         resetVoice (voice);
 
@@ -260,7 +254,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     const auto safeCharacterAmount = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
     const auto activeCount = countActiveVoices (activeNotes);
 
-    // 診断: 最も低い音の声部を代表として選ぶ
+    // 診断: 最も低い音の声部を代表として、その比をテスト用の道具が読む
     int representativeSlot = -1;
     int representativeMidiNote = -1;
 
@@ -276,15 +270,6 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             representativeMidiNote = note;
             representativeSlot = slot;
         }
-    }
-
-    if (representativeSlot != wetZeroCrossingTrackedSlot)
-    {
-        wetZeroCrossingTrackedSlot = representativeSlot;
-        wetZeroCrossingLocalSampleIndex = 0.0;
-        wetZeroCrossingLastCrossingSampleIndex = -1.0;
-        wetZeroCrossingPreviousSample = 0.0f;
-        wetZeroCrossingEstimatedHz = 0.0f;
     }
 
     // 比が目標に追いつく速さ
@@ -477,7 +462,6 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
         if (slot == representativeSlot)
         {
-            pitchState.representativeVoiceMidiNote = midiNote;
             pitchState.representativePitchRatioRaw = diagnosticRawRatio;
             pitchState.representativePitchRatioClamped = settings.psolaEnabled ? psolaTargetRatios[static_cast<size_t> (slot)]
                                                                                : targetRatio;
@@ -653,9 +637,6 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                                          safeCharacterMode,
                                                          safeCharacterAmount);
 
-            if (renderSlots[static_cast<size_t> (index)] == representativeSlot)
-                updateWetZeroCrossing (charactered);
-
             const auto enveloped = charactered * voice.envelopeGain;
 
             left[sample] += enveloped * (outputChannels > 1 ? voice.leftGain : voice.monoGain);
@@ -667,32 +648,13 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         writeIndex = (writeIndex + 1) % delayBufferSize;
     }
 
-    // 診断: 代表の声部のシフターの状態と、wet の出力から測った周波数
+    // 診断: 比のクリップの回数。鳴っている声部がなければ代表の比は 0
     pitchState.ratioClampHitCount = ratioClampHitCount;
 
-    if (representativeSlot >= 0)
+    if (representativeSlot < 0)
     {
-        const auto& representativeVoice = voiceStates[static_cast<size_t> (representativeSlot)];
-        const auto representativeTargetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (representativeMidiNote));
-
-        pitchState.representativeGrainWindowSamples = representativeVoice.windowSamplesA;
-        pitchState.outputPeriodToWindowRatio = (representativeTargetHz > 0.0f && representativeVoice.windowSamplesA > 0)
-            ? (static_cast<float> (currentSampleRate) / representativeTargetHz) / static_cast<float> (representativeVoice.windowSamplesA)
-            : 0.0f;
-        pitchState.wetZeroCrossingHz = wetZeroCrossingEstimatedHz;
-        pitchState.wetZeroCrossingCentsDeviation = (wetZeroCrossingEstimatedHz > 0.0f && representativeTargetHz > 0.0f)
-            ? 1200.0f * std::log2 (wetZeroCrossingEstimatedHz / representativeTargetHz)
-            : 0.0f;
-    }
-    else
-    {
-        pitchState.representativeVoiceMidiNote = -1;
-        pitchState.representativeGrainWindowSamples = 0;
         pitchState.representativePitchRatioRaw = 0.0f;
         pitchState.representativePitchRatioClamped = 0.0f;
-        pitchState.outputPeriodToWindowRatio = 0.0f;
-        pitchState.wetZeroCrossingHz = 0.0f;
-        pitchState.wetZeroCrossingCentsDeviation = 0.0f;
     }
 }
 
@@ -1886,38 +1848,6 @@ float SimpleChoirEngine::updateWindowPitchHz (float correctionInputPitchHz, int 
                                         correctionInputPitchHz,
                                         getWindowPitchSmoothingCoefficient (samples, currentSampleRate));
     return windowPitchHz;
-}
-
-// 診断: 代表の声部の wet の出力から、負から正へのゼロ交差の間隔で周波数を測る
-// 正確なのは自己診断の正弦波だけで、実際の声では値がばらつく
-void SimpleChoirEngine::updateWetZeroCrossing (float sampleValue) noexcept
-{
-    const auto previous = wetZeroCrossingPreviousSample;
-    wetZeroCrossingPreviousSample = sampleValue;
-
-    if (previous < 0.0f && sampleValue >= 0.0f)
-    {
-        const auto denominator = sampleValue - previous;
-        const auto fraction = std::abs (denominator) > 0.0000001f ? (-previous) / denominator : 0.0f;
-        const auto crossingIndex = wetZeroCrossingLocalSampleIndex + static_cast<double> (fraction);
-
-        if (wetZeroCrossingLastCrossingSampleIndex >= 0.0)
-        {
-            const auto periodSamples = crossingIndex - wetZeroCrossingLastCrossingSampleIndex;
-
-            if (periodSamples > 0.0)
-            {
-                const auto instantaneousHz = static_cast<float> (currentSampleRate / periodSamples);
-                wetZeroCrossingEstimatedHz = wetZeroCrossingEstimatedHz <= 0.0f
-                                                 ? instantaneousHz
-                                                 : smoothFrequencyLog (wetZeroCrossingEstimatedHz, instantaneousHz, 0.35f);
-            }
-        }
-
-        wetZeroCrossingLastCrossingSampleIndex = crossingIndex;
-    }
-
-    wetZeroCrossingLocalSampleIndex += 1.0;
 }
 
 // 入力の 1 サンプルをモノにする。ステレオなら L と R の平均
