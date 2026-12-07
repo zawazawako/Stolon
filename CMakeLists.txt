@@ -129,37 +129,6 @@ target_link_libraries(VoxChord
         $<$<BOOL:${STOLON_LTO}>:juce::juce_recommended_lto_flags>
         juce::juce_recommended_warning_flags)
 
-# ---------------------------------------------------------------------------
-# D3 experiment (branch exp/d3-psola): windowed shifter vs TD-PSOLA offline A/B
-# comparison harness (tooling only, no DSP/plugin impact).
-# ---------------------------------------------------------------------------
-juce_add_console_app(VoxChordShifterCompare
-    PRODUCT_NAME "VoxChordShifterCompare")
-
-target_sources(VoxChordShifterCompare
-    PRIVATE
-        tests/ShifterComparisonMain.cpp
-        Source/PsolaShifter.cpp
-        Source/SimpleChoirEngine.cpp
-        Source/SimpleChoirDiagnostics.cpp
-        Source/MidiVoiceState.cpp
-        Source/YinDifference.cpp
-        Source/WhitenedPeriodicity.cpp)
-
-target_compile_definitions(VoxChordShifterCompare
-    PRIVATE
-        JUCE_WEB_BROWSER=0
-        JUCE_USE_CURL=0
-        JUCE_STANDALONE_APPLICATION=1)
-
-target_link_libraries(VoxChordShifterCompare
-    PRIVATE
-        juce::juce_audio_basics
-        juce::juce_dsp
-    PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_warning_flags)
-
 # Exercise the actual processor, including MIDI scheduling and buffer routing.
 juce_add_console_app(VoxChordProcessorTests PRODUCT_NAME "VoxChordProcessorTests")
 target_sources(VoxChordProcessorTests PRIVATE tests/ProcessorRegressionMain.cpp)

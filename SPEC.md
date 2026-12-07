@@ -37,7 +37,7 @@ Documentation split:
   - `--compare <dirA> <dirB>` compares two output folders (trace CSVs and WAVs, byte-identical or not, decision mismatches, pitch and output differences).
 - Plugin formats: `VST3`, `Standalone`
 - JUCE path: `../JUCE`
-- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel. `VoxChordShifterCompare` compiles `Source/YinDifference.cpp` and `Source/WhitenedPeriodicity.cpp` and link `juce::juce_dsp` as well, because it compiles the engine sources directly.
+- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel.
 - MIDI input: enabled via `NEEDS_MIDI_INPUT TRUE`
 - MIDI output: disabled
 - One compatibility program is advertised with the non-empty name `Default`; no preset browser is implemented.
@@ -122,8 +122,8 @@ Documentation split:
 
 - Implements wet choir rendering, pitch detection, pitch tracking, pitch shifting, per-voice envelopes, Character processing, and stereo Spread.
 - Uses mono delay-line input and stereo wet output.
-- Harmony selects the TD-PSOLA bank (default) or the Classic input-synced window shifter; tuned lead always uses the window shifter.
-- Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune/gain/delay offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, zero detune).
+- Harmony uses the TD-PSOLA bank; the tuned lead uses the input-synced window shifter.
+- Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune/gain offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, zero detune).
 - Offline self-test implementations and their spectral-analysis helpers live in `Source/SimpleChoirDiagnostics.cpp`; their public methods remain on `SimpleChoirEngine`. They are not run during normal realtime processing.
 
 `Source/YinDifference.h`, `Source/YinDifference.cpp`
@@ -295,15 +295,14 @@ Smoothing:
 - Type: bool
 - Name: `High Quality` (no GUI control since 0.6.13)
 - Default: `true`
-- Ignored since 0.6.13 (`directions/2026-12-01-remove-engine-switch.md`): the harmony always uses the TD-PSOLA bank. The parameter stays registered with its ID, type and default so saved states and sessions load, and is not automatable (`withAutomatable (false)`). Before 0.6.13 it selected between High Quality (PSOLA) and the Classic windowed shifter.
+- Ignored since 0.6.13 (`directions/2026-12-01-remove-engine-switch.md`): the harmony always uses the TD-PSOLA bank. The parameter stays registered with its ID, type and default so saved states and sessions load, and is not automatable (`withAutomatable (false)`). Before 0.6.13 it selected between High Quality (PSOLA) and the Classic windowed shifter. The Classic harmony path was removed from the code in the post-beta refactor.
 
 ## Engine Modes
 
-Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is no engine selector; `psolaEnabled` is ignored (see Parameters). The Classic windowed harmony path is still in the code but unreachable, and is removed in the post-beta refactor. Pitch detection, MIDI voice management, envelopes, Character tone/gain/pitch offsets and Spread are unchanged. The tuned **Lead** uses the window shifter (it replaces the dry monitor signal, where the window shifter's lower, pitch-synced latency and snappier retune feel more natural).
+Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is no engine selector; `psolaEnabled` is ignored (see Parameters). The Classic windowed harmony path has been removed. Pitch detection, MIDI voice management, envelopes, Character tone/gain/pitch offsets and Spread are unchanged. The per-voice Character delay offsets (Vowel and Digital) only ever applied to the Classic path and were removed with it. The tuned **Lead** uses the window shifter (it replaces the dry monitor signal, where the window shifter's lower, pitch-synced latency and snappier retune feel more natural).
 
-- **Classic** (unreachable since 0.6.13; kept for reference until the refactor): windowed dual-tap delay-line shifter. Pitch ratio clamp `0.25..8`. No added wet-path latency beyond the shifter's own window delay (~9-23 ms depending on input pitch).
 - **High Quality / PSOLA** (the only harmony engine since 0.6.13): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: analysis marks chosen by period correlation (below), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
-  - Since 0.6.11 (`directions/2026-11-30-pitch-ratio-clamp.md`), `getPitchRatioForNote` returns the unclamped ratio, and each engine applies its own range once.
+  - Since 0.6.11 (`directions/2026-11-30-pitch-ratio-clamp.md`), `getPitchRatioForNote` returns the unclamped ratio, and the PSOLA range is applied once.
   - Until 0.6.10 that helper clamped to the Classic range first, so High Quality also stopped two octaves below the voice.
   - Below ratio 0.5 the PSOLA grains (1 input period wide, for latency) no longer fill the output period. Deep downshifts are therefore pulse-like in timbre, while their pitch follows the key.
 - **PSOLA analysis marks** (since 0.6.9, `directions/2026-11-30-psola-mark-correlation.md`):
@@ -461,7 +460,7 @@ Primary fields:
 - `rawPitchHz`: direct pitch detector result.
 - `correctedPitchHz`: the candidate of the current valid frame (harmonic-corrected when correction applies); `0` on frames that are not valid observations.
 - `displayStablePitchHz`: GUI/debug pitch only; follows `correctionInputPitchHz` with log smoothing `0.2`, `0` when the tracker is idle. No decision reads it.
-- `correctionInputPitchHz`: the confirmed pitch from the tracker, used for the harmony ratio, the PSOLA period and the Classic window. Set directly on the first valid frame of a run, then log-smoothed `0.7` per valid frame. There is no median.
+- `correctionInputPitchHz`: the confirmed pitch from the tracker, used for the harmony ratio, the PSOLA period and the Lead Tune window length. Set directly on the first valid frame of a run, then log-smoothed `0.7` per valid frame. There is no median.
 - `tunePitchHz`: the candidate of the current valid frame with no smoothing, used only by the Lead Tune (Retune) path so the tuner snaps directly; `0` otherwise.
 - `confidence`: `1 - min d'` over the search range.
 - `voiced`: the periodic state (axis A) and a confirmed pitch (tracker not idle). The PSOLA gate and Lead Tune read it.
@@ -470,8 +469,8 @@ Primary fields:
 
 Representative-voice diagnostics (observation only, does not affect DSP behavior):
 
-- `representativePitchRatioRaw` / `representativePitchRatioClamped`: for the lowest-note active voice (`0` when none), the target-to-input pitch ratio before the clamp, and the ratio the active engine actually uses (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11).
-- `ratioClampHitCount`: cumulative count of active-voice pitch ratios that fall outside the active engine's range before clamping (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11). Counts since `prepareToPlay()`; Panic and host `reset()` keep it.
+- `representativePitchRatioRaw` / `representativePitchRatioClamped`: for the lowest-note active voice (`0` when none), the target-to-input pitch ratio before the clamp, and the ratio the PSOLA bank actually uses (`1/16-8.0`).
+- `ratioClampHitCount`: cumulative count of active-voice pitch ratios that fall outside the PSOLA range `1/16-8.0` before clamping. Counts since `prepareToPlay()`; Panic and host `reset()` keep it.
 
 Character diagnostics:
 
@@ -482,7 +481,7 @@ Character diagnostics:
 
 - Algorithm: YIN-style difference function with CMNDF.
 - Analysis rate: at host rates of 88.2 kHz and above the detector decimates its input copy by the smallest power of two that brings the rate below 80 kHz. The factor is 1 at 44.1/48/64 kHz, 2 at 88.2/96, 4 at 176.4/192 and 8 at 352.8/384. Before decimation an anti-alias low-pass is applied: 4th-order Butterworth at 0.25 x the analysis rate (12 kHz at 96 kHz), double-precision state. The frame, hop, lag range and every detector constant count analysis-rate samples, so they behave as at 44.1/48 kHz; at 96 kHz the frame lasts 42.7 ms and analyses come every 10.7 ms. The 100 ms hold counts host samples. At 44.1/48 kHz nothing is decimated.
-- Detector input: the mono input passes through a detector-only high-pass before the YIN ring buffer: 4th-order Butterworth at `120 Hz` (two biquads, Q `0.5411961` and `1.3065630`, double-precision state). The PSOLA, Classic, dry, Lead Tune and output paths never see this filter. It thins a bass fundamental (E2-G#2 lies at -6 to -14 dB), which otherwise makes the mixture periodic at twice the voice period.
+- Detector input: the mono input passes through a detector-only high-pass before the YIN ring buffer: 4th-order Butterworth at `120 Hz` (two biquads, Q `0.5411961` and `1.3065630`, double-precision state). The PSOLA, dry, Lead Tune and output paths never see this filter. It thins a bass fundamental (E2-G#2 lies at -6 to -14 dB), which otherwise makes the mixture periodic at twice the voice period.
 - RMS gate: `-45 dBFS`, computed on an unfiltered copy of the same 2048 samples, so the high-pass does not gate low voices.
 - Decision rule (CMNDF `d'`, search lags `floor(fa/900) .. ceil(fa/80)` at the analysis rate `fa`):
   - Voiced/confidence: `confidence = 1 - min d'` over the search range; voiced needs `confidence >= 0.75` (deepest dip below `0.25`).
@@ -557,7 +556,7 @@ Wet rendering:
 - Active MIDI notes determine target notes.
 - `pitchRatio = targetMidiHz / correctionInputPitchHz`.
 - If no valid correction input pitch is available, pitch ratio falls back to `1.0`.
-- Pitch ratio is clamped once per engine: Classic `0.25-8.0`, High Quality `1/16-8.0` (since 0.6.11; see Engine Modes).
+- The harmony pitch ratio is clamped once, to the PSOLA range `1/16-8.0` (see Engine Modes). The tuned lead's window shifter clamps its ratio to `0.25-8.0`.
 
 Pitch shifter:
 
@@ -682,7 +681,7 @@ Debug display:
 - Release subtitle uses `Stolon v<version>`.
 - Pitch self-test summary and detailed pitch runtime fields are hidden by default.
 - Character and pitch diagnostic code remains available for future debugging.
-- The pitch readout (`pitchDebugLabel`, Debug-only) is shown in the band above the mini keyboard in the MIDI area: the harmony engine (`[PSOLA]` or `[WIN]`) and the Lead Tune state. In Release builds this band is empty.
+- The pitch readout (`pitchDebugLabel`, Debug-only) is shown in the band above the mini keyboard in the MIDI area: the Lead Tune state. In Release builds this band is empty.
 
 ## Real-Time Safety Rules
 

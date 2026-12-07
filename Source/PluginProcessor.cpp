@@ -400,17 +400,6 @@ bool VoxChordAudioProcessor::getLeadTuneEnabled() const noexcept
     return load (leadTuneEnabledParameter) >= 0.5f;
 }
 
-bool VoxChordAudioProcessor::getPsolaEnabled() const noexcept
-{
-    // 0.6.13 からハーモニーは常に PSOLA。psolaEnabled パラメータは保存データを読めるように残しているだけで、値は使わない
-    return true;
-}
-
-bool VoxChordAudioProcessor::isPsolaEnabledForUi() const noexcept
-{
-    return getPsolaEnabled();
-}
-
 bool VoxChordAudioProcessor::getMonoOutputEnabled() const noexcept
 {
     return load (monoOutputEnabledParameter) >= 0.5f;
@@ -466,7 +455,6 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
         characterAmountSmoothed.setTargetValue (settings.characterAmountRaw);
         settings.characterAmountSmoothed = characterAmountSmoothed.skip (count);
         settings.leadTuneEnabled = getLeadTuneEnabled();
-        settings.psolaEnabled = getPsolaEnabled();
         choirEngine.render (dry, wet, lead, midiVoices.getActiveNotes(), settings);
 
         // dry と wet を混ぜて buffer に書き戻す

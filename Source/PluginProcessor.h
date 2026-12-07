@@ -94,7 +94,6 @@ public:
 
     const voxchord::LevelMeterState& getLevelMeterState() const noexcept { return meters; }
     bool getMonoOutputEnabled() const noexcept;
-    bool isPsolaEnabledForUi() const noexcept;
 
     // 入力を Input Source で選ぶのは Standalone だけ。VST3 では常に ch0 を使い、入力の割り当てはホストが決める
     // DSP とエディタはこの関数で判断をそろえる
@@ -112,7 +111,6 @@ private:
     float getCharacter() const noexcept;
     int getCharacterMode() const noexcept;
     bool getLeadTuneEnabled() const noexcept;
-    bool getPsolaEnabled() const noexcept;
     InputSource getInputSource() const noexcept;
 
     float processAudioRange (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;

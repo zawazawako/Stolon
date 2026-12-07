@@ -462,8 +462,8 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
             const auto input = 0.35f * std::sin (static_cast<float> (phase));
             delay[engine.writeIndex] = input;
 
-            // Glide の係数 1 で比をすぐ目標にし、Character の遅延は 0 にする
-            const auto shifted = engine.renderPitchShiftedSample (voice, 1.0f, 0.0f, windowSamples);
+            // Glide の係数 1 で比をすぐ目標にする
+            const auto shifted = engine.renderPitchShiftedSample (voice, 1.0f, windowSamples);
 
             // このサンプルでの遅延と読み出し位置
             const auto currentDelayA = baseDelay + voice.phaseA * static_cast<float> (voice.windowSamplesA);

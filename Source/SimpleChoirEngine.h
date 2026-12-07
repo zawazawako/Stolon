@@ -167,8 +167,6 @@ struct RenderSettings
     float characterAmountRaw = 0.0f;
     float characterAmountSmoothed = 0.0f;
     bool leadTuneEnabled = false;
-    // プラグインは常に true。false では窓方式のシフターでハーモニーを作る。テスト用の道具だけが使う
-    bool psolaEnabled = true;
 };
 
 // ハーモニーのエンジン。入力のピッチを検出し、押鍵の声部ごとに音程を変えたハーモニー (wet) と、
@@ -246,7 +244,6 @@ private:
         float leftGain = 0.0f;
         float rightGain = 0.0f;
         float monoGain = 0.0f; // 出力がモノのときのゲイン
-        float delayOffsetSamples = 0.0f; // Character の声部ごとの遅れ。窓方式のシフターだけが使う
         CharacterBiquad characterFilter1;
         CharacterBiquad characterFilter2;
         CharacterBiquad characterFilter3;
@@ -426,7 +423,6 @@ private:
     // Character
     static float getCharacterPitchRatio (int slot, int characterMode, float characterAmount) noexcept;
     static float getCharacterGain (int slot, int characterMode, float characterAmount) noexcept;
-    static float getCharacterDelayOffsetSamples (int slot, int characterMode, float characterAmount, double sampleRate) noexcept;
     static void configureCharacterTone (VoicePitchState& voice, int slot, int characterMode, float characterAmount, double sampleRate, float lfoPhase) noexcept;
     static float applyCharacterTone (VoicePitchState& voice, float sample, int characterMode, float characterAmount) noexcept;
     static void setPeakingFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float gainDb, float q, double sampleRate) noexcept;
@@ -454,10 +450,7 @@ private:
     float updateWindowPitchHz (float correctionInputPitchHz, int samples) noexcept;
     void resetVoice (VoicePitchState& voice) noexcept;
     float readDelayLine (float delaySamples) const noexcept;
-    float renderPitchShiftedSample (VoicePitchState& voice,
-                                    float glideCoefficient,
-                                    float delayOffsetSamples,
-                                    int targetWindowSamples) noexcept;
+    float renderPitchShiftedSample (VoicePitchState& voice, float glideCoefficient, int targetWindowSamples) noexcept;
 
     // 窓方式のシフターの比の範囲と窓の長さ
     static constexpr float minPitchRatio = 0.25f;

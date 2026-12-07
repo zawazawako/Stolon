@@ -489,9 +489,7 @@ void VoxChordAudioProcessorEditor::updateStatusText()
     jassert (tuneRaw != nullptr);
     const float tuneValue = tuneRaw->load (std::memory_order_relaxed);
 
-    pitchDebugLabel.setText (juce::String (processorRef.isPsolaEnabledForUi() ? "[PSOLA] " : "[WIN] ")
-                                 + formatLeadRetuneDiagnostics (pitchState, tuneValue),
-                             juce::dontSendNotification);
+    pitchDebugLabel.setText (formatLeadRetuneDiagnostics (pitchState, tuneValue), juce::dontSendNotification);
 
     midiStatusLabel.setText ("MIDI In: blocks " + juce::String (midiDiagnostics.processBlockCount)
                                  + " | last " + juce::String (midiDiagnostics.lastBlockEventCount)

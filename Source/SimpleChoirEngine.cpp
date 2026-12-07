@@ -340,11 +340,9 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             continue;
         }
 
+        // 比の制限はここだけ。0.25 未満の深い下げも届くように、PSOLA の広い範囲で制限する
         const auto rawTargetRatio = getPitchRatioForNote (midiNote, inputFrequencyHz)
                                         * getCharacterPitchRatio (slot, safeCharacterMode, safeCharacterAmount);
-        const auto targetRatio = juce::jlimit (minPitchRatio, maxPitchRatio, rawTargetRatio);
-
-        // PSOLA 用の比は広い範囲で制限し、0.25 未満の深い下げも届くようにする。rawTargetRatio は制限していないので、ここが唯一の制限
         psolaTargetRatios[static_cast<size_t> (slot)] = juce::jlimit (psolaMinPitchRatio,
                                                                       psolaMaxPitchRatio,
                                                                       rawTargetRatio);
@@ -352,17 +350,10 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         // 鳴り始めの声部は目標の比から始める
         if (! voice.sounding)
         {
-            voice.phaseA = 0.0f;
-            voice.phaseB = 0.5f;
-            voice.windowSamplesA = activePitchWindowSamples;
-            voice.windowSamplesB = activePitchWindowSamples;
-            voice.currentPitchRatio = targetRatio;
             voice.envelopeGain = 0.0f;
             psolaCurrentRatios[static_cast<size_t> (slot)] = psolaTargetRatios[static_cast<size_t> (slot)];
             voice.sounding = true;
         }
-
-        voice.targetPitchRatio = targetRatio;
 
         // パン・ゲイン・Character
         const auto pan = getPanForVoice (activeIndex, activeCount, settings.spread);
@@ -372,10 +363,6 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         voice.leftGain = voiceGain * (pan <= 0.0f ? 1.0f : 1.0f - pan);
         voice.rightGain = voiceGain * (pan >= 0.0f ? 1.0f : 1.0f + pan);
         voice.monoGain = voiceGain;
-        voice.delayOffsetSamples = getCharacterDelayOffsetSamples (slot,
-                                                                   safeCharacterMode,
-                                                                   safeCharacterAmount,
-                                                                   currentSampleRate);
         configureCharacterTone (voice,
                                 slot,
                                 safeCharacterMode,
@@ -386,8 +373,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         ++activeIndex;
     }
 
-    // PSOLA で声部ごとに音程を変える。
-    // Character の声部ごとの遅れは PSOLA には使わない。入力側で遅らせるとピッチマークと合わなくなるため
+    // PSOLA で声部ごとに音程を変える
     auto* psolaMono = psolaScratch.getWritePointer (0);
 
     for (int sample = 0; sample < samples; ++sample)
@@ -468,10 +454,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                          * leadEnvelopeCoefficient;
 
             // リードは常に窓方式のシフターを使う
-            const auto leadShifted = renderPitchShiftedSample (leadVoiceState,
-                                                               leadRetuneCoefficient,
-                                                               0.0f,
-                                                               activePitchWindowSamples);
+            const auto leadShifted = renderPitchShiftedSample (leadVoiceState, leadRetuneCoefficient, activePitchWindowSamples);
             const auto leadMix = juce::jlimit (0.0f, 1.0f, leadVoiceState.envelopeGain);
             const auto leadSample = drySample + (leadShifted - drySample) * leadMix;
 
@@ -500,12 +483,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                                  : voiceReleaseCoefficient;
             voice.envelopeGain += (voice.targetEnvelopeGain - voice.envelopeGain) * envelopeCoefficient;
 
-            const auto shifted = settings.psolaEnabled
-                                     ? psolaVoiceOut[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])][sample]
-                                     : renderPitchShiftedSample (voice,
-                                                                 ratioSmoothingCoefficient,
-                                                                 voice.delayOffsetSamples,
-                                                                 activePitchWindowSamples);
+            const auto shifted = psolaVoiceOut[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])][sample];
             const auto charactered = applyCharacterTone (voice,
                                                          shifted,
                                                          safeCharacterMode,
@@ -580,10 +558,8 @@ void SimpleChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnaps
     pitchState.characterAmountRaw = juce::jlimit (0.0f, 1.0f, settings.characterAmountRaw);
     pitchState.characterAmountSmoothed = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
 
-    // 比が使っているエンジンの範囲を外れた声部を数え、最も低い音の声部 (代表) の比を書く
+    // 比が PSOLA の範囲を外れた声部を数え、最も低い音の声部 (代表) の比を書く
     // 比は Character でずらす前の値。鳴っている声部がなければ代表の比は 0
-    const auto minRatio = settings.psolaEnabled ? psolaMinPitchRatio : minPitchRatio;
-    const auto maxRatio = settings.psolaEnabled ? psolaMaxPitchRatio : maxPitchRatio;
     int representativeNote = -1;
     pitchState.representativePitchRatioRaw = 0.0f;
     pitchState.representativePitchRatioClamped = 0.0f;
@@ -598,16 +574,14 @@ void SimpleChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnaps
         const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (note));
         const auto rawRatio = inputFrequencyHz > 0.0f ? targetHz / inputFrequencyHz : 1.0f;
 
-        if (rawRatio < minRatio || rawRatio > maxRatio)
+        if (rawRatio < psolaMinPitchRatio || rawRatio > psolaMaxPitchRatio)
             ++ratioClampHitCount;
 
         if (representativeNote < 0 || note < representativeNote)
         {
             representativeNote = note;
             pitchState.representativePitchRatioRaw = rawRatio;
-            pitchState.representativePitchRatioClamped = settings.psolaEnabled
-                                                             ? psolaTargetRatios[static_cast<size_t> (slot)]
-                                                             : voiceStates[static_cast<size_t> (slot)].targetPitchRatio;
+            pitchState.representativePitchRatioClamped = psolaTargetRatios[static_cast<size_t> (slot)];
         }
     }
 
@@ -1503,26 +1477,6 @@ float SimpleChoirEngine::getCharacterGain (int slot, int characterMode, float ch
                                   * effectiveAmount);
 }
 
-// Character: 声部ごとの遅れ (サンプル)。Digital と Vowel だけ。PSOLA の声部には使わない
-float SimpleChoirEngine::getCharacterDelayOffsetSamples (int slot,
-                                                         int characterMode,
-                                                         float characterAmount,
-                                                         double sampleRate) noexcept
-{
-    static constexpr std::array<float, MidiVoiceState::maxVoices> delayMsBySlot {{
-        0.0f, 1.6f, 3.2f, 4.8f, 2.4f, 4.0f, 5.6f, 7.2f
-    }};
-
-    const auto mode = sanitizeCharacterMode (characterMode);
-    const auto amount = juce::jlimit (0.0f, 1.0f, characterAmount);
-    const auto baseAmount = mode == 4 ? 1.0f : (mode == 3 ? 0.55f : 0.0f);
-    const auto delayMs = delayMsBySlot[static_cast<size_t> (juce::jlimit (0, MidiVoiceState::maxVoices - 1, slot))]
-                       * baseAmount
-                       * amount;
-
-    return delayMs * 0.001f * static_cast<float> (juce::jmax (1.0, sampleRate));
-}
-
 // Character の種類と Amount から、声部の 3 つのフィルタの係数を決める
 void SimpleChoirEngine::configureCharacterTone (VoicePitchState& voice,
                                                 int slot,
@@ -1870,7 +1824,6 @@ void SimpleChoirEngine::resetVoice (VoicePitchState& voice) noexcept
     voice.leftGain = 0.0f;
     voice.rightGain = 0.0f;
     voice.monoGain = 0.0f;
-    voice.delayOffsetSamples = 0.0f;
     voice.characterFilter1.setIdentity();
     voice.characterFilter2.setIdentity();
     voice.characterFilter3.setIdentity();
@@ -1904,10 +1857,7 @@ float SimpleChoirEngine::readDelayLine (float delaySamples) const noexcept
 
 // 窓方式のシフターで 1 サンプル作る
 // 位相をずらした 2 つの窓で遅延線を読み、遅れを比に応じて動かして音程を変える
-float SimpleChoirEngine::renderPitchShiftedSample (VoicePitchState& voice,
-                                                   float glideCoefficient,
-                                                   float delayOffsetSamples,
-                                                   int targetWindowSamples) noexcept
+float SimpleChoirEngine::renderPitchShiftedSample (VoicePitchState& voice, float glideCoefficient, int targetWindowSamples) noexcept
 {
     // 比を目標へ近づける
     if (glideCoefficient >= 1.0f)
@@ -1933,7 +1883,7 @@ float SimpleChoirEngine::renderPitchShiftedSample (VoicePitchState& voice,
     const auto phaseDeltaB = (1.0f - ratio) / windowSamplesBFloat;
 
     // 2 つの窓の読み出しを Hann 窓の重みで混ぜる
-    const auto baseDelay = static_cast<float> (minimumDelaySamples) + juce::jmax (0.0f, delayOffsetSamples);
+    const auto baseDelay = static_cast<float> (minimumDelaySamples);
     const auto delayA = baseDelay + voice.phaseA * windowSamplesAFloat;
     const auto delayB = baseDelay + voice.phaseB * windowSamplesBFloat;
     const auto gainA = windowGain (voice.phaseA);
