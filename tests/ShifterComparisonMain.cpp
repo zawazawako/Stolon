@@ -690,15 +690,11 @@ void runOnce (Generator& generator, double inputF0Hz, int midiNote, RunOutputs& 
             outputs.dry[static_cast<size_t> (block * kBlockSize + n)] = s;
         }
 
-        engine.render (dry, wet, lead, notes,
-                       /*voiceLimit*/ 4,
-                       /*spread*/ 0.0f,
-                       /*tune*/ 0.8f,
-                       /*glide*/ 0.0f,
-                       /*characterMode*/ 0,
-                       /*characterAmountRaw*/ 0.0f,
-                       /*characterAmountSmoothed*/ 0.0f,
-                       /*leadTuneEnabled*/ false);
+        voxchord::RenderSettings settings;
+        settings.voiceLimit = 4;
+        settings.tune = 0.8f;
+        settings.psolaEnabled = false;
+        engine.render (dry, wet, lead, notes, settings);
 
         const auto detected = engine.getLastDetectedInputFrequencyHz();
 
@@ -849,8 +845,14 @@ void runCharacterProbe (int characterMode, float amount, std::vector<float>& wet
             dry.setSample (1, n, s);
         }
 
-        engine.render (dry, wet, lead, notes, 4, 0.0f, 0.8f, 0.0f,
-                       characterMode, amount, amount, false);
+        voxchord::RenderSettings settings;
+        settings.voiceLimit = 4;
+        settings.tune = 0.8f;
+        settings.characterMode = characterMode;
+        settings.characterAmountRaw = amount;
+        settings.characterAmountSmoothed = amount;
+        settings.psolaEnabled = false;
+        engine.render (dry, wet, lead, notes, settings);
 
         for (auto n = 0; n < kBlockSize; ++n)
             wetOut[static_cast<size_t> (block * kBlockSize + n)] = wet.getSample (0, n);
@@ -962,8 +964,10 @@ void runVoicedUnvoicedProbe()
             dry.setSample (1, n, sample);
         }
 
-        engine.render (dry, wet, lead, notes, 4, 0.0f, 0.8f, 0.0f, 0, 0.0f, 0.0f,
-                       /*leadTuneEnabled*/ false, /*psolaEnabled*/ true);
+        voxchord::RenderSettings settings;
+        settings.voiceLimit = 4;
+        settings.tune = 0.8f;
+        engine.render (dry, wet, lead, notes, settings);
 
         const auto st = engine.getPitchState();
         blockVoiced[static_cast<size_t> (block)] = st.voiced ? 1 : 0;
@@ -1157,8 +1161,12 @@ double measureLeadRetuneSettleMs (float tune)
             dry.setSample (1, n, s);
         }
 
-        engine.render (dry, wet, lead, notes, 4, 0.0f, tune, 0.0f, 0, 0.0f, 0.0f,
-                       /*leadTuneEnabled*/ true, /*psolaEnabled*/ false);
+        voxchord::RenderSettings settings;
+        settings.voiceLimit = 4;
+        settings.tune = tune;
+        settings.leadTuneEnabled = true;
+        settings.psolaEnabled = false;
+        engine.render (dry, wet, lead, notes, settings);
 
         for (auto n = 0; n < kBlockSize; ++n)
             leadOut[static_cast<size_t> (block * kBlockSize + n)] = lead.getSample (0, n);
@@ -1274,7 +1282,12 @@ double benchEngineMsPerSecond (int activeNotes)
             dry.setSample (1, n, s);
         }
 
-        engine.render (dry, wet, lead, notes, 4, 0.5f, 0.8f, 0.0f, 0, 0.0f, 0.0f, false);
+        voxchord::RenderSettings settings;
+        settings.voiceLimit = 4;
+        settings.spread = 0.5f;
+        settings.tune = 0.8f;
+        settings.psolaEnabled = false;
+        engine.render (dry, wet, lead, notes, settings);
     }
 
     const auto elapsed = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - begin).count();

@@ -457,12 +457,18 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
         inputPeak = juce::jmax (inputPeak, dry.getMagnitude (0, 0, count), dry.getMagnitude (1, 0, count));
 
         // ハーモニーを作る
-        const auto characterAmountRawValue = getCharacter();
-        characterAmountSmoothed.setTargetValue (characterAmountRawValue);
-        choirEngine.render (dry, wet, lead, midiVoices.getActiveNotes(), getVoiceLimit(),
-                            getSpread(), getTune(), getGlide(), getCharacterMode(),
-                            characterAmountRawValue, characterAmountSmoothed.skip (count),
-                            getLeadTuneEnabled(), getPsolaEnabled());
+        voxchord::RenderSettings settings;
+        settings.voiceLimit = getVoiceLimit();
+        settings.spread = getSpread();
+        settings.tune = getTune();
+        settings.glide = getGlide();
+        settings.characterMode = getCharacterMode();
+        settings.characterAmountRaw = getCharacter();
+        characterAmountSmoothed.setTargetValue (settings.characterAmountRaw);
+        settings.characterAmountSmoothed = characterAmountSmoothed.skip (count);
+        settings.leadTuneEnabled = getLeadTuneEnabled();
+        settings.psolaEnabled = getPsolaEnabled();
+        choirEngine.render (dry, wet, lead, midiVoices.getActiveNotes(), settings);
 
         // dry と wet を混ぜて buffer に書き戻す
         mixDryWetToOutput (dry, wet, lead, chunk);

@@ -238,15 +238,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                 juce::AudioBuffer<float>& wetOutput,
                                 juce::AudioBuffer<float>& tunedLeadOutput,
                                 const MidiVoiceState::NoteSnapshot& activeNotes,
-                                int voiceLimit,
-                                float spread,
-                                float tune,
-                                float glide,
-                                int characterMode,
-                                float characterAmountRaw,
-                                float characterAmountSmoothed,
-                                bool leadTuneEnabled,
-                                bool psolaEnabled) noexcept
+                                const RenderSettings& settings) noexcept
 {
     // 出力を消してから足し込む
     wetOutput.clear();
@@ -261,11 +253,11 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         return;
 
     // 引数を範囲に収める
-    const auto safeVoiceLimit = juce::jlimit (1, MidiVoiceState::maxVoices, voiceLimit);
-    const auto safeGlide = juce::jlimit (0.0f, 1.0f, glide);
-    const auto safeCharacterMode = sanitizeCharacterMode (characterMode);
-    const auto safeCharacterAmountRaw = juce::jlimit (0.0f, 1.0f, characterAmountRaw);
-    const auto safeCharacterAmount = juce::jlimit (0.0f, 1.0f, characterAmountSmoothed);
+    const auto safeVoiceLimit = juce::jlimit (1, MidiVoiceState::maxVoices, settings.voiceLimit);
+    const auto safeGlide = juce::jlimit (0.0f, 1.0f, settings.glide);
+    const auto safeCharacterMode = sanitizeCharacterMode (settings.characterMode);
+    const auto safeCharacterAmountRaw = juce::jlimit (0.0f, 1.0f, settings.characterAmountRaw);
+    const auto safeCharacterAmount = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
     const auto activeCount = countActiveVoices (activeNotes, safeVoiceLimit);
 
     // 診断: 最も低い音の声部を代表として選ぶ
@@ -302,7 +294,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                                ? transitionRatioCoefficient
                                                : juce::jmin (transitionRatioCoefficient, glideCoefficient);
     // リードの比の速さは Tune で決める。Glide とは独立
-    const auto leadRetuneCoefficient = getLeadRetuneCoefficient (tune, currentSampleRate);
+    const auto leadRetuneCoefficient = getLeadRetuneCoefficient (settings.tune, currentSampleRate);
 
     // テスト用の道具だけが使う: フレーム診断のための正解ピッチ。プラグインでは nullptr で、検出結果は変わらない
     {
@@ -350,7 +342,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     // 診断の値
     pitchState.ratioSmoothingCoefficient = ratioSmoothingCoefficient;
-    pitchState.characterModeRaw = characterMode;
+    pitchState.characterModeRaw = settings.characterMode;
     pitchState.characterModeSanitized = safeCharacterMode;
     pitchState.characterAmountRaw = safeCharacterAmountRaw;
     pitchState.characterAmountSmoothed = safeCharacterAmount;
@@ -367,7 +359,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                               : pitchWindowSamples;
 
     // Lead Tune の目標の音を決める。平滑化していない tunePitchHz を使う
-    const auto leadCanTune = leadTuneEnabled && pitchState.voiced && pitchState.tunePitchHz > 0.0f;
+    const auto leadCanTune = settings.leadTuneEnabled && pitchState.voiced && pitchState.tunePitchHz > 0.0f;
     // 速いピッチはテスト用の設定で、プラグインでは無効。検出器のピッチの近くで測り直す
     auto leadPitchHz = leadCanTune ? pitchState.tunePitchHz : 0.0f;
     pitchState.leadPitchFast = false;
@@ -399,7 +391,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     pitchState.leadTargetHz = leadCanTune ? leadPitchHz * leadTargetRatio : 0.0f;
 
     // リードの声部の開始と停止
-    if (leadTuneEnabled)
+    if (settings.leadTuneEnabled)
     {
         if (! leadVoiceState.wasActive)
         {
@@ -476,8 +468,8 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         // 診断: 上の比には影響しない。範囲は使っているエンジンのもの
         const auto diagnosticTargetFrequency = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (midiNote));
         const auto diagnosticRawRatio = inputFrequencyHz > 0.0f ? diagnosticTargetFrequency / inputFrequencyHz : 1.0f;
-        const auto activeMinRatio = psolaEnabled ? psolaMinPitchRatio : minPitchRatio;
-        const auto activeMaxRatio = psolaEnabled ? psolaMaxPitchRatio : maxPitchRatio;
+        const auto activeMinRatio = settings.psolaEnabled ? psolaMinPitchRatio : minPitchRatio;
+        const auto activeMaxRatio = settings.psolaEnabled ? psolaMaxPitchRatio : maxPitchRatio;
 
         if (diagnosticRawRatio < activeMinRatio || diagnosticRawRatio > activeMaxRatio)
             ++ratioClampHitCount;
@@ -486,8 +478,8 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         {
             pitchState.representativeVoiceMidiNote = midiNote;
             pitchState.representativePitchRatioRaw = diagnosticRawRatio;
-            pitchState.representativePitchRatioClamped = psolaEnabled ? psolaTargetRatios[static_cast<size_t> (slot)]
-                                                                      : targetRatio;
+            pitchState.representativePitchRatioClamped = settings.psolaEnabled ? psolaTargetRatios[static_cast<size_t> (slot)]
+                                                                               : targetRatio;
         }
 
         // 鳴り始めの声部は目標の比から始める
@@ -516,7 +508,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         }
 
         // パン・ゲイン・Character
-        const auto pan = getPanForVoice (activeIndex, activeCount, spread);
+        const auto pan = getPanForVoice (activeIndex, activeCount, settings.spread);
         const auto voiceGain = baseVoiceGain * getCharacterGain (slot, safeCharacterMode, safeCharacterAmount);
 
         voice.targetEnvelopeGain = 1.0f;
@@ -619,7 +611,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         delay[writeIndex] = drySample;
 
         // リード。Lead Tune が無効でリリースも終わっていれば dry をそのまま渡す
-        if (leadTuneEnabled || leadVoiceState.wasActive)
+        if (settings.leadTuneEnabled || leadVoiceState.wasActive)
         {
             const auto leadEnvelopeCoefficient = leadVoiceState.targetEnvelopeGain > leadVoiceState.envelopeGain
                                                      ? getEnvelopeCoefficient (leadAttackSeconds, currentSampleRate)
@@ -640,7 +632,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             if (leadRight != nullptr)
                 leadRight[sample] = leadSample;
 
-            if (! leadTuneEnabled && leadVoiceState.envelopeGain <= voiceEnvelopeSilenceThreshold)
+            if (! settings.leadTuneEnabled && leadVoiceState.envelopeGain <= voiceEnvelopeSilenceThreshold)
                 resetVoice (leadVoiceState);
         }
         else
@@ -660,7 +652,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                                  : getEnvelopeCoefficient (voiceReleaseSeconds, currentSampleRate);
             voice.envelopeGain += (voice.targetEnvelopeGain - voice.envelopeGain) * envelopeCoefficient;
 
-            const auto shifted = psolaEnabled
+            const auto shifted = settings.psolaEnabled
                                      ? psolaVoiceOut[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])][sample]
                                      : renderPitchShiftedSample (voice,
                                                                  ratioSmoothingCoefficient,

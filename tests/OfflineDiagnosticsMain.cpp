@@ -64,15 +64,11 @@ void runForNote (int midiNote)
                 phase -= 2.0 * juce::MathConstants<double>::pi;
         }
 
-        engine.render (dry, wet, lead, notes,
-                       /*voiceLimit*/ 4,
-                       /*spread*/ 0.0f,
-                       /*tune*/ 0.8f,
-                       /*glide*/ 0.0f,
-                       /*characterMode*/ 0,
-                       /*characterAmountRaw*/ 0.0f,
-                       /*characterAmountSmoothed*/ 0.0f,
-                       /*leadTuneEnabled*/ false);
+        voxchord::RenderSettings settings;
+        settings.voiceLimit = 4;
+        settings.tune = 0.8f;
+        settings.psolaEnabled = false;
+        engine.render (dry, wet, lead, notes, settings);
     }
 
     const auto state = engine.getPitchState();

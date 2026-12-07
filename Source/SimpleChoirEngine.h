@@ -200,6 +200,21 @@ struct PitchShifterSelfTestSummary
     PitchShifterSelfTestModeSummary inputSyncedWindow;
 };
 
+// render に渡す 1 区間分の設定。プロセッサがパラメータから読んで詰める
+struct RenderSettings
+{
+    int voiceLimit = MidiVoiceState::maxVoices;
+    float spread = 0.0f;
+    float tune = 0.0f;
+    float glide = 0.0f;
+    int characterMode = 0;
+    float characterAmountRaw = 0.0f;
+    float characterAmountSmoothed = 0.0f;
+    bool leadTuneEnabled = false;
+    // プラグインは常に true。false では窓方式のシフターでハーモニーを作る。テスト用の道具だけが使う
+    bool psolaEnabled = true;
+};
+
 // ハーモニーのエンジン。入力のピッチを検出し、押鍵の声部ごとに音程を変えたハーモニー (wet) と、
 // Lead Tune で音程を直したリードを作る
 class SimpleChoirEngine final
@@ -212,20 +227,11 @@ public:
     static void runPitchShifterSelfTest();
     static PitchShifterSelfTestSummary getPitchShifterSelfTestSummary() noexcept;
 
-    // psolaEnabled: プラグインは常に true。false では窓方式のシフターでハーモニーを作り、テスト用の道具だけが使う
     void render (const juce::AudioBuffer<float>& dryInput,
                  juce::AudioBuffer<float>& wetOutput,
                  juce::AudioBuffer<float>& tunedLeadOutput,
                  const MidiVoiceState::NoteSnapshot& activeNotes,
-                 int voiceLimit,
-                 float spread,
-                 float tune,
-                 float glide,
-                 int characterMode,
-                 float characterAmountRaw,
-                 float characterAmountSmoothed,
-                 bool leadTuneEnabled,
-                 bool psolaEnabled = false) noexcept;
+                 const RenderSettings& settings) noexcept;
     float getLastDetectedInputFrequencyHz() const noexcept { return lastDetectedInputFrequencyHz; }
     PitchState getPitchState() const noexcept { return pitchState; }
     // テスト用の道具だけが使う。render() と同じスレッドから呼ぶ
