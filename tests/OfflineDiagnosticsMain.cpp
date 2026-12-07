@@ -65,7 +65,6 @@ void runForNote (int midiNote)
         }
 
         voxchord::RenderSettings settings;
-        settings.voiceLimit = 4;
         settings.tune = 0.8f;
         settings.psolaEnabled = false;
         engine.render (dry, wet, lead, notes, settings);

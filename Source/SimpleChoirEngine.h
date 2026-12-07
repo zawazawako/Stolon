@@ -176,7 +176,6 @@ void setDipProbeTrack (const float* hz, int count, int hopSamples) noexcept;
 // render に渡す 1 区間分の設定。プロセッサがパラメータから読んで詰める
 struct RenderSettings
 {
-    int voiceLimit = MidiVoiceState::maxVoices;
     float spread = 0.0f;
     float tune = 0.0f;
     float glide = 0.0f;
@@ -202,7 +201,7 @@ public:
     void render (const juce::AudioBuffer<float>& dryInput,
                  juce::AudioBuffer<float>& wetOutput,
                  juce::AudioBuffer<float>& tunedLeadOutput,
-                 const MidiVoiceState::NoteSnapshot& activeNotes,
+                 const MidiVoiceState::NoteSnapshot& activeNotes, // 声部数の上限より後ろのスロットは空 (enforceVoiceLimit)
                  const RenderSettings& settings) noexcept;
     float getLastDetectedInputFrequencyHz() const noexcept { return lastDetectedInputFrequencyHz; }
     PitchState getPitchState() const noexcept { return pitchState; }
@@ -248,7 +247,6 @@ private:
             float z2 = 0.0f;
         };
 
-        int lastMidiNote = -1;
         bool wasActive = false;
         int lastCharacterMode = -1; // モードが変わったらフィルタの状態を消す
         // Character の Digital のサンプルホールド
@@ -429,7 +427,7 @@ private:
         std::array<float, frameLength> whitenedDPrime {};
     };
 
-    static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes, int voiceLimit) noexcept;
+    static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes) noexcept;
     static float getPanForVoice (int activeIndex, int activeCount, float spread) noexcept;
     static float getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept;
     static float getGlideCoefficient (float glide, double sampleRate) noexcept;

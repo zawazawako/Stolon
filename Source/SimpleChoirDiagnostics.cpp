@@ -419,7 +419,6 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         // 声部 0 を発音中にし、比を最初から目標の値にする
         auto& voice = engine.voiceStates[0];
         voice.wasActive = true;
-        voice.lastMidiNote = 0;
         voice.phaseA = 0.0f;
         voice.phaseB = 0.5f;
         voice.currentPitchRatio = testCase.ratio;

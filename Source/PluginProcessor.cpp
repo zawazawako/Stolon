@@ -458,7 +458,6 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
 
         // ハーモニーを作る
         voxchord::RenderSettings settings;
-        settings.voiceLimit = getVoiceLimit();
         settings.spread = getSpread();
         settings.tune = getTune();
         settings.glide = getGlide();

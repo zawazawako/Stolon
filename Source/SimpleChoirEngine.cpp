@@ -254,18 +254,17 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         return;
 
     // 引数を範囲に収める
-    const auto safeVoiceLimit = juce::jlimit (1, MidiVoiceState::maxVoices, settings.voiceLimit);
     const auto safeGlide = juce::jlimit (0.0f, 1.0f, settings.glide);
     const auto safeCharacterMode = sanitizeCharacterMode (settings.characterMode);
     const auto safeCharacterAmountRaw = juce::jlimit (0.0f, 1.0f, settings.characterAmountRaw);
     const auto safeCharacterAmount = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
-    const auto activeCount = countActiveVoices (activeNotes, safeVoiceLimit);
+    const auto activeCount = countActiveVoices (activeNotes);
 
     // 診断: 最も低い音の声部を代表として選ぶ
     int representativeSlot = -1;
     int representativeMidiNote = -1;
 
-    for (int slot = 0; slot < safeVoiceLimit; ++slot)
+    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
     {
         const auto note = activeNotes[static_cast<size_t> (slot)];
 
@@ -379,10 +378,18 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     // 音のヒステリシス。追跡器が idle に戻ると今の音を忘れ、次のフレーズは最も近い半音から始まる
     if (pitchState.trackState == 0)
         leadNote = -1;
-    const auto leadTargetRatio = ! leadCanTune ? 1.0f
-                               : leadNoteHysteresisCents > 0.0f
-                                   ? getChromaticLeadPitchRatioWithHysteresis (leadPitchHz, leadNoteHysteresisCents, leadNote)
-                                   : getChromaticLeadPitchRatio (leadPitchHz);
+
+    // リードの目標の比。補正しないときは 1
+    float leadTargetRatio = 1.0f;
+
+    if (leadCanTune)
+    {
+        if (leadNoteHysteresisCents > 0.0f)
+            leadTargetRatio = getChromaticLeadPitchRatioWithHysteresis (leadPitchHz, leadNoteHysteresisCents, leadNote);
+        else
+            leadTargetRatio = getChromaticLeadPitchRatio (leadPitchHz);
+    }
+
     pitchState.leadTargetHz = leadCanTune ? leadPitchHz * leadTargetRatio : 0.0f;
 
     // リードの声部の開始と停止
@@ -435,10 +442,10 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
     {
         auto& voice = voiceStates[static_cast<size_t> (slot)];
-        const auto active = slot < safeVoiceLimit && activeNotes[static_cast<size_t> (slot)] >= 0;
+        const auto midiNote = activeNotes[static_cast<size_t> (slot)];
 
         // 鍵が離れた声部は、エンベロープが消えるまで鳴らす
-        if (! active)
+        if (midiNote < 0)
         {
             voice.targetEnvelopeGain = 0.0f;
 
@@ -450,7 +457,6 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             continue;
         }
 
-        const auto midiNote = activeNotes[static_cast<size_t> (slot)];
         const auto rawTargetRatio = getPitchRatioForNote (midiNote, inputFrequencyHz)
                                         * getCharacterPitchRatio (slot, safeCharacterMode, safeCharacterAmount);
         const auto targetRatio = juce::jlimit (minPitchRatio, maxPitchRatio, rawTargetRatio);
@@ -478,29 +484,19 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         }
 
         // 鳴り始めの声部は目標の比から始める
-        const auto wasAlreadyActive = voice.wasActive;
-
-        if (! wasAlreadyActive || voice.lastMidiNote != midiNote)
+        if (! voice.wasActive)
         {
-            if (! wasAlreadyActive)
-            {
-                voice.phaseA = 0.0f;
-                voice.phaseB = 0.5f;
-                voice.windowSamplesA = activePitchWindowSamples;
-                voice.windowSamplesB = activePitchWindowSamples;
-                voice.currentPitchRatio = targetRatio;
-                voice.envelopeGain = 0.0f;
-                psolaCurrentRatios[static_cast<size_t> (slot)] = psolaTargetRatios[static_cast<size_t> (slot)];
-            }
-
-            voice.targetPitchRatio = targetRatio;
+            voice.phaseA = 0.0f;
+            voice.phaseB = 0.5f;
+            voice.windowSamplesA = activePitchWindowSamples;
+            voice.windowSamplesB = activePitchWindowSamples;
+            voice.currentPitchRatio = targetRatio;
+            voice.envelopeGain = 0.0f;
+            psolaCurrentRatios[static_cast<size_t> (slot)] = psolaTargetRatios[static_cast<size_t> (slot)];
             voice.wasActive = true;
-            voice.lastMidiNote = midiNote;
         }
-        else
-        {
-            voice.targetPitchRatio = targetRatio;
-        }
+
+        voice.targetPitchRatio = targetRatio;
 
         // パン・ゲイン・Character
         const auto pan = getPanForVoice (activeIndex, activeCount, settings.spread);
@@ -593,6 +589,12 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     auto* leadLeft = tunedLeadOutput.getWritePointer (0);
     auto* leadRight = leadOutputChannels > 1 ? tunedLeadOutput.getWritePointer (1) : nullptr;
 
+    // エンベロープの係数。サンプルレートだけで決まる
+    const auto leadAttackCoefficient = getEnvelopeCoefficient (leadAttackSeconds, currentSampleRate);
+    const auto leadReleaseCoefficient = getEnvelopeCoefficient (leadReleaseSeconds, currentSampleRate);
+    const auto voiceAttackCoefficient = getEnvelopeCoefficient (voiceAttackSeconds, currentSampleRate);
+    const auto voiceReleaseCoefficient = getEnvelopeCoefficient (voiceReleaseSeconds, currentSampleRate);
+
     for (int sample = 0; sample < samples; ++sample)
     {
         const auto drySample = readMonoInput (dryInput, sample);
@@ -602,8 +604,8 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         if (settings.leadTuneEnabled || leadVoiceState.wasActive)
         {
             const auto leadEnvelopeCoefficient = leadVoiceState.targetEnvelopeGain > leadVoiceState.envelopeGain
-                                                     ? getEnvelopeCoefficient (leadAttackSeconds, currentSampleRate)
-                                                     : getEnvelopeCoefficient (leadReleaseSeconds, currentSampleRate);
+                                                     ? leadAttackCoefficient
+                                                     : leadReleaseCoefficient;
             leadVoiceState.envelopeGain += (leadVoiceState.targetEnvelopeGain - leadVoiceState.envelopeGain)
                                          * leadEnvelopeCoefficient;
 
@@ -636,8 +638,8 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         {
             auto& voice = voiceStates[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])];
             const auto envelopeCoefficient = voice.targetEnvelopeGain > voice.envelopeGain
-                                                 ? getEnvelopeCoefficient (voiceAttackSeconds, currentSampleRate)
-                                                 : getEnvelopeCoefficient (voiceReleaseSeconds, currentSampleRate);
+                                                 ? voiceAttackCoefficient
+                                                 : voiceReleaseCoefficient;
             voice.envelopeGain += (voice.targetEnvelopeGain - voice.envelopeGain) * envelopeCoefficient;
 
             const auto shifted = settings.psolaEnabled
@@ -694,14 +696,14 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     }
 }
 
-// 声部数の上限までのうち、押鍵のある声部の数
-int SimpleChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes, int voiceLimit) noexcept
+// 押鍵のある声部の数
+int SimpleChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes) noexcept
 {
     int count = 0;
 
-    for (int slot = 0; slot < juce::jlimit (1, MidiVoiceState::maxVoices, voiceLimit); ++slot)
+    for (const auto note : activeNotes)
     {
-        if (activeNotes[static_cast<size_t> (slot)] >= 0)
+        if (note >= 0)
             ++count;
     }
 
@@ -1965,7 +1967,6 @@ bool SimpleChoirEngine::didPhaseWrap (float previous, float current, float phase
 // 声部の状態を消す
 void SimpleChoirEngine::resetVoice (VoicePitchState& voice) noexcept
 {
-    voice.lastMidiNote = -1;
     voice.wasActive = false;
     voice.lastCharacterMode = -1;
     voice.phaseA = 0.0f;

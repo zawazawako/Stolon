@@ -691,7 +691,6 @@ void runOnce (Generator& generator, double inputF0Hz, int midiNote, RunOutputs& 
         }
 
         voxchord::RenderSettings settings;
-        settings.voiceLimit = 4;
         settings.tune = 0.8f;
         settings.psolaEnabled = false;
         engine.render (dry, wet, lead, notes, settings);
@@ -846,7 +845,6 @@ void runCharacterProbe (int characterMode, float amount, std::vector<float>& wet
         }
 
         voxchord::RenderSettings settings;
-        settings.voiceLimit = 4;
         settings.tune = 0.8f;
         settings.characterMode = characterMode;
         settings.characterAmountRaw = amount;
@@ -965,7 +963,6 @@ void runVoicedUnvoicedProbe()
         }
 
         voxchord::RenderSettings settings;
-        settings.voiceLimit = 4;
         settings.tune = 0.8f;
         engine.render (dry, wet, lead, notes, settings);
 
@@ -1162,7 +1159,6 @@ double measureLeadRetuneSettleMs (float tune)
         }
 
         voxchord::RenderSettings settings;
-        settings.voiceLimit = 4;
         settings.tune = tune;
         settings.leadTuneEnabled = true;
         settings.psolaEnabled = false;
@@ -1283,7 +1279,6 @@ double benchEngineMsPerSecond (int activeNotes)
         }
 
         voxchord::RenderSettings settings;
-        settings.voiceLimit = 4;
         settings.spread = 0.5f;
         settings.tune = 0.8f;
         settings.psolaEnabled = false;
