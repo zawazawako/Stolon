@@ -83,8 +83,8 @@ private:
             device.addItem (deviceList[i].name, i + 2);
             if (deviceList[i].identifier == midi.selectedDevice()) selected = i + 2;
         }
-        if (selected == 1 && midi.selectedDevice().isNotEmpty())
-        { device.addItem ("Saved device (disconnected)", deviceList.size() + 2); selected = deviceList.size() + 2; }
+        // 選んでいるデバイスには必ずプロファイルがあり、devices() は未接続のプロファイルも並べる
+        jassert (selected != 1 || midi.selectedDevice().isEmpty());
         device.setSelectedId (selected, juce::dontSendNotification);
     }
 

@@ -7,19 +7,11 @@
 
 namespace voxchord
 {
-// 押鍵 1 つ分の状態。今読まれているのは active・midiNote・age だけ
+// 押鍵 1 つ分の状態
 struct MidiVoice
 {
     bool active = false;
     int midiNote = -1;
-    float targetFrequency = 0.0f;
-    float currentFrequency = 0.0f;
-    float pitchRatio = 1.0f;
-    float gain = 0.0f;
-    float pan = 0.0f;
-    float delayOffsetSamples = 0.0f;
-    float detuneCents = 0.0f;
-    float character = 0.0f;
     std::uint64_t age = 0;
 };
 
@@ -37,7 +29,7 @@ public:
     NoteSnapshot getActiveNotes() const noexcept;
 
 private:
-    void noteOn (int midiNote, float velocity, int voiceLimit) noexcept;
+    void noteOn (int midiNote, int voiceLimit) noexcept;
     void noteOff (int midiNote) noexcept;
     void clearVoice (MidiVoice& voice) noexcept;
 

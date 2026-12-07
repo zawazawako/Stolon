@@ -90,7 +90,7 @@ void StandaloneMidi::selectDevice (const juce::String& id)
 {
     if (id == selected) return;
 
-    // 長すぎる id・一覧にないデバイス・17 個目のプロファイルは受け付けない
+    // 長すぎる id・一覧にないデバイス・上限を超えるプロファイルは受け付けない
     if (id.length() > 1024) return;
     if (id.isNotEmpty())
     {
@@ -99,7 +99,8 @@ void StandaloneMidi::selectDevice (const juce::String& id)
         if (! present) return;
         bool known = false;
         for (const auto& p : profiles) if (p.id == id) known = true;
-        if (! known && profiles.size() >= 16) { saveError = "Maximum 16 controller profiles reached"; return; }
+        if (! known && int (profiles.size()) >= mapping::deviceCount)
+        { saveError = "Maximum " + juce::String (mapping::deviceCount) + " controller profiles reached"; return; }
     }
 
     detach();
@@ -303,10 +304,10 @@ void StandaloneMidi::load()
     selected = xml->getStringAttribute ("selected");
     if (selected.length() > 1024) selected.clear();
 
-    // デバイスごとのプロファイル。16 個まで。id が空・長すぎる・重複するものは捨てる
+    // デバイスごとのプロファイル。mapping::deviceCount 個まで。id が空・長すぎる・重複するものは捨てる
     for (auto* item : xml->getChildIterator())
     {
-        if (! item->hasTagName ("Device") || profiles.size() >= 16) continue;
+        if (! item->hasTagName ("Device") || int (profiles.size()) >= mapping::deviceCount) continue;
         const auto id = item->getStringAttribute ("id");
         if (id.isEmpty() || id.length() > 1024) continue;
         bool duplicate = false;

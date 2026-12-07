@@ -41,13 +41,6 @@ public:
         return inputPeak.load (std::memory_order_relaxed);
     }
 
-    float getOutputPeak() const noexcept
-    {
-        const auto left = getOutputLeftPeak();
-        const auto right = getOutputRightPeak();
-        return left > right ? left : right;
-    }
-
     float getOutputLeftPeak() const noexcept
     {
         return outputLeftPeak.load (std::memory_order_relaxed);
@@ -61,11 +54,6 @@ public:
     bool getInputClipped() const noexcept
     {
         return inputClipped.load (std::memory_order_relaxed);
-    }
-
-    bool getOutputClipped() const noexcept
-    {
-        return getOutputLeftClipped() || getOutputRightClipped();
     }
 
     bool getOutputLeftClipped() const noexcept

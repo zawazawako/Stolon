@@ -23,18 +23,9 @@ namespace
     }
 }
 
-// Character の選択肢の番号 (0〜3) を、エンジンが使うモード番号 (1〜4) に変える
+// Character の選択肢の番号 (0〜3: Warm・Bright・Vowel・Digital) を、エンジンが使うモード番号 (1〜4) に変える
 int characterModeGuiIndexToInternalMode (int guiIndex) noexcept
 {
-    switch (guiIndex)
-    {
-        case 0:  return 1; // Warm
-        case 1:  return 2; // Bright
-        case 2:  return 3; // Vowel
-        case 3:  return 4; // Digital
-        default: break;
-    }
-
     return juce::jlimit (1, 4, guiIndex + 1);
 }
 
