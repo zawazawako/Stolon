@@ -205,21 +205,21 @@ void SimpleChoirEngine::reset() noexcept
     }
 }
 
-// 1 ブロック分の入力から、ハーモニー (wet) と音程を直したリード (tunedLead) を作る
+// 1 ブロック分の入力から、ハーモニー (wet) と音程を直したリード (lead) を作る
 void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                 juce::AudioBuffer<float>& wetOutput,
-                                juce::AudioBuffer<float>& tunedLeadOutput,
+                                juce::AudioBuffer<float>& leadOutput,
                                 const MidiVoiceState::NoteSnapshot& activeNotes,
                                 const RenderSettings& settings) noexcept
 {
     // 出力を消してから足し込む
     wetOutput.clear();
-    tunedLeadOutput.clear();
+    leadOutput.clear();
 
     const auto samples = juce::jmin (dryInput.getNumSamples(),
-                                     juce::jmin (wetOutput.getNumSamples(), tunedLeadOutput.getNumSamples()));
+                                     juce::jmin (wetOutput.getNumSamples(), leadOutput.getNumSamples()));
     const auto outputChannels = wetOutput.getNumChannels();
-    const auto leadOutputChannels = tunedLeadOutput.getNumChannels();
+    const auto leadOutputChannels = leadOutput.getNumChannels();
 
     if (samples <= 0 || outputChannels <= 0 || leadOutputChannels <= 0 || delayBufferSize <= 0)
         return;
@@ -227,27 +227,8 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     // 引数を範囲に収める
     const auto safeGlide = juce::jlimit (0.0f, 1.0f, settings.glide);
     const auto safeCharacterMode = sanitizeCharacterMode (settings.characterMode);
-    const auto safeCharacterAmountRaw = juce::jlimit (0.0f, 1.0f, settings.characterAmountRaw);
     const auto safeCharacterAmount = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
     const auto activeCount = countActiveVoices (activeNotes);
-
-    // 診断: 最も低い音の声部を代表として、その比をテスト用の道具が読む
-    int representativeSlot = -1;
-    int representativeMidiNote = -1;
-
-    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
-    {
-        const auto note = activeNotes[static_cast<size_t> (slot)];
-
-        if (note < 0)
-            continue;
-
-        if (representativeMidiNote < 0 || note < representativeMidiNote)
-        {
-            representativeMidiNote = note;
-            representativeSlot = slot;
-        }
-    }
 
     // 比が目標に追いつく速さ
     const auto glideCoefficient = getGlideCoefficient (safeGlide, currentSampleRate);
@@ -258,53 +239,11 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     // リードの比の速さは Tune で決める。Glide とは独立
     const auto leadRetuneCoefficient = getLeadRetuneCoefficient (settings.tune, currentSampleRate);
 
-    // テスト用の道具だけが使う: フレーム診断のための正解ピッチ。プラグインでは nullptr で、検出結果は変わらない
-    {
-        auto blockProbeHz = 0.0f;
-
-        if (const auto* probeTrack = dipProbeHz.load (std::memory_order_acquire))
-        {
-            const auto hop = dipProbeHopSamples.load (std::memory_order_relaxed);
-            const auto index = hop > 0 ? renderedSamples / hop : std::int64_t { -1 };
-
-            if (index >= 0 && index < dipProbeCount.load (std::memory_order_relaxed))
-                blockProbeHz = probeTrack[static_cast<size_t> (index)];
-        }
-
-        pitchDetector.setProbeHz (blockProbeHz);
-    }
-
-    // 入力のピッチを検出する
+    // 入力のピッチを検出する。テスト用の道具の入口はプラグインでは何もしない
+    setDetectorProbeForBlock();
     pitchState = pitchDetector.processBlock (dryInput);
-
-    // リプレイのハーネス用の正解ピッチで上書きする。プラグインでは nullptr
-    if (const auto* overrideHz = pitchOverrideHz.load (std::memory_order_acquire))
-    {
-        const auto hop = pitchOverrideHopSamples.load (std::memory_order_relaxed);
-        const auto index = hop > 0 ? renderedSamples / hop : std::int64_t { -1 };
-
-        if (index >= 0 && index < pitchOverrideCount.load (std::memory_order_relaxed))
-        {
-            const auto i = static_cast<size_t> (index);
-
-            if (overrideHz[i] > 0.0f)
-            {
-                pitchState.correctionInputPitchHz = overrideHz[i];
-                // Lead Tune は tunePitchHz を読むので、こちらも上書きする
-                pitchState.tunePitchHz = overrideHz[i];
-            }
-
-            if (const auto* overrideVoiced = pitchOverrideVoiced.load (std::memory_order_relaxed))
-                if (overrideVoiced[i] >= 0)
-                    pitchState.voiced = overrideVoiced[i] > 0;
-        }
-    }
-
+    applyPitchOverride();
     renderedSamples += samples;
-
-    // 診断の値
-    pitchState.characterAmountRaw = safeCharacterAmountRaw;
-    pitchState.characterAmountSmoothed = safeCharacterAmount;
 
     // 入力のピッチと、窓方式のシフターの窓の長さ
     const auto inputFrequencyHz = pitchState.correctionInputPitchHz;
@@ -339,7 +278,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     // リードの声部の開始と停止
     if (settings.leadTuneEnabled)
     {
-        if (! leadVoiceState.wasActive)
+        if (! leadVoiceState.sounding)
         {
             leadVoiceState.phaseA = 0.0f;
             leadVoiceState.phaseB = 0.5f;
@@ -349,7 +288,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             leadVoiceState.envelopeGain = 0.0f;
         }
 
-        leadVoiceState.wasActive = true;
+        leadVoiceState.sounding = true;
         leadVoiceState.targetPitchRatio = leadTargetRatio;
         leadVoiceState.targetEnvelopeGain = leadCanTune ? 1.0f : 0.0f;
     }
@@ -357,7 +296,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     {
         leadVoiceState.targetEnvelopeGain = 0.0f;
 
-        if (! leadVoiceState.wasActive || leadVoiceState.envelopeGain <= voiceEnvelopeSilenceThreshold)
+        if (! leadVoiceState.sounding || leadVoiceState.envelopeGain <= voiceEnvelopeSilenceThreshold)
             resetVoice (leadVoiceState);
     }
 
@@ -393,7 +332,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         {
             voice.targetEnvelopeGain = 0.0f;
 
-            if (voice.wasActive && voice.envelopeGain > voiceEnvelopeSilenceThreshold)
+            if (voice.sounding && voice.envelopeGain > voiceEnvelopeSilenceThreshold)
                 renderSlots[static_cast<size_t> (renderCount++)] = slot;
             else
                 resetVoice (voice);
@@ -410,24 +349,8 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                                                       psolaMaxPitchRatio,
                                                                       rawTargetRatio);
 
-        // 診断: 上の比には影響しない。範囲は使っているエンジンのもの
-        const auto diagnosticTargetFrequency = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (midiNote));
-        const auto diagnosticRawRatio = inputFrequencyHz > 0.0f ? diagnosticTargetFrequency / inputFrequencyHz : 1.0f;
-        const auto activeMinRatio = settings.psolaEnabled ? psolaMinPitchRatio : minPitchRatio;
-        const auto activeMaxRatio = settings.psolaEnabled ? psolaMaxPitchRatio : maxPitchRatio;
-
-        if (diagnosticRawRatio < activeMinRatio || diagnosticRawRatio > activeMaxRatio)
-            ++ratioClampHitCount;
-
-        if (slot == representativeSlot)
-        {
-            pitchState.representativePitchRatioRaw = diagnosticRawRatio;
-            pitchState.representativePitchRatioClamped = settings.psolaEnabled ? psolaTargetRatios[static_cast<size_t> (slot)]
-                                                                               : targetRatio;
-        }
-
         // 鳴り始めの声部は目標の比から始める
-        if (! voice.wasActive)
+        if (! voice.sounding)
         {
             voice.phaseA = 0.0f;
             voice.phaseB = 0.5f;
@@ -436,7 +359,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             voice.currentPitchRatio = targetRatio;
             voice.envelopeGain = 0.0f;
             psolaCurrentRatios[static_cast<size_t> (slot)] = psolaTargetRatios[static_cast<size_t> (slot)];
-            voice.wasActive = true;
+            voice.sounding = true;
         }
 
         voice.targetPitchRatio = targetRatio;
@@ -512,14 +435,6 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             voiceOut[sample] = highpass.process (voiceOut[sample]);
     }
 
-    // 診断: 声部 0 の PSOLA の印の数
-    {
-        const auto& markStats = psolaVoiceShifters[0].getMarkStats();
-        pitchState.psolaMarkCount = markStats.marks;
-        pitchState.psolaMarkFallbackCount = markStats.fallbacks;
-        pitchState.psolaMarkSlipCount = markStats.slips;
-    }
-
     // サンプルごとにリードと各声部を混ぜて出力する
     std::array<const float*, MidiVoiceState::maxVoices> psolaVoiceOut {};
 
@@ -529,8 +444,8 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     auto* delay = delayBuffer.getWritePointer (0);
     auto* left = wetOutput.getWritePointer (0);
     auto* right = outputChannels > 1 ? wetOutput.getWritePointer (1) : nullptr;
-    auto* leadLeft = tunedLeadOutput.getWritePointer (0);
-    auto* leadRight = leadOutputChannels > 1 ? tunedLeadOutput.getWritePointer (1) : nullptr;
+    auto* leadLeft = leadOutput.getWritePointer (0);
+    auto* leadRight = leadOutputChannels > 1 ? leadOutput.getWritePointer (1) : nullptr;
 
     // エンベロープの係数。サンプルレートだけで決まる
     const auto leadAttackCoefficient = getEnvelopeCoefficient (leadAttackSeconds, currentSampleRate);
@@ -544,7 +459,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         delay[writeIndex] = drySample;
 
         // リード。Lead Tune が無効でリリースも終わっていれば dry をそのまま渡す
-        if (settings.leadTuneEnabled || leadVoiceState.wasActive)
+        if (settings.leadTuneEnabled || leadVoiceState.sounding)
         {
             const auto leadEnvelopeCoefficient = leadVoiceState.targetEnvelopeGain > leadVoiceState.envelopeGain
                                                      ? leadAttackCoefficient
@@ -607,14 +522,102 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         writeIndex = (writeIndex + 1) % delayBufferSize;
     }
 
-    // 診断: 比のクリップの回数。鳴っている声部がなければ代表の比は 0
+    publishBlockDiagnostics (activeNotes, settings, inputFrequencyHz);
+}
+
+// 以下は診断とテスト用の道具の入口。プラグインの音には影響しない
+
+// テスト用の道具だけが使う: フレームの記録のための正解ピッチを検出器に渡す。プラグインでは 0
+void SimpleChoirEngine::setDetectorProbeForBlock() noexcept
+{
+    auto blockProbeHz = 0.0f;
+
+    if (const auto* probeTrack = dipProbeHz.load (std::memory_order_acquire))
+    {
+        const auto hop = dipProbeHopSamples.load (std::memory_order_relaxed);
+        const auto index = hop > 0 ? renderedSamples / hop : std::int64_t { -1 };
+
+        if (index >= 0 && index < dipProbeCount.load (std::memory_order_relaxed))
+            blockProbeHz = probeTrack[static_cast<size_t> (index)];
+    }
+
+    pitchDetector.setProbeHz (blockProbeHz);
+}
+
+// リプレイのハーネス用の正解ピッチで、検出したピッチを上書きする。プラグインでは何もしない
+void SimpleChoirEngine::applyPitchOverride() noexcept
+{
+    const auto* overrideHz = pitchOverrideHz.load (std::memory_order_acquire);
+
+    if (overrideHz == nullptr)
+        return;
+
+    const auto hop = pitchOverrideHopSamples.load (std::memory_order_relaxed);
+    const auto index = hop > 0 ? renderedSamples / hop : std::int64_t { -1 };
+
+    if (index < 0 || index >= pitchOverrideCount.load (std::memory_order_relaxed))
+        return;
+
+    const auto i = static_cast<size_t> (index);
+
+    if (overrideHz[i] > 0.0f)
+    {
+        pitchState.correctionInputPitchHz = overrideHz[i];
+        // Lead Tune は tunePitchHz を読むので、こちらも上書きする
+        pitchState.tunePitchHz = overrideHz[i];
+    }
+
+    if (const auto* overrideVoiced = pitchOverrideVoiced.load (std::memory_order_relaxed))
+        if (overrideVoiced[i] >= 0)
+            pitchState.voiced = overrideVoiced[i] > 0;
+}
+
+// ブロックの終わりに診断の値を pitchState に書く
+void SimpleChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& activeNotes,
+                                                 const RenderSettings& settings,
+                                                 float inputFrequencyHz) noexcept
+{
+    pitchState.characterAmountRaw = juce::jlimit (0.0f, 1.0f, settings.characterAmountRaw);
+    pitchState.characterAmountSmoothed = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
+
+    // 比が使っているエンジンの範囲を外れた声部を数え、最も低い音の声部 (代表) の比を書く
+    // 比は Character でずらす前の値。鳴っている声部がなければ代表の比は 0
+    const auto minRatio = settings.psolaEnabled ? psolaMinPitchRatio : minPitchRatio;
+    const auto maxRatio = settings.psolaEnabled ? psolaMaxPitchRatio : maxPitchRatio;
+    int representativeNote = -1;
+    pitchState.representativePitchRatioRaw = 0.0f;
+    pitchState.representativePitchRatioClamped = 0.0f;
+
+    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
+    {
+        const auto note = activeNotes[static_cast<size_t> (slot)];
+
+        if (note < 0)
+            continue;
+
+        const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (note));
+        const auto rawRatio = inputFrequencyHz > 0.0f ? targetHz / inputFrequencyHz : 1.0f;
+
+        if (rawRatio < minRatio || rawRatio > maxRatio)
+            ++ratioClampHitCount;
+
+        if (representativeNote < 0 || note < representativeNote)
+        {
+            representativeNote = note;
+            pitchState.representativePitchRatioRaw = rawRatio;
+            pitchState.representativePitchRatioClamped = settings.psolaEnabled
+                                                             ? psolaTargetRatios[static_cast<size_t> (slot)]
+                                                             : voiceStates[static_cast<size_t> (slot)].targetPitchRatio;
+        }
+    }
+
     pitchState.ratioClampHitCount = ratioClampHitCount;
 
-    if (representativeSlot < 0)
-    {
-        pitchState.representativePitchRatioRaw = 0.0f;
-        pitchState.representativePitchRatioClamped = 0.0f;
-    }
+    // 声部 0 の PSOLA の印の数
+    const auto& markStats = psolaVoiceShifters[0].getMarkStats();
+    pitchState.psolaMarkCount = markStats.marks;
+    pitchState.psolaMarkFallbackCount = markStats.fallbacks;
+    pitchState.psolaMarkSlipCount = markStats.slips;
 }
 
 // 押鍵のある声部の数
@@ -1856,7 +1859,7 @@ bool SimpleChoirEngine::didPhaseWrap (float previous, float current, float phase
 // 声部の状態を消す
 void SimpleChoirEngine::resetVoice (VoicePitchState& voice) noexcept
 {
-    voice.wasActive = false;
+    voice.sounding = false;
     voice.lastCharacterMode = -1;
     voice.phaseA = 0.0f;
     voice.phaseB = 0.5f;

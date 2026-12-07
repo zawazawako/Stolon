@@ -184,7 +184,7 @@ public:
 
     void render (const juce::AudioBuffer<float>& dryInput,
                  juce::AudioBuffer<float>& wetOutput,
-                 juce::AudioBuffer<float>& tunedLeadOutput,
+                 juce::AudioBuffer<float>& leadOutput,
                  const MidiVoiceState::NoteSnapshot& activeNotes, // 声部数の上限より後ろのスロットは空 (enforceVoiceLimit)
                  const RenderSettings& settings) noexcept;
     float getLastDetectedInputFrequencyHz() const noexcept { return lastDetectedInputFrequencyHz; }
@@ -231,7 +231,7 @@ private:
             float z2 = 0.0f;
         };
 
-        bool wasActive = false;
+        bool sounding = false; // 鳴り始めからリリースが終わるまで true
         int lastCharacterMode = -1; // モードが変わったらフィルタの状態を消す
         // Character の Digital のサンプルホールド
         float decimatorHoldValue = 0.0f;
@@ -443,6 +443,13 @@ private:
     static float windowGain (float phase) noexcept;
     // 窓の位相がこのサンプルで一周したか。位相は逆向きにも進む。自己テストも使う
     static bool didPhaseWrap (float previous, float current, float phaseDelta) noexcept;
+
+    // 診断とテスト用の道具の入口。render から呼ぶ
+    void setDetectorProbeForBlock() noexcept;
+    void applyPitchOverride() noexcept;
+    void publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& activeNotes,
+                                  const RenderSettings& settings,
+                                  float inputFrequencyHz) noexcept;
 
     float updateWindowPitchHz (float correctionInputPitchHz, int samples) noexcept;
     void resetVoice (VoicePitchState& voice) noexcept;
