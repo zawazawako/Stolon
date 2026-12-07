@@ -7,6 +7,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include "DspBasics.h"
+#include "LeadTuner.h"
 #include "MidiVoiceState.h"
 #include "PitchDetector.h"
 #include "PsolaShifter.h"
@@ -53,14 +54,12 @@ public:
     void reset() noexcept;
     // 起動時の自己診断。結果は DBG に出す
     static void runPitchDetectorSelfTest();
-    static void runPitchShifterSelfTest();
 
     void render (const juce::AudioBuffer<float>& dryInput,
                  juce::AudioBuffer<float>& wetOutput,
                  juce::AudioBuffer<float>& leadOutput,
                  const MidiVoiceState::NoteSnapshot& activeNotes, // 声部数の上限より後ろのスロットは空 (enforceVoiceLimit)
                  const RenderSettings& settings) noexcept;
-    float getLastDetectedInputFrequencyHz() const noexcept { return lastDetectedInputFrequencyHz; }
     PitchState getPitchState() const noexcept { return pitchState; }
     // テスト用の道具だけが使う。render() と同じスレッドから呼ぶ
     const DetectorFrameDiagnostics& getDetectorFrameDiagnostics() const noexcept { return pitchDetector.getFrameDiagnostics(); }
@@ -74,11 +73,6 @@ private:
         // Character の Digital のサンプルホールド
         float decimatorHoldValue = 0.0f;
         int decimatorHoldCounter = 0;
-        // 窓方式のシフターの 2 つの窓の位相 (0..1)
-        float phaseA = 0.0f;
-        float phaseB = 0.5f;
-        float currentPitchRatio = 1.0f;
-        float targetPitchRatio = 1.0f;
         Envelope envelope;
         float leftGain = 0.0f;
         float rightGain = 0.0f;
@@ -86,38 +80,20 @@ private:
         Biquad characterFilter1;
         Biquad characterFilter2;
         Biquad characterFilter3;
-        // 窓方式のシフターの 2 つの窓の長さ。窓が一周するたびに目標の長さへ近づける
-        int windowSamplesA = 1024;
-        int windowSamplesB = 1024;
     };
-
 
     static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes) noexcept;
     static float getPanForVoice (int activeIndex, int activeCount, float spread) noexcept;
     static float getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept;
     static float getGlideCoefficient (float glide, double sampleRate) noexcept;
-    static float getLeadRetuneCoefficient (float tune, double sampleRate) noexcept;
     static float getNoteTransitionRatioCoefficient (double sampleRate) noexcept;
     static int sanitizeCharacterMode (int characterMode) noexcept;
-    static float getChromaticLeadPitchRatio (float inputFrequencyHz) noexcept;
-    // 音のヒステリシスつきの getChromaticLeadPitchRatio。note (MIDI ノート番号、-1 はなし) を、
-    // ピッチが 50 + hysteresisCents 離れるまで保ち、離れたら更新する
-    static float getChromaticLeadPitchRatioWithHysteresis (float inputFrequencyHz, float hysteresisCents, int& note) noexcept;
     // Character
     static float getCharacterPitchRatio (int slot, int characterMode, float characterAmount) noexcept;
     static float getCharacterGain (int slot, int characterMode, float characterAmount) noexcept;
     static void configureCharacterTone (VoicePitchState& voice, int slot, int characterMode, float characterAmount, double sampleRate, float lfoPhase) noexcept;
     static float applyCharacterTone (VoicePitchState& voice, float sample, int characterMode, float characterAmount) noexcept;
     static float applySoftSaturation (float sample, float drive, float amount) noexcept;
-    // 窓方式のシフター
-    static int getFixedPitchWindowSamples (double sampleRate) noexcept;
-    static int getInputSyncedPitchWindowSamples (float inputFrequencyHz, double sampleRate) noexcept;
-    static int getLimitedPitchWindowSamples (int currentWindowSamples, int targetWindowSamples) noexcept;
-    static float getWindowPitchSmoothingCoefficient (int samples, double sampleRate) noexcept;
-    static float wrapPhase (float phase) noexcept;
-    static float windowGain (float phase) noexcept;
-    // 窓の位相がこのサンプルで一周したか。位相は逆向きにも進む。自己テストも使う
-    static bool didPhaseWrap (float previous, float current, float phaseDelta) noexcept;
 
     // 診断とテスト用の道具の入口。render から呼ぶ
     void setDetectorProbeForBlock() noexcept;
@@ -126,30 +102,12 @@ private:
                                   const RenderSettings& settings,
                                   float inputFrequencyHz) noexcept;
 
-    float updateWindowPitchHz (float correctionInputPitchHz, int samples) noexcept;
     void resetVoice (VoicePitchState& voice) noexcept;
-    float readDelayLine (float delaySamples) const noexcept;
-    float renderPitchShiftedSample (VoicePitchState& voice, float glideCoefficient, int targetWindowSamples) noexcept;
-
-    // 窓方式のシフターの比の範囲と窓の長さ
-    static constexpr float minPitchRatio = 0.25f;
-    static constexpr float maxPitchRatio = 8.0f;
-    static constexpr bool useInputSyncedPitchWindowByDefault = true;
-    static constexpr float fixedPitchWindowSeconds = 0.018f;
-    static constexpr float inputSyncedPitchWindowCycles = 6.0f; // 入力の周期の 6 倍
-    static constexpr int inputSyncedMinWindowSamples = 256;
-    static constexpr int inputSyncedMaxWindowSamples = 4096;
-    static constexpr float windowPitchSmoothingSeconds = 0.15f;
-    // 窓が一周するたびに変えてよい長さの上限
-    static constexpr float maxWindowChangeRatioPerGrain = 1.25f;
-    static constexpr int maxWindowChangeSamplesPerGrain = 512;
 
     // 比とエンベロープの時間
     static constexpr float noteTransitionRatioSmoothingSeconds = 0.008f; // 比が目標に追いつく最短の時間
     static constexpr float voiceAttackSeconds = 0.008f;
     static constexpr float voiceReleaseSeconds = 0.012f;
-    static constexpr float leadAttackSeconds = 0.006f;
-    static constexpr float leadReleaseSeconds = 0.010f;
     static constexpr float voiceEnvelopeSilenceThreshold = 0.0001f; // エンベロープがこれ以下になった声部を止める
     static constexpr float baseVoiceGain = 0.45f;
 
@@ -164,16 +122,13 @@ private:
 
     std::array<VoicePitchState, MidiVoiceState::maxVoices> voiceStates {};
 
-    // Lead Tune
-    VoicePitchState leadVoiceState;
-    int leadNote = -1;              // 音のヒステリシスで保っている半音 (-1 はなし)
-    float leadNoteHysteresisCents = 0.0f; // prepare() で読む
+    // Lead Tune。直したリードは窓方式のシフターを使う
+    // リードは dry の代わりに鳴るので、遅れが短く音程の切り替えが速い窓方式のほうが自然に聞こえる
+    LeadTuner leadTuner;
     // Character の Vowel でフォルマントを揺らす LFO の位相。声部ごとに 1 つ、ブロックごとに進める
     std::array<float, MidiVoiceState::maxVoices> characterLfoPhases {};
     PitchDetector pitchDetector;
-    juce::AudioBuffer<float> delayBuffer; // 窓方式のシフターが読む入力の遅延線
-    // PSOLA はハーモニーの声部だけに使う。直したリードは常に窓方式のシフターを使う
-    // リードは dry の代わりに鳴るので、遅れが短く音程の切り替えが速い窓方式のほうが自然に聞こえる
+    // ハーモニーの声部は PSOLA を使う
     std::array<PsolaShifter, MidiVoiceState::maxVoices> psolaVoiceShifters;
     std::array<float, MidiVoiceState::maxVoices> psolaTargetRatios {};
     std::array<float, MidiVoiceState::maxVoices> psolaCurrentRatios {};
@@ -181,8 +136,6 @@ private:
     // 出力の基音より低い成分はマークの使い回しで出る側帯波なので、欲しい倍音を削らずに落とせる
     std::array<Biquad, MidiVoiceState::maxVoices> psolaHighpassFilters {};
     juce::AudioBuffer<float> psolaScratch; // ch0 はモノの入力、ch1..maxVoices はハーモニーの声部
-    float lastDetectedInputFrequencyHz = 0.0f;
-    float windowPitchHz = 0.0f; // 窓の長さを決めるピッチ。correctionInputPitchHz を平滑化したもの
     // reset() からの入力のサンプル数。setPitchOverrideTrack と setDipProbeTrack の位置に使う
     std::int64_t renderedSamples = 0;
     PitchState pitchState;
@@ -190,10 +143,7 @@ private:
     // 診断
     uint32_t ratioClampHitCount = 0; // prepare() でだけ 0 に戻す。PANIC や reset() では消さない
 
-    int delayBufferSize = 0;
-    int writeIndex = 0; // delayBuffer の書き込み位置
-    int pitchWindowSamples = 1024; // 固定の窓の長さ
-    int minimumDelaySamples = 128; // 窓の読み出し位置の最小の遅れ。約 4 ms
+    bool prepared = false;
     double currentSampleRate = 44100.0;
 };
 

@@ -61,6 +61,10 @@ target_sources(VoxChord
         Source/PitchState.h
         Source/DspBasics.cpp
         Source/DspBasics.h
+        Source/WindowShifter.cpp
+        Source/WindowShifter.h
+        Source/LeadTuner.cpp
+        Source/LeadTuner.h
         Source/VoxChordDebugPluginName.h
         Source/VoxChordParameters.cpp
         Source/VoxChordParameters.h

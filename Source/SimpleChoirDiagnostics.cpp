@@ -1,4 +1,5 @@
 #include "SimpleChoirEngine.h"
+#include "WindowShifter.h"
 
 #include <cmath>
 #include <limits>
@@ -339,7 +340,7 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
 }
 
 // 窓方式のシフターの自己テスト。比を固定してサイン波をずらし、出力の周波数が目標の ±10 セントに収まるかを調べる
-void SimpleChoirEngine::runPitchShifterSelfTest()
+void WindowShifter::runSelfTest()
 {
     struct TestCase
     {
@@ -413,40 +414,38 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
 
     for (const auto testCase : testCases)
     {
-        SimpleChoirEngine engine;
-        engine.prepare (testSampleRate, maxBlockSize);
+        WindowShifter shifter;
+        shifter.prepare (testSampleRate, maxBlockSize);
 
-        // 声部 0 を発音中にし、比を最初から目標の値にする
-        auto& voice = engine.voiceStates[0];
-        voice.sounding = true;
-        voice.phaseA = 0.0f;
-        voice.phaseB = 0.5f;
-        voice.currentPitchRatio = testCase.ratio;
-        voice.targetPitchRatio = testCase.ratio;
+        // 比を最初から目標の値にする
+        shifter.phaseA = 0.0f;
+        shifter.phaseB = 0.5f;
+        shifter.currentPitchRatio = testCase.ratio;
+        shifter.targetPitchRatio = testCase.ratio;
 
         std::vector<float> output;
         output.reserve (totalSamples - skipSamples);
 
         auto phase = 0.0;
-        auto* delay = engine.delayBuffer.getWritePointer (0);
+        auto* delay = shifter.delayBuffer.getWritePointer (0);
 
-        // 窓の長さを決めて声部に設定する
+        // 窓の長さを決めて設定する
         const auto windowSamples = testCase.useInputSyncedWindow
                                        ? getInputSyncedPitchWindowSamples (testCase.inputFrequencyHz, testSampleRate)
-                                       : engine.pitchWindowSamples;
+                                       : shifter.pitchWindowSamples;
         const auto inputPeriodSamples = static_cast<float> (testSampleRate / static_cast<double> (testCase.inputFrequencyHz));
-        voice.windowSamplesA = windowSamples;
-        voice.windowSamplesB = windowSamples;
+        shifter.windowSamplesA = windowSamples;
+        shifter.windowSamplesB = windowSamples;
 
         // 2 つの読み出し位置 A と B の計測の初期値
         const auto phaseDelta = (1.0f - testCase.ratio) / static_cast<float> (windowSamples);
-        const auto baseDelay = static_cast<float> (engine.minimumDelaySamples);
-        auto previousPhaseA = voice.phaseA;
-        auto previousPhaseB = voice.phaseB;
-        auto previousDelayA = baseDelay + previousPhaseA * static_cast<float> (voice.windowSamplesA);
-        auto previousDelayB = baseDelay + previousPhaseB * static_cast<float> (voice.windowSamplesB);
-        auto previousReadA = static_cast<float> (engine.writeIndex) - previousDelayA;
-        auto previousReadB = static_cast<float> (engine.writeIndex) - previousDelayB;
+        const auto baseDelay = static_cast<float> (shifter.minimumDelaySamples);
+        auto previousPhaseA = shifter.phaseA;
+        auto previousPhaseB = shifter.phaseB;
+        auto previousDelayA = baseDelay + previousPhaseA * static_cast<float> (shifter.windowSamplesA);
+        auto previousDelayB = baseDelay + previousPhaseB * static_cast<float> (shifter.windowSamplesB);
+        auto previousReadA = static_cast<float> (shifter.writeIndex) - previousDelayA;
+        auto previousReadB = static_cast<float> (shifter.writeIndex) - previousDelayB;
         int lastWrapA = -1;
         int lastWrapB = -1;
         RunningStats delayStepAStats;
@@ -460,30 +459,30 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
         for (int sample = 0; sample < totalSamples; ++sample)
         {
             const auto input = 0.35f * std::sin (static_cast<float> (phase));
-            delay[engine.writeIndex] = input;
+            delay[shifter.writeIndex] = input;
 
             // Glide の係数 1 で比をすぐ目標にする
-            const auto shifted = engine.renderPitchShiftedSample (voice, 1.0f, windowSamples);
+            const auto shifted = shifter.processSample (1.0f, windowSamples);
 
             // このサンプルでの遅延と読み出し位置
-            const auto currentDelayA = baseDelay + voice.phaseA * static_cast<float> (voice.windowSamplesA);
-            const auto currentDelayB = baseDelay + voice.phaseB * static_cast<float> (voice.windowSamplesB);
-            const auto currentReadA = static_cast<float> ((engine.writeIndex + 1) % engine.delayBufferSize) - currentDelayA;
-            const auto currentReadB = static_cast<float> ((engine.writeIndex + 1) % engine.delayBufferSize) - currentDelayB;
-            const auto wrappedA = didPhaseWrap (previousPhaseA, voice.phaseA, phaseDelta);
-            const auto wrappedB = didPhaseWrap (previousPhaseB, voice.phaseB, phaseDelta);
+            const auto currentDelayA = baseDelay + shifter.phaseA * static_cast<float> (shifter.windowSamplesA);
+            const auto currentDelayB = baseDelay + shifter.phaseB * static_cast<float> (shifter.windowSamplesB);
+            const auto currentReadA = static_cast<float> ((shifter.writeIndex + 1) % shifter.delayBufferSize) - currentDelayA;
+            const auto currentReadB = static_cast<float> ((shifter.writeIndex + 1) % shifter.delayBufferSize) - currentDelayB;
+            const auto wrappedA = didPhaseWrap (previousPhaseA, shifter.phaseA, phaseDelta);
+            const auto wrappedB = didPhaseWrap (previousPhaseB, shifter.phaseB, phaseDelta);
 
             // 1 サンプルあたりの遅延と読み出し位置の変化。折り返したサンプルは除く
             if (sample > 0 && ! wrappedA)
             {
                 delayStepAStats.add (currentDelayA - previousDelayA);
-                readStepAStats.add (circularDelta (currentReadA, previousReadA, engine.delayBufferSize));
+                readStepAStats.add (circularDelta (currentReadA, previousReadA, shifter.delayBufferSize));
             }
 
             if (sample > 0 && ! wrappedB)
             {
                 delayStepBStats.add (currentDelayB - previousDelayB);
-                readStepBStats.add (circularDelta (currentReadB, previousReadB, engine.delayBufferSize));
+                readStepBStats.add (circularDelta (currentReadB, previousReadB, shifter.delayBufferSize));
             }
 
             // 折り返しの間隔
@@ -507,7 +506,7 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
                 output.push_back (shifted);
 
             // 書き込み位置と入力の位相を進める
-            engine.writeIndex = (engine.writeIndex + 1) % engine.delayBufferSize;
+            shifter.writeIndex = (shifter.writeIndex + 1) % shifter.delayBufferSize;
 
             phase += juce::MathConstants<double>::twoPi
                    * static_cast<double> (testCase.inputFrequencyHz)
@@ -516,8 +515,8 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
             if (phase >= juce::MathConstants<double>::twoPi)
                 phase -= juce::MathConstants<double>::twoPi;
 
-            previousPhaseA = voice.phaseA;
-            previousPhaseB = voice.phaseB;
+            previousPhaseA = shifter.phaseA;
+            previousPhaseB = shifter.phaseB;
             previousDelayA = currentDelayA;
             previousDelayB = currentDelayB;
             previousReadA = currentReadA;
@@ -596,10 +595,10 @@ void SimpleChoirEngine::runPitchShifterSelfTest()
              + juce::String (wrapIntervalBStats.max, 3)
              + ", within +/-10 cents: " + juce::String (withinTenCents ? "yes" : "no")
              + ", pitchWindowSamples: " + juce::String (windowSamples)
-             + ", fixedPitchWindowSamples: " + juce::String (engine.pitchWindowSamples)
+             + ", fixedPitchWindowSamples: " + juce::String (shifter.pitchWindowSamples)
              + ", inputPeriodSamples: " + juce::String (inputPeriodSamples, 3)
              + ", inputSyncedWindowCycles: " + juce::String (inputSyncedPitchWindowCycles, 1)
-             + ", minimumDelaySamples: " + juce::String (engine.minimumDelaySamples)
+             + ", minimumDelaySamples: " + juce::String (shifter.minimumDelaySamples)
              + ", ratio smoothing/glide disabled: yes");
 
         if (shouldReportSpectrum (testCase.inputFrequencyHz, testCase.ratio))
