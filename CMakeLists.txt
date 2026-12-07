@@ -56,6 +56,10 @@ target_sources(VoxChord
         Source/SimpleChoirEngine.cpp
         Source/SimpleChoirDiagnostics.cpp
         Source/SimpleChoirEngine.h
+        Source/PitchDetector.cpp
+        Source/PitchDetector.h
+        Source/PitchState.h
+        Source/DspBasics.h
         Source/VoxChordDebugPluginName.h
         Source/VoxChordParameters.cpp
         Source/VoxChordParameters.h

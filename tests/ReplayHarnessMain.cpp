@@ -1028,7 +1028,7 @@ struct RunOutput
 
 // What the pitch detector did in a block. It analyses whenever the running
 // sample count reaches a multiple of the hop, and skips YIN when that frame is
-// below the RMS gate (SimpleChoirEngine::SimplePitchDetector::analyseFrame).
+// below the RMS gate (PitchDetector::analyseFrame).
 enum class BlockCategory { yin, gated, plain };
 
 const char* categoryName (BlockCategory category)
@@ -2638,7 +2638,7 @@ int main (int argc, char* argv[])
 
     if (options.logFrames)
     {
-        voxchord::setDetectorFrameLogging (true); // read by SimplePitchDetector::prepare()
+        voxchord::setDetectorFrameLogging (true); // read by PitchDetector::prepare()
 
         if (options.probeTrackPath.isNotEmpty())
         {

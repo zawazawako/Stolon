@@ -267,7 +267,7 @@ void SimpleChoirEngine::runPitchDetectorSelfTest()
         523.25f, 600.0f, 659.25f, 700.0f, 800.0f, 880.0f
     }};
 
-    SimplePitchDetector detector;
+    PitchDetector detector;
     detector.prepare (testSampleRate);
     juce::AudioBuffer<float> block (1, blockSize);
 
