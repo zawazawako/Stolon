@@ -112,6 +112,10 @@ if(TARGET VoxChord_vst3_helper)
             $<$<AND:$<CONFIG:Debug>,$<CXX_COMPILER_ID:MSVC>>:/FI${CMAKE_CURRENT_SOURCE_DIR}/Source/VoxChordDebugPluginName.h>)
 endif()
 
+# Link-time optimisation for Release. Off only in a separate build folder for the refactoring
+# check loop (build, tests, replay), where it made every relink take minutes.
+option(STOLON_LTO "Use link-time optimisation in Release" ON)
+
 target_link_libraries(VoxChord
     PRIVATE
         juce::juce_audio_utils
@@ -122,7 +126,7 @@ target_link_libraries(VoxChord
         $<$<CONFIG:Debug>:melatonin_inspector>
     PUBLIC
         juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+        $<$<BOOL:${STOLON_LTO}>:juce::juce_recommended_lto_flags>
         juce::juce_recommended_warning_flags)
 
 # ---------------------------------------------------------------------------
