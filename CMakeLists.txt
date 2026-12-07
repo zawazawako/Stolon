@@ -65,6 +65,8 @@ target_sources(VoxChord
         Source/WindowShifter.h
         Source/LeadTuner.cpp
         Source/LeadTuner.h
+        Source/HarmonyVoice.cpp
+        Source/HarmonyVoice.h
         Source/VoxChordDebugPluginName.h
         Source/VoxChordParameters.cpp
         Source/VoxChordParameters.h

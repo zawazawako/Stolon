@@ -59,16 +59,12 @@ void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
     pitchDetector.prepare (currentSampleRate);
     leadTuner.prepare (currentSampleRate, maxBlockSize, getLeadNoteHysteresisCents());
 
-    for (auto& voice : voiceStates)
-        voice.envelope.setTimes (voiceAttackSeconds, voiceReleaseSeconds, currentSampleRate);
+    // ハーモニーの声部
+    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
+        harmonyVoices[static_cast<size_t> (slot)].prepare (slot, currentSampleRate);
 
-    // ハーモニーの声部の PSOLA
-    psolaScratch.setSize (MidiVoiceState::maxVoices + 1, juce::jmax (1, maxBlockSize), false, false, true);
+    harmonyScratch.setSize (2, juce::jmax (1, maxBlockSize), false, false, true);
     ratioClampHitCount = 0; // 診断。reset() では消さない
-
-    for (auto& shifter : psolaVoiceShifters)
-        shifter.prepare (currentSampleRate, psolaMinF0Hz, psolaMinPitchRatio,
-                         psolaGrainCapPeriods, psolaRightHalfFactor);
 
     prepared = true;
     reset();
@@ -82,24 +78,10 @@ void SimpleChoirEngine::reset() noexcept
     renderedSamples = 0;
     pitchState = {};
 
-    for (auto& voice : voiceStates)
-        resetVoice (voice);
+    for (auto& voice : harmonyVoices)
+        voice.reset();
 
-    characterLfoPhases.fill (0.0f);
-
-    psolaScratch.clear();
-
-    for (auto& shifter : psolaVoiceShifters)
-        shifter.reset();
-
-    psolaTargetRatios.fill (1.0f);
-    psolaCurrentRatios.fill (1.0f);
-
-    for (auto& filter : psolaHighpassFilters)
-    {
-        filter.setIdentity();
-        filter.reset();
-    }
+    harmonyScratch.clear();
 }
 
 // 1 ブロック分の入力から、ハーモニー (wet) と音程を直したリード (lead) を作る
@@ -123,7 +105,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     // 引数を範囲に収める
     const auto safeGlide = juce::jlimit (0.0f, 1.0f, settings.glide);
-    const auto safeCharacterMode = sanitizeCharacterMode (settings.characterMode);
+    const auto safeCharacterMode = HarmonyVoice::sanitizeCharacterMode (settings.characterMode);
     const auto safeCharacterAmount = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
     const auto activeCount = countActiveVoices (activeNotes);
 
@@ -147,157 +129,49 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     const auto inputFrequencyHz = pitchState.correctionInputPitchHz;
 
-    // Character の Vowel で使う声部ごとの LFO を進める。止めずに回すので、弾き直した音も揺れ続ける
-    {
-        static constexpr std::array<float, MidiVoiceState::maxVoices> lfoRatesHz {{
-            0.11f, 0.17f, 0.08f, 0.22f, 0.13f, 0.19f, 0.10f, 0.15f
-        }};
-
-        for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
-        {
-            auto& phase = characterLfoPhases[static_cast<size_t> (slot)];
-            phase += juce::MathConstants<float>::twoPi * lfoRatesHz[static_cast<size_t> (slot)]
-                   * static_cast<float> (samples) / static_cast<float> (currentSampleRate);
-
-            if (phase > juce::MathConstants<float>::twoPi)
-                phase -= juce::MathConstants<float>::twoPi;
-        }
-    }
-
-    // 声部ごとに目標の比・パン・ゲイン・音色を決め、鳴らす声部を renderSlots に集める
-    std::array<int, MidiVoiceState::maxVoices> renderSlots {};
-    int activeIndex = 0;
-    int renderCount = 0;
-
-    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
-    {
-        auto& voice = voiceStates[static_cast<size_t> (slot)];
-        const auto midiNote = activeNotes[static_cast<size_t> (slot)];
-
-        // 鍵が離れた声部は、エンベロープが消えるまで鳴らす
-        if (midiNote < 0)
-        {
-            voice.envelope.target = 0.0f;
-
-            if (voice.sounding && voice.envelope.gain > voiceEnvelopeSilenceThreshold)
-                renderSlots[static_cast<size_t> (renderCount++)] = slot;
-            else
-                resetVoice (voice);
-
-            continue;
-        }
-
-        // 比の制限はここだけ。0.25 未満の深い下げも届くように、PSOLA の広い範囲で制限する
-        const auto rawTargetRatio = getPitchRatioForNote (midiNote, inputFrequencyHz)
-                                        * getCharacterPitchRatio (slot, safeCharacterMode, safeCharacterAmount);
-        psolaTargetRatios[static_cast<size_t> (slot)] = juce::jlimit (psolaMinPitchRatio,
-                                                                      psolaMaxPitchRatio,
-                                                                      rawTargetRatio);
-
-        // 鳴り始めの声部は目標の比から始める
-        if (! voice.sounding)
-        {
-            voice.envelope.gain = 0.0f;
-            psolaCurrentRatios[static_cast<size_t> (slot)] = psolaTargetRatios[static_cast<size_t> (slot)];
-            voice.sounding = true;
-        }
-
-        // パン・ゲイン・Character
-        const auto pan = getPanForVoice (activeIndex, activeCount, settings.spread);
-        const auto voiceGain = baseVoiceGain * getCharacterGain (slot, safeCharacterMode, safeCharacterAmount);
-
-        voice.envelope.target = 1.0f;
-        voice.leftGain = voiceGain * (pan <= 0.0f ? 1.0f : 1.0f - pan);
-        voice.rightGain = voiceGain * (pan >= 0.0f ? 1.0f : 1.0f + pan);
-        voice.monoGain = voiceGain;
-        configureCharacterTone (voice,
-                                slot,
-                                safeCharacterMode,
-                                safeCharacterAmount,
-                                currentSampleRate,
-                                characterLfoPhases[static_cast<size_t> (slot)]);
-        renderSlots[static_cast<size_t> (renderCount++)] = slot;
-        ++activeIndex;
-    }
-
-    // PSOLA で声部ごとに音程を変える
-    auto* psolaMono = psolaScratch.getWritePointer (0);
+    // ハーモニーの声部を 1 つずつ処理して出力に足す
+    auto* monoInput = harmonyScratch.getWritePointer (0);
+    auto* voiceOutput = harmonyScratch.getWritePointer (1);
 
     for (int sample = 0; sample < samples; ++sample)
-        psolaMono[sample] = readMonoInput (dryInput, sample);
+        monoInput[sample] = readMonoInput (dryInput, sample);
 
     // 比の追従の係数をブロック単位に直す
-    const auto psolaBlockAlpha = ratioSmoothingCoefficient >= 1.0f
+    const auto ratioBlockAlpha = ratioSmoothingCoefficient >= 1.0f
                                      ? 1.0f
                                      : 1.0f - std::pow (1.0f - ratioSmoothingCoefficient,
                                                         static_cast<float> (samples));
 
     // 有声と無声の切り替え。子音や息はシフターの遅れに合わせた dry のまま通す
-    const float psolaVoicedAmount = pitchState.voiced ? 1.0f : 0.0f;
-
-    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
-    {
-        const auto slotIndex = static_cast<size_t> (slot);
-        psolaCurrentRatios[slotIndex] = psolaBlockAlpha >= 1.0f
-                                            ? psolaTargetRatios[slotIndex]
-                                            : smoothFrequencyLog (psolaCurrentRatios[slotIndex],
-                                                                  psolaTargetRatios[slotIndex],
-                                                                  psolaBlockAlpha);
-
-        auto& shifter = psolaVoiceShifters[slotIndex];
-        shifter.setInputPitchHz (inputFrequencyHz);
-        shifter.setTargetPitchRatio (psolaCurrentRatios[slotIndex]);
-        shifter.setVoicedAmount (psolaVoicedAmount);
-
-        auto* voiceOut = psolaScratch.getWritePointer (slot + 1);
-        shifter.processBlock (psolaMono, voiceOut, samples);
-
-        // 目標の音より十分低い成分を高域通過フィルタで落とす
-        if (inputFrequencyHz > 0.0f)
-        {
-            const auto targetHz = psolaCurrentRatios[slotIndex] * inputFrequencyHz;
-            setHighPassFilter (psolaHighpassFilters[slotIndex],
-                               juce::jlimit (30.0f, 1000.0f, 0.6f * targetHz),
-                               0.707f,
-                               currentSampleRate);
-        }
-
-        auto& highpass = psolaHighpassFilters[slotIndex];
-
-        for (int sample = 0; sample < samples; ++sample)
-            voiceOut[sample] = highpass.process (voiceOut[sample]);
-    }
-
-    // サンプルごとに各声部を混ぜて出力する
-    std::array<const float*, MidiVoiceState::maxVoices> psolaVoiceOut {};
-
-    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
-        psolaVoiceOut[static_cast<size_t> (slot)] = psolaScratch.getReadPointer (slot + 1);
+    const float voicedAmount = pitchState.voiced ? 1.0f : 0.0f;
 
     auto* left = wetOutput.getWritePointer (0);
     auto* right = outputChannels > 1 ? wetOutput.getWritePointer (1) : nullptr;
+    int activeIndex = 0;
 
-    for (int sample = 0; sample < samples; ++sample)
+    for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
     {
-        // ハーモニーの各声部: エンベロープ、音色、パン
-        for (int index = 0; index < renderCount; ++index)
+        auto& voice = harmonyVoices[static_cast<size_t> (slot)];
+        const auto midiNote = activeNotes[static_cast<size_t> (slot)];
+        voice.advanceCharacterLfo (samples);
+
+        // 鍵が離れた声部は、エンベロープが消えるまで鳴らす
+        auto audible = true;
+
+        if (midiNote < 0)
         {
-            auto& voice = voiceStates[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])];
-            const auto envelopeGain = voice.envelope.next();
-
-            const auto shifted = psolaVoiceOut[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])][sample];
-            const auto charactered = applyCharacterTone (voice,
-                                                         shifted,
-                                                         safeCharacterMode,
-                                                         safeCharacterAmount);
-
-            const auto enveloped = charactered * envelopeGain;
-
-            left[sample] += enveloped * (outputChannels > 1 ? voice.leftGain : voice.monoGain);
-
-            if (right != nullptr)
-                right[sample] += enveloped * voice.rightGain;
+            audible = voice.release();
         }
+        else
+        {
+            const auto pan = getPanForVoice (activeIndex++, activeCount, settings.spread);
+            voice.play (midiNote, inputFrequencyHz, pan, safeCharacterMode, safeCharacterAmount);
+        }
+
+        voice.processBlock (monoInput, voiceOutput, samples, inputFrequencyHz, ratioBlockAlpha, voicedAmount);
+
+        if (audible)
+            voice.mixInto (voiceOutput, left, right, samples, safeCharacterMode, safeCharacterAmount);
     }
 
     publishBlockDiagnostics (activeNotes, settings, inputFrequencyHz);
@@ -374,21 +248,21 @@ void SimpleChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnaps
         const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (note));
         const auto rawRatio = inputFrequencyHz > 0.0f ? targetHz / inputFrequencyHz : 1.0f;
 
-        if (rawRatio < psolaMinPitchRatio || rawRatio > psolaMaxPitchRatio)
+        if (rawRatio < HarmonyVoice::minPitchRatio || rawRatio > HarmonyVoice::maxPitchRatio)
             ++ratioClampHitCount;
 
         if (representativeNote < 0 || note < representativeNote)
         {
             representativeNote = note;
             pitchState.representativePitchRatioRaw = rawRatio;
-            pitchState.representativePitchRatioClamped = psolaTargetRatios[static_cast<size_t> (slot)];
+            pitchState.representativePitchRatioClamped = harmonyVoices[static_cast<size_t> (slot)].getTargetRatio();
         }
     }
 
     pitchState.ratioClampHitCount = ratioClampHitCount;
 
     // 声部 0 の PSOLA の印の数
-    const auto& markStats = psolaVoiceShifters[0].getMarkStats();
+    const auto& markStats = harmonyVoices[0].getMarkStats();
     pitchState.psolaMarkCount = markStats.marks;
     pitchState.psolaMarkFallbackCount = markStats.fallbacks;
     pitchState.psolaMarkSlipCount = markStats.slips;
@@ -420,18 +294,6 @@ float SimpleChoirEngine::getPanForVoice (int activeIndex, int activeCount, float
     return (normalized * 2.0f - 1.0f) * safeSpread;
 }
 
-
-// 入力のピッチを MIDI ノートの音にする比。ピッチがなければ 1
-// ここでは範囲に収めない。窓方式のシフターと PSOLA は、それぞれ比を使う所で自分の範囲に収める
-float SimpleChoirEngine::getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept
-{
-    if (inputFrequencyHz <= 0.0f)
-        return 1.0f;
-
-    const auto targetFrequency = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (midiNote));
-    return targetFrequency / inputFrequencyHz;
-}
-
 // Glide から、比が目標に追いつく 1 次の係数 (サンプルごと)。時定数は 5〜500 ms で、Glide が 0 なら即座に追いつく
 float SimpleChoirEngine::getGlideCoefficient (float glide, double sampleRate) noexcept
 {
@@ -448,179 +310,6 @@ float SimpleChoirEngine::getGlideCoefficient (float glide, double sampleRate) no
 float SimpleChoirEngine::getNoteTransitionRatioCoefficient (double sampleRate) noexcept
 {
     return getOnePoleCoefficient (noteTransitionRatioSmoothingSeconds, sampleRate);
-}
-
-// Character の種類を 1〜4 に収める。1 Warm、2 Bright、3 Vowel、4 Digital
-int SimpleChoirEngine::sanitizeCharacterMode (int characterMode) noexcept
-{
-    return juce::jlimit (1, 4, characterMode);
-}
-
-// Character: 声部ごとに音程を少しずらす比
-float SimpleChoirEngine::getCharacterPitchRatio (int slot, int characterMode, float characterAmount) noexcept
-{
-    static constexpr std::array<float, MidiVoiceState::maxVoices> centsBySlot {{
-        -5.0f, 4.0f, -3.0f, 6.0f, -6.0f, 3.0f, -4.0f, 5.0f
-    }};
-
-    const auto mode = sanitizeCharacterMode (characterMode);
-    const auto amount = juce::jlimit (0.0f, 1.0f, characterAmount);
-    // ずらす量は Vowel で最大、Warm で 4 割。Bright と Digital はずらさない
-    const auto multiplier = mode == 3 ? 1.0f : (mode == 1 ? 0.4f : 0.0f);
-    const auto cents = centsBySlot[static_cast<size_t> (juce::jlimit (0, MidiVoiceState::maxVoices - 1, slot))]
-                     * multiplier
-                     * amount;
-
-    return std::exp2 (cents / 1200.0f);
-}
-
-// Character: 声部ごとに音量を少しばらつかせる係数。Digital で最大
-float SimpleChoirEngine::getCharacterGain (int slot, int characterMode, float characterAmount) noexcept
-{
-    static constexpr std::array<float, MidiVoiceState::maxVoices> gainOffsetsBySlot {{
-        -0.025f, 0.02f, -0.015f, 0.025f, -0.02f, 0.015f, -0.025f, 0.02f
-    }};
-
-    const auto mode = sanitizeCharacterMode (characterMode);
-    const auto amount = juce::jlimit (0.0f, 1.0f, characterAmount);
-    const auto baseAmount = mode == 4 ? 1.0f : 0.55f;
-    const auto effectiveAmount = baseAmount * amount;
-    return juce::jmax (0.0f,
-                       1.0f + gainOffsetsBySlot[static_cast<size_t> (juce::jlimit (0, MidiVoiceState::maxVoices - 1, slot))]
-                                  * effectiveAmount);
-}
-
-// Character の種類と Amount から、声部の 3 つのフィルタの係数を決める
-void SimpleChoirEngine::configureCharacterTone (VoicePitchState& voice,
-                                                int slot,
-                                                int characterMode,
-                                                float characterAmount,
-                                                double sampleRate,
-                                                float lfoPhase) noexcept
-{
-    static constexpr std::array<float, MidiVoiceState::maxVoices> vowelCenterHz {{
-        750.0f, 1050.0f, 1350.0f, 1700.0f, 2100.0f, 2500.0f, 950.0f, 1500.0f
-    }};
-    static constexpr std::array<float, MidiVoiceState::maxVoices> vowelGainDbBySlot {{
-        6.0f, -4.0f, 5.0f, -3.5f, 4.5f, -3.0f, 5.5f, -4.0f
-    }};
-
-    const auto mode = sanitizeCharacterMode (characterMode);
-    const auto amount = juce::jlimit (0.0f, 1.0f, characterAmount);
-    const auto safeSlot = static_cast<size_t> (juce::jlimit (0, MidiVoiceState::maxVoices - 1, slot));
-
-    // 種類が変わったらフィルタの状態を消す
-    if (voice.lastCharacterMode != mode)
-    {
-        voice.characterFilter1.reset();
-        voice.characterFilter2.reset();
-        voice.characterFilter3.reset();
-        voice.lastCharacterMode = mode;
-    }
-
-    voice.characterFilter1.setIdentity();
-    voice.characterFilter2.setIdentity();
-    voice.characterFilter3.setIdentity();
-
-    switch (mode)
-    {
-        case 1: // Warm: 高域を削り、低い中域を持ち上げる。厚く暗い音
-            setHighShelfFilter (voice.characterFilter1, 3500.0f, -9.0f * amount, 0.7f, sampleRate);
-            setPeakingFilter (voice.characterFilter2, 300.0f, 4.5f * amount, 0.9f, sampleRate);
-            break;
-
-        case 2: // Bright: 高域とプレゼンスを持ち上げ、低い中域を削る
-            setHighShelfFilter (voice.characterFilter1, 6000.0f, 7.0f * amount, 0.7f, sampleRate);
-            setPeakingFilter (voice.characterFilter2, 3200.0f, 4.5f * amount, 1.4f, sampleRate);
-            setPeakingFilter (voice.characterFilter3, 280.0f, -4.0f * amount, 0.9f, sampleRate);
-            break;
-
-        case 3: // Vowel: 声部ごとのフォルマントを LFO でゆっくり動かす
-        {
-            const auto sweep = 1.0f + 0.18f * amount * std::sin (lfoPhase);
-            setPeakingFilter (voice.characterFilter1,
-                              vowelCenterHz[safeSlot] * sweep,
-                              vowelGainDbBySlot[safeSlot] * 2.2f * amount,
-                              2.5f,
-                              sampleRate);
-            break;
-        }
-
-        case 4: // Digital: 高域とプレゼンスを持ち上げる。サンプルホールドは applyCharacterTone でかける
-            setHighShelfFilter (voice.characterFilter1, 4500.0f, 6.0f * amount, 0.7f, sampleRate);
-            setPeakingFilter (voice.characterFilter2, 2400.0f, 3.0f * amount, 1.2f, sampleRate);
-            break;
-
-        default:
-            break;
-    }
-}
-
-// 1 サンプルに Character の音色をかける。Amount で元の音と混ぜる
-float SimpleChoirEngine::applyCharacterTone (VoicePitchState& voice,
-                                             float sample,
-                                             int characterMode,
-                                             float characterAmount) noexcept
-{
-    const auto mode = sanitizeCharacterMode (characterMode);
-    const auto amount = juce::jlimit (0.0f, 1.0f, characterAmount);
-
-    if (amount <= 0.0001f)
-        return sample;
-
-    auto coloured = voice.characterFilter1.process (sample);
-    coloured = voice.characterFilter2.process (coloured);
-    coloured = voice.characterFilter3.process (coloured);
-
-    if (mode == 1)
-    {
-        coloured = applySoftSaturation (coloured, 1.0f + 0.6f * amount, 0.5f * amount);
-    }
-    else if (mode == 4)
-    {
-        // サンプルホールドで粗くしてから歪ませる。Amount が 1 なら 10 サンプル保持する (44.1 kHz で約 4.4 kHz 相当)
-        const auto holdLength = 1 + juce::roundToInt (9.0f * amount);
-
-        if (voice.decimatorHoldCounter <= 0)
-        {
-            voice.decimatorHoldValue = coloured;
-            voice.decimatorHoldCounter = holdLength;
-        }
-
-        --voice.decimatorHoldCounter;
-        coloured = voice.decimatorHoldValue;
-        coloured = applySoftSaturation (coloured, 1.0f + 1.2f * amount, 0.65f * amount);
-    }
-
-    return sample + (coloured - sample) * amount;
-}
-
-// x / (1 + |x|) のソフトクリップを amount だけ混ぜる
-float SimpleChoirEngine::applySoftSaturation (float sample, float drive, float amount) noexcept
-{
-    const auto safeAmount = juce::jlimit (0.0f, 1.0f, amount);
-    const auto driven = sample * juce::jmax (1.0f, drive);
-    const auto clipped = driven / (1.0f + std::abs (driven));
-    return sample + (clipped - sample) * safeAmount;
-}
-
-// 声部の状態を消す
-void SimpleChoirEngine::resetVoice (VoicePitchState& voice) noexcept
-{
-    voice.sounding = false;
-    voice.lastCharacterMode = -1;
-    voice.envelope.reset();
-    voice.leftGain = 0.0f;
-    voice.rightGain = 0.0f;
-    voice.monoGain = 0.0f;
-    voice.characterFilter1.setIdentity();
-    voice.characterFilter2.setIdentity();
-    voice.characterFilter3.setIdentity();
-    voice.characterFilter1.reset();
-    voice.characterFilter2.reset();
-    voice.characterFilter3.reset();
-    voice.decimatorHoldValue = 0.0f;
-    voice.decimatorHoldCounter = 0;
 }
 
 } // namespace voxchord

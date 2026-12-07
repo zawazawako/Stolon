@@ -6,11 +6,10 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
-#include "DspBasics.h"
+#include "HarmonyVoice.h"
 #include "LeadTuner.h"
 #include "MidiVoiceState.h"
 #include "PitchDetector.h"
-#include "PsolaShifter.h"
 
 namespace voxchord
 {
@@ -65,35 +64,10 @@ public:
     const DetectorFrameDiagnostics& getDetectorFrameDiagnostics() const noexcept { return pitchDetector.getFrameDiagnostics(); }
 
 private:
-    // 声部 1 つの状態
-    struct VoicePitchState
-    {
-        bool sounding = false; // 鳴り始めからリリースが終わるまで true
-        int lastCharacterMode = -1; // モードが変わったらフィルタの状態を消す
-        // Character の Digital のサンプルホールド
-        float decimatorHoldValue = 0.0f;
-        int decimatorHoldCounter = 0;
-        Envelope envelope;
-        float leftGain = 0.0f;
-        float rightGain = 0.0f;
-        float monoGain = 0.0f; // 出力がモノのときのゲイン
-        Biquad characterFilter1;
-        Biquad characterFilter2;
-        Biquad characterFilter3;
-    };
-
     static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes) noexcept;
     static float getPanForVoice (int activeIndex, int activeCount, float spread) noexcept;
-    static float getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept;
     static float getGlideCoefficient (float glide, double sampleRate) noexcept;
     static float getNoteTransitionRatioCoefficient (double sampleRate) noexcept;
-    static int sanitizeCharacterMode (int characterMode) noexcept;
-    // Character
-    static float getCharacterPitchRatio (int slot, int characterMode, float characterAmount) noexcept;
-    static float getCharacterGain (int slot, int characterMode, float characterAmount) noexcept;
-    static void configureCharacterTone (VoicePitchState& voice, int slot, int characterMode, float characterAmount, double sampleRate, float lfoPhase) noexcept;
-    static float applyCharacterTone (VoicePitchState& voice, float sample, int characterMode, float characterAmount) noexcept;
-    static float applySoftSaturation (float sample, float drive, float amount) noexcept;
 
     // 診断とテスト用の道具の入口。render から呼ぶ
     void setDetectorProbeForBlock() noexcept;
@@ -102,40 +76,16 @@ private:
                                   const RenderSettings& settings,
                                   float inputFrequencyHz) noexcept;
 
-    void resetVoice (VoicePitchState& voice) noexcept;
-
-    // 比とエンベロープの時間
     static constexpr float noteTransitionRatioSmoothingSeconds = 0.008f; // 比が目標に追いつく最短の時間
-    static constexpr float voiceAttackSeconds = 0.008f;
-    static constexpr float voiceReleaseSeconds = 0.012f;
-    static constexpr float voiceEnvelopeSilenceThreshold = 0.0001f; // エンベロープがこれ以下になった声部を止める
-    static constexpr float baseVoiceGain = 0.45f;
 
-    // ハーモニーの声部ごとの PSOLA の設定
-    // 入力の f0 の下限を 90 Hz として遅れを決める。44.1 kHz で wet の遅れは約 23.7 ms
-    // 窓の右半分 (未来側) を左半分の 0.5 倍にして遅れを短くする
-    static constexpr float psolaMinF0Hz = 90.0f;
-    static constexpr float psolaRightHalfFactor = 0.5f;
-    static constexpr float psolaGrainCapPeriods = 1.0f; // 粒の半幅の上限を入力の 1 周期にする低遅延のモード
-    static constexpr float psolaMinPitchRatio = 1.0f / 16.0f;
-    static constexpr float psolaMaxPitchRatio = 8.0f;
-
-    std::array<VoicePitchState, MidiVoiceState::maxVoices> voiceStates {};
+    PitchDetector pitchDetector;
 
     // Lead Tune。直したリードは窓方式のシフターを使う
     // リードは dry の代わりに鳴るので、遅れが短く音程の切り替えが速い窓方式のほうが自然に聞こえる
     LeadTuner leadTuner;
-    // Character の Vowel でフォルマントを揺らす LFO の位相。声部ごとに 1 つ、ブロックごとに進める
-    std::array<float, MidiVoiceState::maxVoices> characterLfoPhases {};
-    PitchDetector pitchDetector;
     // ハーモニーの声部は PSOLA を使う
-    std::array<PsolaShifter, MidiVoiceState::maxVoices> psolaVoiceShifters;
-    std::array<float, MidiVoiceState::maxVoices> psolaTargetRatios {};
-    std::array<float, MidiVoiceState::maxVoices> psolaCurrentRatios {};
-    // PSOLA の声部ごとに、目標の f0 の 0.6 倍で高域通過フィルタをかける
-    // 出力の基音より低い成分はマークの使い回しで出る側帯波なので、欲しい倍音を削らずに落とせる
-    std::array<Biquad, MidiVoiceState::maxVoices> psolaHighpassFilters {};
-    juce::AudioBuffer<float> psolaScratch; // ch0 はモノの入力、ch1..maxVoices はハーモニーの声部
+    std::array<HarmonyVoice, MidiVoiceState::maxVoices> harmonyVoices;
+    juce::AudioBuffer<float> harmonyScratch; // ch0 はモノの入力、ch1 は処理中の声部の出力
     // reset() からの入力のサンプル数。setPitchOverrideTrack と setDipProbeTrack の位置に使う
     std::int64_t renderedSamples = 0;
     PitchState pitchState;
