@@ -1,5 +1,7 @@
 #include "YinDifference.h"
 
+#include "FftHelpers.h"
+
 #include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
@@ -29,7 +31,7 @@ const char* getYinKernelName (YinKernel kernel) noexcept
         case YinKernel::simd:      return "simd";
         case YinKernel::fft:       return "fft";
     }
-    return "simd";
+    return "simd"; // 範囲外の値は検出器 (SimpleChoirEngine.cpp の switch) と同じく simd として扱う
 }
 
 void setYinKernel (YinKernel kernel) noexcept
@@ -50,7 +52,7 @@ void computeYinDifferenceReference (const float* frame, int frameLength, int max
     for (int tau = 1; tau <= maxTau; ++tau)
     {
         auto sum = 0.0f;
-        const auto compareSamples = frameLength - tau;
+        const int compareSamples = frameLength - tau;
 
         for (int index = 0; index < compareSamples; ++index)
         {
@@ -70,7 +72,7 @@ void computeYinDifferenceSimd (const float* frame, int frameLength, int maxTau, 
 
     for (int tau = 1; tau <= maxTau; ++tau)
     {
-        const auto count = frameLength - tau;
+        const int count = frameLength - tau;
         const auto* a = frame;
         const auto* b = frame + tau;
 
@@ -123,7 +125,7 @@ struct YinDifferenceFft::Impl
 {
     explicit Impl (int frameLengthToUse)
         : frameLength (frameLengthToUse),
-          order (orderFor (frameLengthToUse)),
+          order (zeroPaddedFftOrder (frameLengthToUse)),
           size (1 << order),
           fft (order),
           work (static_cast<size_t> (2 * size), 0.0f),
@@ -131,17 +133,8 @@ struct YinDifferenceFft::Impl
     {
     }
 
-    // 2^order >= 2 × frameLength となる最小の order。どの maxTau でも N >= frameLength + maxTau なので、
-    // 循環相関が折り返さない
-    static int orderFor (int frameLengthToUse)
-    {
-        int result = 1;
-        while ((1 << result) < 2 * frameLengthToUse)
-            ++result;
-        return result;
-    }
-
     const int frameLength;
+    // N = 2^order >= 2 × frameLength。どの maxTau でも N >= frameLength + maxTau なので、循環相関が折り返さない
     const int order;
     const int size;
     juce::dsp::FFT fft;
@@ -170,15 +163,11 @@ bool YinDifferenceFft::isPreparedFor (int frameLength) const noexcept
 // r は自己相関で、FFT で求める
 void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau, float* difference) noexcept
 {
-    if (! isPreparedFor (frameLength))
-    {
-        computeYinDifferenceReference (frame, frameLength, maxTau, difference);
-        return;
-    }
+    jassert (isPreparedFor (frameLength));
 
     auto& prefix = impl->prefix;
     auto* work = impl->work.data();
-    const auto size = impl->size;
+    const int size = impl->size;
 
     // 2 乗の累積和を double で求める
     prefix[0] = 0.0;
@@ -192,15 +181,8 @@ void YinDifferenceFft::compute (const float* frame, int frameLength, int maxTau,
     std::copy (frame, frame + frameLength, work);
     std::fill (work + frameLength, work + 2 * size, 0.0f);
 
-    // r(tau) = IFFT(|FFT(x)|^2)。ビン 0 .. N/2 は re と im が交互に並ぶ
-    impl->fft.performRealOnlyForwardTransform (work, true);
-    for (int k = 0; k <= size / 2; ++k)
-    {
-        const auto re = work[2 * k];
-        const auto im = work[2 * k + 1];
-        work[2 * k] = re * re + im * im;
-        work[2 * k + 1] = 0.0f;
-    }
+    // r(tau) = IFFT(|FFT(x)|^2)
+    forwardTransformToPower (impl->fft, work);
     impl->fft.performRealOnlyInverseTransform (work); // JUCE の逆変換は 1/N 倍されている
 
     // d(tau) を組み立てる。桁落ちで負になった値は 0 にする

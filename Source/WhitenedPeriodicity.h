@@ -31,13 +31,14 @@ public:
 
     // メモリを確保するので、オーディオスレッドでは呼ばない
     void prepare (int frameLength, double analysisRateHz);
-    bool isPreparedFor (int frameLength) const noexcept;
 
     // dPrimeW[0] = 1 と tau = 1 .. maxTau の dPrimeW[tau] を書く。maxTau より上は書かない。
-    // この frameLength で prepare していなければ 1 で埋める
+    // 前提: 同じ frameLength で prepare() を呼んである
     void compute (const float* frame, int frameLength, int maxTau, bool cut, float* dPrimeW) noexcept;
 
 private:
+    bool isPreparedFor (int frameLength) const noexcept;
+
     struct Impl;
     std::unique_ptr<Impl> impl;
 };

@@ -60,6 +60,7 @@ target_sources(VoxChord
         Source/VoxChordParameters.cpp
         Source/VoxChordParameters.h
         Source/YinDifference.cpp
+        Source/FftHelpers.h
         Source/YinDifference.h
         Source/WhitenedPeriodicity.cpp
         Source/WhitenedPeriodicity.h

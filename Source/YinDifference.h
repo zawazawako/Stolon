@@ -47,12 +47,13 @@ public:
 
     // メモリを確保するので、オーディオスレッドでは呼ばない
     void prepare (int frameLength);
-    bool isPreparedFor (int frameLength) const noexcept;
 
-    // この frameLength で prepare していなければ reference で計算する
+    // 前提: 同じ frameLength で prepare() を呼んである
     void compute (const float* frame, int frameLength, int maxTau, float* difference) noexcept;
 
 private:
+    bool isPreparedFor (int frameLength) const noexcept;
+
     struct Impl;
     std::unique_ptr<Impl> impl;
 };

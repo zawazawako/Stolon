@@ -1,5 +1,7 @@
 #include "WhitenedPeriodicity.h"
 
+#include "FftHelpers.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -31,7 +33,7 @@ struct WhitenedPeriodicity::Impl
 {
     Impl (int frameLengthToUse, double analysisRateHz)
         : frameLength (frameLengthToUse),
-          order (orderFor (frameLengthToUse)),
+          order (zeroPaddedFftOrder (frameLengthToUse)),
           size (1 << order),
           fft (order),
           window (static_cast<size_t> (frameLengthToUse), 0.0f),
@@ -70,7 +72,7 @@ struct WhitenedPeriodicity::Impl
 
         for (int k = 0; k <= size / 2; ++k)
         {
-            const auto f = k * analysisRateHz / size;
+            const double f = k * analysisRateHz / size;
             const auto index = static_cast<size_t> (k);
 
             // 電力の振り分け。c_b <= f < c_{b+1} なら帯域 b に (1 - frac)、帯域 b + 1 に frac を足す。
@@ -108,16 +110,8 @@ struct WhitenedPeriodicity::Impl
         }
     }
 
-    // N は 2 × frameLength 以上の最小の 2 のべき。Klapuri と同じくフレームの 2 倍にゼロ詰めする
-    static int orderFor (int frameLengthToUse)
-    {
-        int result = 1;
-        while ((1 << result) < 2 * frameLengthToUse)
-            ++result;
-        return result;
-    }
-
     const int frameLength;
+    // N = 2^order は 2 × frameLength 以上の最小の 2 のべき。Klapuri と同じくフレームの 2 倍にゼロ詰めする
     const int order;
     const int size;
     juce::dsp::FFT fft;
@@ -148,36 +142,25 @@ bool WhitenedPeriodicity::isPreparedFor (int frameLength) const noexcept
 // 1 フレームの d'w を求める
 void WhitenedPeriodicity::compute (const float* frame, int frameLength, int maxTau, bool cut, float* dPrimeW) noexcept
 {
-    if (! isPreparedFor (frameLength))
-    {
-        std::fill (dPrimeW, dPrimeW + maxTau + 1, 1.0f);
-        return;
-    }
+    jassert (isPreparedFor (frameLength));
 
     auto& d = *impl;
     auto* work = d.work.data();
-    const auto size = d.size;
+    const int size = d.size;
 
     // 窓をかけてゼロ詰めしたフレーム
     for (int n = 0; n < frameLength; ++n)
         work[n] = d.window[static_cast<size_t> (n)] * frame[n];
     std::fill (work + frameLength, work + 2 * size, 0.0f);
 
-    // パワースペクトル。ビン 0 .. N/2 は re と im が交互に並び、電力を re の位置に書く
-    d.fft.performRealOnlyForwardTransform (work, true);
-    for (int k = 0; k <= size / 2; ++k)
-    {
-        const auto re = work[2 * k];
-        const auto im = work[2 * k + 1];
-        work[2 * k] = re * re + im * im;
-        work[2 * k + 1] = 0.0f;
-    }
+    // パワースペクトル。電力は re の位置にある
+    forwardTransformToPower (d.fft, work);
 
     // 帯域の電力 S_b と、b = 1 .. 30 の合計
     d.bandPower.fill (0.0);
     for (int k = 0; k <= size / 2; ++k)
     {
-        const auto b = d.bandLower[static_cast<size_t> (k)];
+        const int b = d.bandLower[static_cast<size_t> (k)];
         if (b < 0)
             continue;
 
