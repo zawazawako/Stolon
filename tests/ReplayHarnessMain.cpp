@@ -135,7 +135,6 @@ struct Options
     std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
     std::optional<float> leadNoteHysteresisCents;      // empty = the plugin default (20 since 0.7.3)
-    std::optional<float> leadFastPitchCentreMs;        // empty = the plugin default (0, off)
     std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (continuity)
     std::optional<voxchord::DetectorWhitening> whitening;   // empty = off (the plugin never whitens)
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
@@ -202,9 +201,6 @@ void printUsage()
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
         "  --lead-note-hysteresis <cents>       Lead Tune keeps its semitone until the pitch is 50 + this\n"
         "                                       many cents away (0-50; default: the plugin's, 20 since 0.7.3)\n"
-        "  --lead-fast-pitch <ms>               Lead Tune re-measures its pitch every block near the detector's,\n"
-        "                                       from a short segment centred this long ago (0-30; 0 = off,\n"
-        "                                       the plugin's default)\n"
         "  --period-rule <first|ratio|continuity> period choice among the d' dips (default: continuity, the plugin's;\n"
         "                     first = the plugin's rule up to 0.7.0, also accepted as current).\n"
         "                             ratio: the first dip below 0.30 and within 20 x (deepest + 0.003)\n"
@@ -452,7 +448,6 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             else if (value == "off") options.harmonicCorrection = false;
             else                     return bad();
         }
-        else if (key == "--lead-fast-pitch") { if (! parseRanged (value, 0.0, 30.0, number)) return bad(); options.leadFastPitchCentreMs = static_cast<float> (number); }
         else if (key == "--lead-note-hysteresis") { if (! parseRanged (value, 0.0, 50.0, number)) return bad(); options.leadNoteHysteresisCents = static_cast<float> (number); }
         else if (key == "--period-rule")
         {
@@ -1668,7 +1663,7 @@ std::string traceCsv (const RunOutput& run)
     std::string text = "block,time_s,in_rms_db,voice_active,input_rms_db,raw_hz,corrected_hz,driven_hz,"
                        "confidence,voiced,hc_mode,gate,ratio_raw,ratio_clamped,clamp_hits,out_peak,"
                        "periodic,track_state,selected_dip,d_half,d_double,d_triple,d_prev,"
-                       "psola_marks,psola_fallbacks,psola_slips,lead_hz,lead_fast\n";
+                       "psola_marks,psola_fallbacks,psola_slips,lead_hz\n";
     text.reserve (text.size() + run.blocks.size() * 120);
 
     char line[512];
@@ -1677,7 +1672,7 @@ std::string traceCsv (const RunOutput& run)
         const auto& b = run.blocks[i];
         const auto& s = b.state;
         std::snprintf (line, sizeof (line),
-                       "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%u,%u,%.2f,%d\n",
+                       "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%u,%u,%.2f\n",
                        i, b.timeSeconds, static_cast<double> (b.inRmsDb), b.voiceActive ? 1 : 0,
                        static_cast<double> (s.inputRmsDb), static_cast<double> (s.rawPitchHz),
                        static_cast<double> (s.correctedPitchHz), static_cast<double> (s.correctionInputPitchHz),
@@ -1690,7 +1685,7 @@ std::string traceCsv (const RunOutput& run)
                        static_cast<double> (s.dPrimeAtTriple), static_cast<double> (s.dPrimeAtPrevious),
                        static_cast<unsigned> (s.psolaMarkCount), static_cast<unsigned> (s.psolaMarkFallbackCount),
                        static_cast<unsigned> (s.psolaMarkSlipCount),
-                       static_cast<double> (s.leadPitchHz), s.leadPitchFast ? 1 : 0);
+                       static_cast<double> (s.leadPitchHz));
         text += line;
     }
 
@@ -2582,8 +2577,6 @@ int main (int argc, char* argv[])
     if (options.leadNoteHysteresisCents.has_value())
         voxchord::setLeadNoteHysteresisCents (*options.leadNoteHysteresisCents);
 
-    if (options.leadFastPitchCentreMs.has_value())
-        voxchord::setLeadFastPitchCentreMs (*options.leadFastPitchCentreMs);
     if (options.periodRule.has_value())
         voxchord::setDetectorPeriodRule (*options.periodRule);
     if (options.whitening.has_value())
@@ -2848,13 +2841,12 @@ int main (int argc, char* argv[])
                  sampleRate, static_cast<double> (length) / sampleRate, length, trailingSilenceSeconds, block);
     std::printf ("midi       : %s\n", midiDescription.toRawUTF8());
     std::printf ("params     : voices %d, HQ %s, dryWet %.2f, character %s %.2f, spread %.2f, glide %.2f, "
-                 "inputGain %.1f dB, output %.1f dB, leadTune %s (note hysteresis %.0f c, fast pitch %.1f ms)\n",
+                 "inputGain %.1f dB, output %.1f dB, leadTune %s (note hysteresis %.0f c)\n",
                  options.voices, options.highQuality ? "on" : "off", static_cast<double> (options.dryWet),
                  characterNames[options.characterType], static_cast<double> (options.character),
                  static_cast<double> (options.spread), static_cast<double> (options.glide),
                  static_cast<double> (options.inputGainDb), static_cast<double> (options.outputDb),
-                 options.leadTune ? "on" : "off", static_cast<double> (voxchord::getLeadNoteHysteresisCents()),
-                 static_cast<double> (voxchord::getLeadFastPitchCentreMs()));
+                 options.leadTune ? "on" : "off", static_cast<double> (voxchord::getLeadNoteHysteresisCents()));
     std::printf ("yinKernel  : %s%s\n", voxchord::getYinKernelName (voxchord::getYinKernel()),
                  options.yinKernel.has_value() ? "" : " (plugin default)");
     std::printf ("detector   : gate %s, harmonic correction %s, period rule %s, whitening %s\n",

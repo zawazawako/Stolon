@@ -100,20 +100,6 @@ target_compile_definitions(VoxChord
         $<$<CONFIG:Debug>:VoxChord_DEBUG_PLUGIN_NAME=1>
         $<$<CONFIG:Debug>:VoxChord_ENABLE_INSPECTOR=1>)
 
-# Lead Tune A/B builds for listening (2026-12-06, TESTLOG). Empty (the default) builds the
-# plugin as released. A: note hysteresis 20 cents (the plugin default since 0.7.3, so A now
-# equals a normal build). B: the same plus the fast lead pitch.
-# Use one build folder per variant, e.g. cmake -B build-ab-A -DSTOLON_LEAD_TUNE_VARIANT=A.
-set(STOLON_LEAD_TUNE_VARIANT "" CACHE STRING "Lead Tune A/B listening build: empty, A or B")
-if(STOLON_LEAD_TUNE_VARIANT STREQUAL "A")
-    target_compile_definitions(VoxChord PUBLIC STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT=20.0f)
-elseif(STOLON_LEAD_TUNE_VARIANT STREQUAL "B")
-    target_compile_definitions(VoxChord PUBLIC STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT=20.0f
-                                               STOLON_LEAD_FAST_PITCH_CENTRE_MS_DEFAULT=15.0f)
-elseif(NOT STOLON_LEAD_TUNE_VARIANT STREQUAL "")
-    message(FATAL_ERROR "STOLON_LEAD_TUNE_VARIANT must be empty, A or B")
-endif()
-
 if(TARGET VoxChord_VST3)
     target_compile_options(VoxChord_VST3
         PRIVATE

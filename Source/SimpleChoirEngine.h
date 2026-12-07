@@ -52,9 +52,8 @@ struct PitchState
     uint32_t psolaMarkCount = 0;
     uint32_t psolaMarkFallbackCount = 0;
     uint32_t psolaMarkSlipCount = 0;
-    // Lead Tune がこのブロックで使ったピッチと、それを速いピッチで測ったか。音程を直さなかったブロックでは 0
+    // Lead Tune がこのブロックで使ったピッチ。音程を直さなかったブロックでは 0
     float leadPitchHz = 0.0f;
-    bool leadPitchFast = false;
     // Lead Tune がこのブロックで目指す半音 (Hz)。音程を直さなかったブロックでは 0
     float leadTargetHz = 0.0f;
 };
@@ -110,15 +109,6 @@ bool getDetectorHarmonicCorrection() noexcept;
 // プラグインは 20 を使う。0 にすると毎ブロック最も近い半音を選ぶ
 void setLeadNoteHysteresisCents (float cents) noexcept;
 float getLeadNoteHysteresisCents() noexcept;
-
-// Lead Tune の速いピッチ (ミリ秒)。テスト用の設定で、エンジンの prepare() で読む
-// 既定の 0 では検出器のピッチでリードの音程を直す。このピッチはリードのシフターが読む音より約 10 ms 古く、
-// ホップごとにしか変わらない
-// 0 より大きくすると、最新の入力からこの時間だけ前を中心にした短い区間で、ブロックごとにリードのピッチを測り直す
-// 探すのは検出器のピッチの +-150 セントの周期だけ (LeadPitchRefiner)。有声かどうかとオクターブは検出器が決め、
-// ハーモニーには影響しない
-void setLeadFastPitchCentreMs (float ms) noexcept;
-float getLeadFastPitchCentreMs() noexcept;
 
 // リプレイのハーネス専用で、プラグインは設定しない。検出器の出力の代わりに、与えたピッチの列 (正解ピッチ) で
 // ハーモニーを動かす。歪みが検出の誤りから来ているかを確かめるのに使う
@@ -499,38 +489,6 @@ private:
     VoicePitchState leadVoiceState;
     int leadNote = -1;              // 音のヒステリシスで保っている半音 (-1 はなし)
     float leadNoteHysteresisCents = 0.0f; // prepare() で読む
-
-    // Lead Tune の速いピッチ (setLeadFastPitchCentreMs)。最近の入力を保ち、参照 (検出器のピッチ) の近くで
-    // 1 周期分の正規化した二乗差から周期を測る。探す範囲にオクターブを含めないので、短い区間でもオクターブを誤らない
-    class LeadPitchRefiner final
-    {
-    public:
-        void prepare (double sampleRate) noexcept;
-        void reset() noexcept;
-        void push (const juce::AudioBuffer<float>& input) noexcept;
-        // referenceHz の近くのピッチ。最新のサンプルから centreSamples 前を中心にした区間で測る
-        // 区間が未来のサンプルを要るときは中心を後ろにずらす
-        // 最も深い点が範囲の端にあるか十分深くなければ 0 を返し、呼び出し側は referenceHz を使う
-        float refine (float referenceHz, float centreSamples) noexcept;
-
-        static constexpr float searchCents = 150.0f;
-        static constexpr float maxNormalisedDifference = 0.35f;
-        static constexpr float minWindowSeconds = 0.003f;
-        static constexpr float highpassHz = 60.0f;
-
-    private:
-        static constexpr int bufferSize = 8192; // 2 のべき乗。96 kHz で 85 ms 以上
-        std::array<float, bufferSize> ring {};
-        std::array<float, bufferSize> segment {};
-        int writePosition = 0;
-        double sampleRateHz = 48000.0;
-        float highpassCoefficient = 0.0f;
-        float highpassPreviousInput = 0.0f;
-        float highpassPreviousOutput = 0.0f;
-    };
-
-    LeadPitchRefiner leadPitchRefiner;
-    float leadFastPitchCentreMs = 0.0f; // prepare() で読む
     // Character の Vowel でフォルマントを揺らす LFO の位相。声部ごとに 1 つ、ブロックごとに進める
     std::array<float, MidiVoiceState::maxVoices> characterLfoPhases {};
     SimplePitchDetector pitchDetector;

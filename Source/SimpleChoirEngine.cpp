@@ -3,15 +3,6 @@
 #include <cmath>
 #include <limits>
 
-// Lead Tune の設定の既定値。変えるのは試聴用の A/B ビルド (CMake の STOLON_LEAD_TUNE_VARIANT) だけ
-// 通常のビルドはプラグインの動作になる。音のヒステリシスは 20 セントで、速いピッチは無効
-#ifndef STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT
- #define STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT 20.0f
-#endif
-#ifndef STOLON_LEAD_FAST_PITCH_CENTRE_MS_DEFAULT
- #define STOLON_LEAD_FAST_PITCH_CENTRE_MS_DEFAULT 0.0f
-#endif
-
 namespace voxchord
 {
 // プロセス全体の設定。テスト用の道具が比較のために変え、プラグインは既定値のまま使う
@@ -21,8 +12,7 @@ namespace
     std::atomic<int> detectorPeriodRuleSetting { static_cast<int> (DetectorPeriodRule::continuity) };
     std::atomic<int> detectorWhiteningSetting { static_cast<int> (DetectorWhitening::off) };
     std::atomic<bool> detectorHarmonicCorrectionSetting { true };
-    std::atomic<float> leadNoteHysteresisSetting { STOLON_LEAD_NOTE_HYSTERESIS_DEFAULT };
-    std::atomic<float> leadFastPitchCentreSetting { STOLON_LEAD_FAST_PITCH_CENTRE_MS_DEFAULT };
+    std::atomic<float> leadNoteHysteresisSetting { 20.0f };
     std::atomic<const float*> pitchOverrideHz { nullptr };
     std::atomic<const signed char*> pitchOverrideVoiced { nullptr };
     std::atomic<int> pitchOverrideCount { 0 };
@@ -53,16 +43,6 @@ void setLeadNoteHysteresisCents (float cents) noexcept
 float getLeadNoteHysteresisCents() noexcept
 {
     return leadNoteHysteresisSetting.load (std::memory_order_relaxed);
-}
-
-void setLeadFastPitchCentreMs (float ms) noexcept
-{
-    leadFastPitchCentreSetting.store (juce::jlimit (0.0f, 30.0f, ms), std::memory_order_relaxed);
-}
-
-float getLeadFastPitchCentreMs() noexcept
-{
-    return leadFastPitchCentreSetting.load (std::memory_order_relaxed);
 }
 
 void setDetectorFrameLogging (bool enabled) noexcept
@@ -180,8 +160,6 @@ void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
     // 検出器と Lead Tune。プロセス全体の設定はここで読む
     pitchDetector.prepare (currentSampleRate);
     leadNoteHysteresisCents = getLeadNoteHysteresisCents();
-    leadFastPitchCentreMs = getLeadFastPitchCentreMs();
-    leadPitchRefiner.prepare (currentSampleRate);
 
     // ハーモニーの声部の PSOLA。リードは窓方式のシフターを使う
     psolaScratch.setSize (MidiVoiceState::maxVoices + 1, juce::jmax (1, maxBlockSize), false, false, true);
@@ -210,7 +188,6 @@ void SimpleChoirEngine::reset() noexcept
 
     resetVoice (leadVoiceState);
     leadNote = -1;
-    leadPitchRefiner.reset();
     characterLfoPhases.fill (0.0f);
 
     psolaScratch.clear();
@@ -339,27 +316,9 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     // Lead Tune の目標の音を決める。平滑化していない tunePitchHz を使う
     const auto leadCanTune = settings.leadTuneEnabled && pitchState.voiced && pitchState.tunePitchHz > 0.0f;
-    // 速いピッチはテスト用の設定で、プラグインでは無効。検出器のピッチの近くで測り直す
-    auto leadPitchHz = leadCanTune ? pitchState.tunePitchHz : 0.0f;
-    pitchState.leadPitchFast = false;
-
-    if (leadFastPitchCentreMs > 0.0f)
-    {
-        leadPitchRefiner.push (dryInput);
-
-        if (leadCanTune)
-        {
-            const auto fast = leadPitchRefiner.refine (leadPitchHz,
-                                                       leadFastPitchCentreMs * 0.001f * static_cast<float> (currentSampleRate));
-            if (fast > 0.0f)
-            {
-                leadPitchHz = fast;
-                pitchState.leadPitchFast = true;
-            }
-        }
-    }
-
+    const auto leadPitchHz = leadCanTune ? pitchState.tunePitchHz : 0.0f;
     pitchState.leadPitchHz = leadPitchHz;
+
     // 音のヒステリシス。追跡器が idle に戻ると今の音を忘れ、次のフレーズは最も近い半音から始まる
     if (pitchState.trackState == 0)
         leadNote = -1;
@@ -1996,117 +1955,6 @@ float SimpleChoirEngine::renderPitchShiftedSample (VoicePitchState& voice,
         voice.windowSamplesB = windowSamplesB;
 
     return shifted;
-}
-
-// 以下は LeadPitchRefiner。Lead Tune の速いピッチ (テスト用の設定) のために、リードのピッチを測り直す
-
-void SimpleChoirEngine::LeadPitchRefiner::prepare (double sampleRate) noexcept
-{
-    sampleRateHz = juce::jmax (1.0, sampleRate);
-    highpassCoefficient = static_cast<float> (std::exp (-2.0 * juce::MathConstants<double>::pi * highpassHz / sampleRateHz));
-    reset();
-}
-
-void SimpleChoirEngine::LeadPitchRefiner::reset() noexcept
-{
-    ring.fill (0.0f);
-    writePosition = 0;
-    highpassPreviousInput = 0.0f;
-    highpassPreviousOutput = 0.0f;
-}
-
-// 入力を高域通過フィルタに通してリングバッファに入れる
-void SimpleChoirEngine::LeadPitchRefiner::push (const juce::AudioBuffer<float>& input) noexcept
-{
-    for (int sample = 0; sample < input.getNumSamples(); ++sample)
-    {
-        // 1 次の高域通過で直流と低い雑音を落とす。オクターブ誤りは探す範囲を狭くして防いでいる
-        const auto x = SimpleChoirEngine::readMonoInput (input, sample);
-        const auto y = x - highpassPreviousInput + highpassCoefficient * highpassPreviousOutput;
-        highpassPreviousInput = x;
-        highpassPreviousOutput = y;
-        ring[static_cast<size_t> (writePosition)] = y;
-        writePosition = (writePosition + 1) & (bufferSize - 1);
-    }
-}
-
-// referenceHz の ±searchCents の範囲で周期を測り直す。測れなければ 0
-float SimpleChoirEngine::LeadPitchRefiner::refine (float referenceHz, float centreSamples) noexcept
-{
-    if (referenceHz <= 0.0f)
-        return 0.0f;
-
-    // 探すラグの範囲と窓の長さ。窓は 1 周期か minWindowSeconds の長いほう
-    const auto period = static_cast<float> (sampleRateHz) / referenceHz;
-    const auto rangeFactor = std::exp2 (searchCents / 1200.0f);
-    const auto minLag = juce::jmax (2, static_cast<int> (std::floor (period / rangeFactor)));
-    const auto maxLag = static_cast<int> (std::ceil (period * rangeFactor));
-    const auto window = juce::jmax (juce::roundToInt (period),
-                                    juce::roundToInt (minWindowSeconds * static_cast<float> (sampleRateHz)));
-    const auto total = window + maxLag;
-
-    if (total + juce::roundToInt (centreSamples) >= bufferSize)
-        return 0.0f;
-
-    // 区間を取り出す。中心は最新のサンプルから区間の半分より前に置き、まだ来ていないサンプルを使わない
-    const auto centre = juce::jmax (centreSamples, 0.5f * static_cast<float> (total));
-    const auto startAgo = juce::roundToInt (centre + 0.5f * static_cast<float> (total));
-    const auto start = (writePosition - startAgo) & (bufferSize - 1);
-
-    for (int i = 0; i < total; ++i)
-        segment[static_cast<size_t> (i)] = ring[static_cast<size_t> ((start + i) & (bufferSize - 1))];
-
-    // 固定した窓 x[0 .. window) のエネルギー
-    const auto* x = segment.data();
-    auto energyFixed = 0.0f;
-
-    for (int j = 0; j < window; ++j)
-        energyFixed += x[j] * x[j];
-
-    // ずらした窓 x[lag .. lag + window) のエネルギー。ラグを進めるたびに差分で更新する
-    auto energyShifted = 0.0f;
-
-    for (auto j = minLag; j < minLag + window; ++j)
-        energyShifted += x[j] * x[j];
-
-    // 正規化した差 nd(lag) = sum (x[j] - x[j+lag])^2 / sum (x[j]^2 + x[j+lag]^2)。0〜2 で、最も小さいラグを探す
-    int bestLag = -1;
-    auto bestValue = 3.0f, beforeBest = 3.0f, afterBest = 3.0f, previousValue = 3.0f;
-
-    for (auto lag = minLag; lag <= maxLag; ++lag)
-    {
-        if (lag > minLag)
-            energyShifted += x[lag + window - 1] * x[lag + window - 1] - x[lag - 1] * x[lag - 1];
-
-        auto cross = 0.0f;
-
-        for (int j = 0; j < window; ++j)
-            cross += x[j] * x[j + lag];
-
-        const auto energy = energyFixed + energyShifted;
-        const auto value = energy > 1.0e-9f ? 1.0f - 2.0f * cross / energy : 3.0f;
-
-        if (lag == bestLag + 1)
-            afterBest = value;
-
-        if (value < bestValue)
-        {
-            bestValue = value;
-            bestLag = lag;
-            beforeBest = previousValue;
-        }
-
-        previousValue = value;
-    }
-
-    // 最小が範囲の端なら本当の周期は範囲の外にある。浅すぎるときと同じく 0 を返し、呼び出し側は検出器のピッチを使う
-    if (bestLag <= minLag || bestLag >= maxLag || bestValue > maxNormalisedDifference)
-        return 0.0f;
-
-    // 放物線補間でラグを細かく求める
-    const auto denominator = beforeBest - 2.0f * bestValue + afterBest;
-    const auto offset = denominator > 1.0e-9f ? juce::jlimit (-0.5f, 0.5f, 0.5f * (beforeBest - afterBest) / denominator) : 0.0f;
-    return static_cast<float> (sampleRateHz) / (static_cast<float> (bestLag) + offset);
 }
 
 } // namespace voxchord
