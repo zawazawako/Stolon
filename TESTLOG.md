@@ -18,7 +18,8 @@ Build status:
 
 - 98f44be to 947493a: Release built by the agent; `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0; replay outputs (101 files) byte-identical to ebdb6e2.
 - 5acd118: Release built by the agent, tests Failures: 0, replay outputs byte-identical. The Debug build ran out of memory and the system stopped it; the Debug tests were not run.
-- c50d2c8 and later (comments only): not built. Rebuild Debug and Release, run both tests and compare the replay outputs.
+- 8156242 (2026-12-07 morning, at the user's request): Debug built by the agent with at most two projects at a time. Two zero-byte objects left by the stopped build were deleted first. `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0.
+- c50d2c8 and later (comments only): Release not rebuilt yet.
 
 ## 0.7.4 Panic resets the whole processor; readability pass on PluginProcessor.cpp
 
