@@ -34,9 +34,11 @@ void setParameter (VoxChordAudioProcessor& processor, const char* id, float valu
 }
 
 std::unique_ptr<VoxChordAudioProcessor> makeProcessor (int blockSize, bool highQuality = true,
-                                                      double sampleRate = 44100.0)
+                                                      double sampleRate = 44100.0,
+                                                      const voxchord::EngineTestSettings& testSettings = {})
 {
     auto processor = std::make_unique<VoxChordAudioProcessor>();
+    processor->setEngineTestSettings (testSettings);
     setParameter (*processor, "dryWet", 1.0f);
     setParameter (*processor, "psolaEnabled", highQuality ? 1.0f : 0.0f);
     processor->prepareToPlay (sampleRate, blockSize);
@@ -447,14 +449,13 @@ void yinKernels()
         check (boundsOk, label.c_str());
     }
 
-    check (getYinKernel() == YinKernel::fft, "yin kernel: default is fft");
+    check (DetectorSettings{}.yinKernel == YinKernel::fft, "yin kernel: default is fft");
 
 #if defined (_MSC_VER) && defined (_DEBUG)
     // The fft kernel allocates in prepare() only; the audio callback must not.
-    const auto previousKernel = getYinKernel();
-    setYinKernel (YinKernel::fft);
-    auto processor = makeProcessor (64);
-    setYinKernel (previousKernel);
+    EngineTestSettings fftSettings;
+    fftSettings.detector.yinKernel = YinKernel::fft;
+    auto processor = makeProcessor (64, true, 44100.0, fftSettings);
     juce::AudioBuffer<float> audio (2, 257);
     juce::MidiBuffer midi;
     midi.addEvent (juce::MidiMessage::noteOn (1, 64, 0.8f), 0);
@@ -487,10 +488,11 @@ std::vector<float> makeSine (double f0, int length, double sampleRate, double rm
     return normalisedRms (std::move (signal), rms);
 }
 
-voxchord::PitchState runDetector (const std::vector<float>& signal, double sampleRate)
+voxchord::PitchState runDetector (const std::vector<float>& signal, double sampleRate,
+                                 const voxchord::EngineTestSettings& testSettings = {})
 {
     constexpr int blockSize = 128;
-    auto processor = makeProcessor (blockSize, true, sampleRate);
+    auto processor = makeProcessor (blockSize, true, sampleRate, testSettings);
     juce::AudioBuffer<float> audio (2, blockSize);
     juce::MidiBuffer midi;
     for (size_t offset = 0; offset + blockSize <= signal.size(); offset += blockSize)
@@ -572,10 +574,9 @@ void detectorChecksAtRate (double rate)
     for (const auto f0 : { 196.0, 262.0 })
     {
         const auto signal = makeWeakFundamentalAfterOnset (f0, length, rate, 0.1);
-        const auto pluginRule = voxchord::getDetectorPeriodRule();
-        voxchord::setDetectorPeriodRule (voxchord::DetectorPeriodRule::firstBelowThreshold);
-        const auto first = runDetector (signal, rate);
-        voxchord::setDetectorPeriodRule (pluginRule);
+        voxchord::EngineTestSettings firstDip;
+        firstDip.detector.periodRule = voxchord::DetectorPeriodRule::firstBelowThreshold;
+        const auto first = runDetector (signal, rate, firstDip);
         const auto state = runDetector (signal, rate);
         const auto name = std::to_string (static_cast<int> (f0)) + " Hz";
         const auto premise = "detector: premise, the first-dip rule reads a faded fundamental " + name + " 3x up" + rateTag;
@@ -609,7 +610,7 @@ void detectorChecksAtRate (double rate)
 
 void detectorRobustness()
 {
-    check (voxchord::getDetectorPeriodRule() == voxchord::DetectorPeriodRule::continuity,
+    check (voxchord::DetectorSettings{}.periodRule == voxchord::DetectorPeriodRule::continuity,
            "detector: default period rule is continuity (since 0.7.1)");
     for (const auto rate : { 44100.0, 88200.0, 96000.0, 192000.0 })
         detectorChecksAtRate (rate);
@@ -668,10 +669,11 @@ std::vector<float> makeVowelSequence (const std::vector<std::pair<double, double
 }
 
 // The detector state after every 128-sample block.
-std::vector<voxchord::PitchState> runDetectorTrace (const std::vector<float>& signal, double sampleRate)
+std::vector<voxchord::PitchState> runDetectorTrace (const std::vector<float>& signal, double sampleRate,
+                                                   const voxchord::EngineTestSettings& testSettings = {})
 {
     constexpr int blockSize = 128;
-    auto processor = makeProcessor (blockSize, true, sampleRate);
+    auto processor = makeProcessor (blockSize, true, sampleRate, testSettings);
     juce::AudioBuffer<float> audio (2, blockSize);
     juce::MidiBuffer midi;
     std::vector<voxchord::PitchState> trace;
@@ -794,10 +796,9 @@ void trackerChecks()
     // which must drop the gate in the bursts; otherwise the signal no longer tests anything.
     {
         const auto signal = makeVowelWithNoiseBursts (rate);
-        const auto pluginGate = voxchord::getDetectorGateMode();
-        voxchord::setDetectorGateMode (voxchord::DetectorGateMode::single);
-        const auto singleTrace = runDetectorTrace (signal, rate);
-        voxchord::setDetectorGateMode (pluginGate);
+        voxchord::EngineTestSettings singleGate;
+        singleGate.detector.gateMode = voxchord::DetectorGateMode::single;
+        const auto singleTrace = runDetectorTrace (signal, rate, singleGate);
         const auto trace = runDetectorTrace (signal, rate);
 
         auto singleDrops = 0, drops = 0, wrong = 0, zoneBlocks = 0, belowZone = 0;
@@ -829,7 +830,7 @@ void trackerChecks()
                "tracker: noise alone after the vowel closes the hysteresis gate within 60 ms");
     }
 
-    check (voxchord::getDetectorGateMode() == voxchord::DetectorGateMode::hysteresis && voxchord::getDetectorHarmonicCorrection(),
+    check (voxchord::DetectorSettings{}.gateMode == voxchord::DetectorGateMode::hysteresis && voxchord::DetectorSettings{}.harmonicCorrection,
            "tracker: defaults are hysteresis gate (since 0.7.2) and harmonic correction on");
 }
 
@@ -871,10 +872,12 @@ std::vector<float> makeHarmonicTone (double f0, const std::vector<double>& level
 // --- Lead Tune note hysteresis (0.7.3; TESTLOG 2026-12-06, blind A/B)
 
 // The processor state after every 128-sample block, with Lead Tune on.
-std::vector<voxchord::PitchState> runLeadTrace (const std::vector<float>& signal, double sampleRate)
+std::vector<voxchord::PitchState> runLeadTrace (const std::vector<float>& signal, double sampleRate,
+                                               const voxchord::EngineTestSettings& testSettings = {})
 {
     constexpr int blockSize = 128;
     auto processor = std::make_unique<VoxChordAudioProcessor>();
+    processor->setEngineTestSettings (testSettings);
     setParameter (*processor, "leadTuneEnabled", 1.0f);
     processor->prepareToPlay (sampleRate, blockSize);
     juce::AudioBuffer<float> audio (2, blockSize);
@@ -912,15 +915,14 @@ std::vector<std::pair<double, int>> leadNotes (const std::vector<voxchord::Pitch
 void leadTuneChecks()
 {
     const auto rate = 48000.0;
-    const auto pluginHysteresis = voxchord::getLeadNoteHysteresisCents();
+    const auto pluginHysteresis = voxchord::EngineTestSettings{}.leadNoteHysteresisCents;
     check (pluginHysteresis == 20.0f, "lead tune: the default note hysteresis is 20 cents (since 0.7.3)");
 
     const auto runWithHysteresis = [&] (const std::vector<float>& signal, float cents)
     {
-        voxchord::setLeadNoteHysteresisCents (cents);
-        auto trace = runLeadTrace (signal, rate);
-        voxchord::setLeadNoteHysteresisCents (pluginHysteresis);
-        return trace;
+        voxchord::EngineTestSettings settings;
+        settings.leadNoteHysteresisCents = cents;
+        return runLeadTrace (signal, rate, settings);
     };
     const auto changes = [] (const std::vector<std::pair<double, int>>& notes)
     {
@@ -1195,10 +1197,10 @@ std::vector<float> makeSyntheticVowel (double f0, const SyntheticVowel& v, doubl
 
 // Runs one shifter (the plugin's PSOLA settings) with the true pitch per block and
 // returns the share of marks after 0.3 s that lie more than 0.1 period from the prediction.
-double markSlipPercent (const std::vector<float>& input, double f0, double rate)
+double markSlipPercent (const std::vector<float>& input, double f0, double rate, voxchord::PsolaMarkRule rule)
 {
     voxchord::PsolaShifter shifter;
-    shifter.prepare (rate, 90.0f, 1.0f / 16.0f, 1.0f, 0.5f); // SimpleChoirEngine psolaMinF0Hz, psolaMinPitchRatio, psolaGrainCapPeriods, psolaRightHalfFactor
+    shifter.prepare (rate, 90.0f, 1.0f / 16.0f, 1.0f, 0.5f, rule); // HarmonyVoice psolaMinF0Hz, minPitchRatio, psolaGrainCapPeriods, psolaRightHalfFactor
     shifter.setTargetPitchRatio (1.5f);
     shifter.setVoicedAmount (1.0f);
 
@@ -1260,7 +1262,7 @@ void psolaLongSilenceOnset()
 void psolaMarkChecks()
 {
     using voxchord::PsolaMarkRule;
-    check (voxchord::getPsolaMarkRule() == PsolaMarkRule::correlation, "psola marks: default is correlation");
+    check (voxchord::EngineTestSettings{}.psolaMarkRule == PsolaMarkRule::correlation, "psola marks: default is correlation");
 
     std::vector<std::pair<std::string, SyntheticVowel>> standard {
         { "a", { { { { 730, 90 }, { 1090, 110 }, { 2440, 170 } } } } },
@@ -1290,14 +1292,9 @@ void psolaMarkChecks()
         {
             const auto f0 = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
             const auto input = makeSyntheticVowel (f0, vowel, 1.0, rate, static_cast<uint32_t> (midiNote * 31 + label.size()));
-            voxchord::setPsolaMarkRule (PsolaMarkRule::correlation);
-            const auto slipNew = markSlipPercent (input, f0, rate);
+            const auto slipNew = markSlipPercent (input, f0, rate, PsolaMarkRule::correlation);
             if (alsoOldRule)
-            {
-                voxchord::setPsolaMarkRule (PsolaMarkRule::highestPeak);
-                oldOver += markSlipPercent (input, f0, rate) > 2.0 ? 1 : 0;
-                voxchord::setPsolaMarkRule (PsolaMarkRule::correlation);
-            }
+                oldOver += markSlipPercent (input, f0, rate, PsolaMarkRule::highestPeak) > 2.0 ? 1 : 0;
             ++signals;
             newOver += slipNew > 2.0 ? 1 : 0;
             if (slipNew > worst)

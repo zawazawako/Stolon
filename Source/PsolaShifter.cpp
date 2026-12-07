@@ -1,7 +1,6 @@
 #include "PsolaShifter.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 
 namespace voxchord
@@ -9,9 +8,6 @@ namespace voxchord
 namespace
 {
     constexpr double kPi = 3.14159265358979323846;
-
-    // 分析の印の決め方。プロセス全体の設定で、prepare() が読む
-    std::atomic<int> psolaMarkRuleSetting { static_cast<int> (PsolaMarkRule::correlation) };
 
     inline std::int64_t absDistance (std::int64_t a, std::int64_t b) noexcept
     {
@@ -29,22 +25,13 @@ const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept
     return "correlation";
 }
 
-void setPsolaMarkRule (PsolaMarkRule rule) noexcept
-{
-    psolaMarkRuleSetting.store (static_cast<int> (rule), std::memory_order_relaxed);
-}
-
-PsolaMarkRule getPsolaMarkRule() noexcept
-{
-    return static_cast<PsolaMarkRule> (psolaMarkRuleSetting.load (std::memory_order_relaxed));
-}
-
 // 粒の最大幅とレイテンシを最悪の値から決め、リングを確保する
 void PsolaShifter::prepare (double sampleRate,
                             float minInputF0Hz,
                             float minPitchRatio,
                             float grainCapInputPeriods,
-                            float rightHalfWidthFactor)
+                            float rightHalfWidthFactor,
+                            PsolaMarkRule markRuleToUse)
 {
     sampleRateHz = std::max (1.0, sampleRate);
 
@@ -82,7 +69,7 @@ void PsolaShifter::prepare (double sampleRate,
     // 有声と無声のクロスフェードは約 15 ms
     voicedSmoothingCoefficient = 1.0f - std::exp (static_cast<float> (-1.0 / (0.015 * sampleRateHz)));
 
-    markRule = getPsolaMarkRule();
+    markRule = markRuleToUse;
 
     markStats = {};
     reset();

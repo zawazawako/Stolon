@@ -5,7 +5,6 @@
 #include <juce_dsp/juce_dsp.h>
 
 #include <algorithm>
-#include <atomic>
 #include <vector>
 
 #if defined (_M_X64) || defined (_M_AMD64) || defined (__SSE2__) || (defined (_M_IX86_FP) && _M_IX86_FP >= 2)
@@ -17,12 +16,6 @@
 
 namespace voxchord
 {
-namespace
-{
-    // プロセス全体の設定。検出器が prepare() で読む
-    std::atomic<int> yinKernelSetting { static_cast<int> (YinKernel::fft) };
-} // namespace
-
 const char* getYinKernelName (YinKernel kernel) noexcept
 {
     switch (kernel)
@@ -31,17 +24,7 @@ const char* getYinKernelName (YinKernel kernel) noexcept
         case YinKernel::simd:      return "simd";
         case YinKernel::fft:       return "fft";
     }
-    return "simd"; // 範囲外の値は検出器 (SimpleChoirEngine.cpp の switch) と同じく simd として扱う
-}
-
-void setYinKernel (YinKernel kernel) noexcept
-{
-    yinKernelSetting.store (static_cast<int> (kernel), std::memory_order_relaxed);
-}
-
-YinKernel getYinKernel() noexcept
-{
-    return static_cast<YinKernel> (yinKernelSetting.load (std::memory_order_relaxed));
+    return "simd"; // 範囲外の値は検出器 (PitchDetector.cpp の switch) と同じく simd として扱う
 }
 
 // 0.6.2 の検出器のループをそのまま移したもの。float でインデックス順に足すので、結果はビット単位で一致する

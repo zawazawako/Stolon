@@ -11,7 +11,7 @@ namespace voxchord
 class HarmonyVoice final
 {
 public:
-    void prepare (int slotIndex, double sampleRate); // メモリを確保するので noexcept にしない
+    void prepare (int slotIndex, double sampleRate, PsolaMarkRule markRule); // メモリを確保するので noexcept にしない
     // PSOLA も含めてすべての状態を消す
     void reset() noexcept;
 

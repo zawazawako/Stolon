@@ -7,61 +7,19 @@
 
 namespace voxchord
 {
-// プロセス全体の設定。テスト用の道具が比較のために変え、プラグインは既定値のまま使う
-namespace
-{
-    std::atomic<float> leadNoteHysteresisSetting { 20.0f };
-    std::atomic<const float*> pitchOverrideHz { nullptr };
-    std::atomic<const signed char*> pitchOverrideVoiced { nullptr };
-    std::atomic<int> pitchOverrideCount { 0 };
-    std::atomic<int> pitchOverrideHopSamples { 0 };
-    std::atomic<const float*> dipProbeHz { nullptr };
-    std::atomic<int> dipProbeCount { 0 };
-    std::atomic<int> dipProbeHopSamples { 0 };
-}
-
-// 以下は上の設定の読み書き
-
-// リプレイのハーネス用の正解ピッチの表を登録する
-// hz を最後に release で書くので、hz を acquire で読んだ側には残りの値もそろって見える
-void setPitchOverrideTrack (const float* hz, const signed char* voiced, int count, int hopSamples) noexcept
-{
-    pitchOverrideCount.store (hz != nullptr ? count : 0, std::memory_order_relaxed);
-    pitchOverrideHopSamples.store (hopSamples, std::memory_order_relaxed);
-    pitchOverrideVoiced.store (voiced, std::memory_order_relaxed);
-    pitchOverrideHz.store (hz, std::memory_order_release);
-}
-
-void setLeadNoteHysteresisCents (float cents) noexcept
-{
-    leadNoteHysteresisSetting.store (juce::jlimit (0.0f, 50.0f, cents), std::memory_order_relaxed);
-}
-
-float getLeadNoteHysteresisCents() noexcept
-{
-    return leadNoteHysteresisSetting.load (std::memory_order_relaxed);
-}
-
-// フレーム診断用の正解ピッチの表を登録する。書く順序は setPitchOverrideTrack と同じ
-void setDipProbeTrack (const float* hz, int count, int hopSamples) noexcept
-{
-    dipProbeCount.store (hz != nullptr ? count : 0, std::memory_order_relaxed);
-    dipProbeHopSamples.store (hopSamples, std::memory_order_relaxed);
-    dipProbeHz.store (hz, std::memory_order_release);
-}
-
 // 再生開始前の初期化。render で使うメモリはここで確保する
-void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
+void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize, const EngineTestSettings& settings)
 {
     currentSampleRate = juce::jmax (1.0, sampleRate);
+    testSettings = settings;
 
-    // 検出器と Lead Tune。プロセス全体の設定はここで読む
-    pitchDetector.prepare (currentSampleRate);
-    leadTuner.prepare (currentSampleRate, maxBlockSize, getLeadNoteHysteresisCents());
+    // 検出器と Lead Tune
+    pitchDetector.prepare (currentSampleRate, testSettings.detector);
+    leadTuner.prepare (currentSampleRate, maxBlockSize, juce::jlimit (0.0f, 50.0f, testSettings.leadNoteHysteresisCents));
 
     // ハーモニーの声部
     for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
-        harmonyVoices[static_cast<size_t> (slot)].prepare (slot, currentSampleRate);
+        harmonyVoices[static_cast<size_t> (slot)].prepare (slot, currentSampleRate, testSettings.psolaMarkRule);
 
     harmonyScratch.setSize (2, juce::jmax (1, maxBlockSize), false, false, true);
     ratioClampHitCount = 0; // 診断。reset() では消さない
@@ -184,12 +142,12 @@ void SimpleChoirEngine::setDetectorProbeForBlock() noexcept
 {
     auto blockProbeHz = 0.0f;
 
-    if (const auto* probeTrack = dipProbeHz.load (std::memory_order_acquire))
+    if (const auto* probeTrack = testSettings.dipProbeHz)
     {
-        const auto hop = dipProbeHopSamples.load (std::memory_order_relaxed);
+        const auto hop = testSettings.dipProbeHopSamples;
         const auto index = hop > 0 ? renderedSamples / hop : std::int64_t { -1 };
 
-        if (index >= 0 && index < dipProbeCount.load (std::memory_order_relaxed))
+        if (index >= 0 && index < testSettings.dipProbeCount)
             blockProbeHz = probeTrack[static_cast<size_t> (index)];
     }
 
@@ -199,15 +157,15 @@ void SimpleChoirEngine::setDetectorProbeForBlock() noexcept
 // リプレイのハーネス用の正解ピッチで、検出したピッチを上書きする。プラグインでは何もしない
 void SimpleChoirEngine::applyPitchOverride() noexcept
 {
-    const auto* overrideHz = pitchOverrideHz.load (std::memory_order_acquire);
+    const auto* overrideHz = testSettings.pitchOverrideHz;
 
     if (overrideHz == nullptr)
         return;
 
-    const auto hop = pitchOverrideHopSamples.load (std::memory_order_relaxed);
+    const auto hop = testSettings.pitchOverrideHopSamples;
     const auto index = hop > 0 ? renderedSamples / hop : std::int64_t { -1 };
 
-    if (index < 0 || index >= pitchOverrideCount.load (std::memory_order_relaxed))
+    if (index < 0 || index >= testSettings.pitchOverrideCount)
         return;
 
     const auto i = static_cast<size_t> (index);
@@ -219,7 +177,7 @@ void SimpleChoirEngine::applyPitchOverride() noexcept
         pitchState.tunePitchHz = overrideHz[i];
     }
 
-    if (const auto* overrideVoiced = pitchOverrideVoiced.load (std::memory_order_relaxed))
+    if (const auto* overrideVoiced = testSettings.pitchOverrideVoiced)
         if (overrideVoiced[i] >= 0)
             pitchState.voiced = overrideVoiced[i] > 0;
 }

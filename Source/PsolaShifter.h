@@ -28,7 +28,7 @@
 
 namespace voxchord
 {
-// 分析の印の決め方。ユーザーのパラメータではなくテスト用のプロセス全体の設定で、prepare() が読む。
+// 分析の印の決め方。ユーザーのパラメータではなくテスト用の設定で、prepare() に渡す。プラグインは correlation を使う
 // highestPeak は 0.6.9 より前の規則で、比較のために残している (VoxChordReplay --psola-marks)
 enum class PsolaMarkRule
 {
@@ -37,8 +37,6 @@ enum class PsolaMarkRule
 };
 
 const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept;
-void setPsolaMarkRule (PsolaMarkRule rule) noexcept;
-PsolaMarkRule getPsolaMarkRule() noexcept;
 
 // 診断: 分析の印の数。音声の処理は読まない。prepare() からの数で、reset() では消えない
 struct PsolaMarkStats
@@ -56,7 +54,8 @@ public:
                   float minInputF0Hz,
                   float minPitchRatio,
                   float grainCapInputPeriods,
-                  float rightHalfWidthFactor = 1.0f);
+                  float rightHalfWidthFactor = 1.0f,
+                  PsolaMarkRule markRuleToUse = PsolaMarkRule::correlation);
     void reset() noexcept;
 
     // 比が 1 より大きいと上げる。1/16〜8 に収める。次に置く粒から効く

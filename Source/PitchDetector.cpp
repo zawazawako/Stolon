@@ -2,45 +2,14 @@
 
 #include "DspBasics.h"
 
-#include <atomic>
 #include <cmath>
 #include <limits>
 
 namespace voxchord
 {
-// 検出器のプロセス全体の設定。テスト用の道具が比較のために変え、プラグインは既定値のまま使う
-namespace
-{
-    std::atomic<int> detectorGateModeSetting { static_cast<int> (DetectorGateMode::hysteresis) };
-    std::atomic<int> detectorPeriodRuleSetting { static_cast<int> (DetectorPeriodRule::continuity) };
-    std::atomic<int> detectorWhiteningSetting { static_cast<int> (DetectorWhitening::off) };
-    std::atomic<bool> detectorHarmonicCorrectionSetting { true };
-    std::atomic<bool> detectorFrameLoggingSetting { false };
-}
-
-void setDetectorFrameLogging (bool enabled) noexcept
-{
-    detectorFrameLoggingSetting.store (enabled, std::memory_order_relaxed);
-}
-
-bool getDetectorFrameLogging() noexcept
-{
-    return detectorFrameLoggingSetting.load (std::memory_order_relaxed);
-}
-
 const char* getDetectorGateModeName (DetectorGateMode mode) noexcept
 {
     return mode == DetectorGateMode::hysteresis ? "hysteresis" : "single";
-}
-
-void setDetectorGateMode (DetectorGateMode mode) noexcept
-{
-    detectorGateModeSetting.store (static_cast<int> (mode), std::memory_order_relaxed);
-}
-
-DetectorGateMode getDetectorGateMode() noexcept
-{
-    return static_cast<DetectorGateMode> (detectorGateModeSetting.load (std::memory_order_relaxed));
 }
 
 const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept
@@ -48,16 +17,6 @@ const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept
     return rule == DetectorPeriodRule::ratio        ? "ratio"
          : rule == DetectorPeriodRule::continuity ? "continuity"
                                                   : "first";
-}
-
-void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept
-{
-    detectorPeriodRuleSetting.store (static_cast<int> (rule), std::memory_order_relaxed);
-}
-
-DetectorPeriodRule getDetectorPeriodRule() noexcept
-{
-    return static_cast<DetectorPeriodRule> (detectorPeriodRuleSetting.load (std::memory_order_relaxed));
 }
 
 const char* getDetectorWhiteningName (DetectorWhitening mode) noexcept
@@ -71,28 +30,8 @@ const char* getDetectorWhiteningName (DetectorWhitening mode) noexcept
     }
 }
 
-void setDetectorWhitening (DetectorWhitening mode) noexcept
-{
-    detectorWhiteningSetting.store (static_cast<int> (mode), std::memory_order_relaxed);
-}
-
-DetectorWhitening getDetectorWhitening() noexcept
-{
-    return static_cast<DetectorWhitening> (detectorWhiteningSetting.load (std::memory_order_relaxed));
-}
-
-void setDetectorHarmonicCorrection (bool enabled) noexcept
-{
-    detectorHarmonicCorrectionSetting.store (enabled, std::memory_order_relaxed);
-}
-
-bool getDetectorHarmonicCorrection() noexcept
-{
-    return detectorHarmonicCorrectionSetting.load (std::memory_order_relaxed);
-}
-
 // 検出器の初期化。fft の YIN カーネルはここで確保する
-void PitchDetector::prepare (double sampleRate)
+void PitchDetector::prepare (double sampleRate, const DetectorSettings& settings)
 {
     sampleRateHz = juce::jmax (1.0, sampleRate);
     holdSamples = juce::jmax (1, juce::roundToInt (sampleRateHz * holdTimeMs * 0.001));
@@ -125,13 +64,13 @@ void PitchDetector::prepare (double sampleRate)
     setButterworth (detectorHighpass, detectorHighpassHz, analysisRateHz, true);
     setButterworth (antiAliasLowpass, antiAliasCutoffRatio * analysisRateHz, sampleRateHz, false);
 
-    // プロセス全体の設定を読む
-    yinKernel = getYinKernel();
-    gateMode = getDetectorGateMode();
-    periodRule = getDetectorPeriodRule();
-    harmonicCorrectionSetting = getDetectorHarmonicCorrection();
-    frameLoggingEnabled = getDetectorFrameLogging();
-    whitening = getDetectorWhitening();
+    // テスト用の設定
+    yinKernel = settings.yinKernel;
+    gateMode = settings.gateMode;
+    periodRule = settings.periodRule;
+    harmonicCorrectionSetting = settings.harmonicCorrection;
+    frameLoggingEnabled = settings.frameLogging;
+    whitening = settings.whitening;
     if (yinKernel == YinKernel::fft)
         yinFft.prepare (frameLength);
     if (whitening != DetectorWhitening::off)

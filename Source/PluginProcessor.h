@@ -91,6 +91,8 @@ public:
     voxchord::PitchState getPitchState() const noexcept;
     // テスト用の道具だけが使う。processBlock と同じスレッドから呼ぶ
     voxchord::DetectorFrameDiagnostics getDetectorFrameDiagnostics() const noexcept { return choirEngine.getDetectorFrameDiagnostics(); }
+    // テスト用の道具だけが使う。prepareToPlay の前に呼ぶ。プラグインは既定値のまま使う
+    void setEngineTestSettings (const voxchord::EngineTestSettings& settings) { engineTestSettings = settings; }
 
     const voxchord::LevelMeterState& getLevelMeterState() const noexcept { return meters; }
     bool getMonoOutputEnabled() const noexcept;
@@ -128,6 +130,7 @@ private:
     APVTS apvts;
     voxchord::MidiVoiceState midiVoices;
     voxchord::SimpleChoirEngine choirEngine;
+    voxchord::EngineTestSettings engineTestSettings;
     voxchord::LevelMeterState meters;
 
     // 作業バッファ。prepareToPlay で確保する

@@ -132,7 +132,7 @@ void VoxChordAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     samplesPerBlock = juce::jmax (1, samplesPerBlock);
 
     // processBlock で使うメモリはここで確保する
-    choirEngine.prepare (sampleRate, samplesPerBlock);
+    choirEngine.prepare (sampleRate, samplesPerBlock, engineTestSettings);
     dryBuffer.setSize (2, samplesPerBlock, false, false, true);
     wetBuffer.setSize (2, samplesPerBlock, false, false, true);
     tunedLeadBuffer.setSize (2, samplesPerBlock, false, false, true);

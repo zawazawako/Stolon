@@ -11,8 +11,8 @@
 
 namespace voxchord
 {
-// 検出器の設定。プロセス全体で共有し、テスト用の道具やリプレイのハーネスで比べるのに使う
-// ユーザーには見えない。PitchDetector::prepare() で読む。既定はプラグインの動作
+// 検出器の設定の種類。ユーザーには見えず、テスト用の道具やリプレイのハーネスが比べるのに使う
+// まとめて DetectorSettings で prepare() に渡す。既定はプラグインの動作
 
 // 周期性のゲートの決め方
 enum class DetectorGateMode
@@ -24,8 +24,6 @@ enum class DetectorGateMode
 };
 
 const char* getDetectorGateModeName (DetectorGateMode mode) noexcept;
-void setDetectorGateMode (DetectorGateMode mode) noexcept;
-DetectorGateMode getDetectorGateMode() noexcept;
 
 // CMNDF の谷から周期を選ぶ規則。プラグインは設定しないので、常に既定の continuity を使う
 enum class DetectorPeriodRule
@@ -38,8 +36,6 @@ enum class DetectorPeriodRule
 };
 
 const char* getDetectorPeriodRuleName (DetectorPeriodRule rule) noexcept;
-void setDetectorPeriodRule (DetectorPeriodRule rule) noexcept;
-DetectorPeriodRule getDetectorPeriodRule() noexcept;
 
 // フレームの記録に白色化した d' (d'w) を加える。テスト用の道具だけが設定し、検出器の判断には使わない
 enum class DetectorWhitening
@@ -50,15 +46,20 @@ enum class DetectorWhitening
 };
 
 const char* getDetectorWhiteningName (DetectorWhitening mode) noexcept;
-void setDetectorWhitening (DetectorWhitening mode) noexcept;
-DetectorWhitening getDetectorWhitening() noexcept;
 
-// 倍音の補正を使うか。既定は使う
-void setDetectorHarmonicCorrection (bool enabled) noexcept;
-bool getDetectorHarmonicCorrection() noexcept;
+// 検出器の設定。プラグインは既定値のまま使い、テスト用の道具だけが変える
+struct DetectorSettings
+{
+    YinKernel yinKernel = YinKernel::fft;
+    DetectorGateMode gateMode = DetectorGateMode::hysteresis;
+    DetectorPeriodRule periodRule = DetectorPeriodRule::continuity;
+    DetectorWhitening whitening = DetectorWhitening::off;
+    bool harmonicCorrection = true; // 倍音の補正を使うか
+    bool frameLogging = false; // 解析フレームごとに DetectorFrameDiagnostics を記録する
+};
 
 // テスト用の道具だけが読む、検出器のフレームごとの記録。プラグインは読まない
-// prepare() より前に setDetectorFrameLogging (true) を設定したときだけ埋まる
+// DetectorSettings::frameLogging が true のときだけ埋まる
 // 谷は 0.6 より低い d' の極小値。lag は解析レートのサンプル数。T_o は正解ピッチの周期
 struct DetectorFrameDiagnostics
 {
@@ -80,22 +81,17 @@ struct DetectorFrameDiagnostics
     int dipCount = 0;          // 見つけた谷の数。maxDips を超えることがあり、記録するのは最初の maxDips 個
     std::array<float, maxDips> dipLag {};   // 放物線で補間した lag
     std::array<float, maxDips> dipValue {};
-    // 白色化した d' (setDetectorWhitening)。-1 は値なしで、白色化が off ならすべて -1
+    // 白色化した d' (DetectorSettings::whitening)。-1 は値なしで、白色化が off ならすべて -1
     int whitening = 0;                                // 0 off, 1 flat, 2 cut
     std::array<float, probeCount> whitenedProbe {};   // T_o x m の +-3% で最も小さい d'w
     std::array<float, maxDips> dipWhitened {};        // 谷の整数の lag の +-3% で最も小さい d'w
 };
 
-// テスト用の道具専用で、プラグインは設定しない。解析フレームごとに DetectorFrameDiagnostics を記録する
-// PitchDetector::prepare() で読む。既定は無効
-void setDetectorFrameLogging (bool enabled) noexcept;
-bool getDetectorFrameLogging() noexcept;
-
 // 入力のピッチの検出器。YIN でフレームごとに周期を求め、倍音の補正と追跡器を通して PitchState にまとめる
 class PitchDetector final
 {
 public:
-    void prepare (double sampleRate); // メモリを確保するので noexcept にしない
+    void prepare (double sampleRate, const DetectorSettings& settings = {}); // メモリを確保するので noexcept にしない
     void reset() noexcept;
     void setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept; // 自己診断だけが使う
     PitchState processBlock (const juce::AudioBuffer<float>& input) noexcept;
@@ -187,7 +183,7 @@ private:
     enum class TrackState { idle = 0, tracking = 1, holding = 2 };
     TrackState trackState = TrackState::idle;
     bool periodicOn = false;
-    // テスト用の設定。prepare() で読む
+    // テスト用の設定。prepare() で DetectorSettings から写す
     DetectorGateMode gateMode = DetectorGateMode::hysteresis;
     DetectorPeriodRule periodRule = DetectorPeriodRule::continuity;
     bool harmonicCorrectionSetting = true;
@@ -230,7 +226,7 @@ private:
     std::array<float, frameLength> analysisFrame {}; // ringBuffer を時間順に並べたもの
     std::array<float, frameLength> difference {}; // YIN の差分関数
     std::array<float, frameLength> cmndf {}; // 累積平均で正規化した差分関数 d'
-    // 差分関数の計算方式。prepare() で getYinKernel() から読む
+    // 差分関数の計算方式
     YinKernel yinKernel = YinKernel::fft;
     YinDifferenceFft yinFft;
     // フレームの記録。テスト用の道具だけが使う

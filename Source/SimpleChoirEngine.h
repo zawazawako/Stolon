@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 
 #include <juce_audio_basics/juce_audio_basics.h>
@@ -13,24 +12,34 @@
 
 namespace voxchord
 {
-// Lead Tune の音のヒステリシス (セント)。ユーザーには見えない設定で、エンジンの prepare() で読む
-// 直したリードは、ピッチが今の半音から 50 + H セント離れるまでその半音を保つ
-// プラグインは 20 を使う。0 にすると毎ブロック最も近い半音を選ぶ
-void setLeadNoteHysteresisCents (float cents) noexcept;
-float getLeadNoteHysteresisCents() noexcept;
+// テスト用の道具が比べるための設定。ユーザーには見えず、プラグインは既定値のまま使う。エンジンの prepare() で読む
+// 正解ピッチの 2 つの表は、エンジンの最後の reset() から hopSamples 入力サンプルごとに 1 要素
+// 配列は読むエンジンより長く生きていること
+struct EngineTestSettings
+{
+    DetectorSettings detector;
+    PsolaMarkRule psolaMarkRule = PsolaMarkRule::correlation;
 
-// リプレイのハーネス専用で、プラグインは設定しない。検出器の出力の代わりに、与えたピッチの列 (正解ピッチ) で
-// ハーモニーを動かす。歪みが検出の誤りから来ているかを確かめるのに使う
-// エンジンの最後の reset() から hopSamples 入力サンプルごとに 1 要素
-// hz が 0 以下の要素は検出器のピッチのまま。voiced (nullptr でもよい) は 1 か 0 で有声と無声を強制し、-1 で検出器のまま
-// 検出器そのものは変わらず動く。配列は読むエンジンより長く生きていること。hz == nullptr で無効になる
-void setPitchOverrideTrack (const float* hz, const signed char* voiced, int count, int hopSamples) noexcept;
+    // Lead Tune の音のヒステリシス (セント)。0〜50
+    // 直したリードは、ピッチが今の半音から 50 + H セント離れるまでその半音を保つ
+    // プラグインは 20 を使う。0 にすると毎ブロック最も近い半音を選ぶ
+    float leadNoteHysteresisCents = 20.0f;
 
-// テスト用の道具専用で、プラグインは設定しない。フレームの記録で、正解の周期の倍数の d' を測るための正解ピッチ
-// 並びは setPitchOverrideTrack と同じで、エンジンの最後の reset() から hopSamples 入力サンプルごとに 1 要素
-// 0 以下の要素は探らない。hz == nullptr で無効になる。配列は読むエンジンより長く生きていること
-// 検出器の出力は変わらない
-void setDipProbeTrack (const float* hz, int count, int hopSamples) noexcept;
+    // リプレイのハーネス専用。検出器の出力の代わりに、与えたピッチの列 (正解ピッチ) でハーモニーを動かす
+    // 歪みが検出の誤りから来ているかを確かめるのに使う。検出器そのものは変わらず動く
+    // hz が 0 以下の要素は検出器のピッチのまま。voiced (nullptr でもよい) は 1 か 0 で有声と無声を強制し、-1 で検出器のまま
+    // hz == nullptr で無効
+    const float* pitchOverrideHz = nullptr;
+    const signed char* pitchOverrideVoiced = nullptr;
+    int pitchOverrideCount = 0;
+    int pitchOverrideHopSamples = 0;
+
+    // フレームの記録で、正解の周期の倍数の d' を測るための正解ピッチ。検出器の出力は変わらない
+    // 0 以下の要素は探らない。hz == nullptr で無効
+    const float* dipProbeHz = nullptr;
+    int dipProbeCount = 0;
+    int dipProbeHopSamples = 0;
+};
 
 // render に渡す 1 区間分の設定。プロセッサがパラメータから読んで詰める
 struct RenderSettings
@@ -49,7 +58,7 @@ struct RenderSettings
 class SimpleChoirEngine final
 {
 public:
-    void prepare (double sampleRate, int maxBlockSize);
+    void prepare (double sampleRate, int maxBlockSize, const EngineTestSettings& settings = {});
     void reset() noexcept;
     // 起動時の自己診断。結果は DBG に出す
     static void runPitchDetectorSelfTest();
@@ -86,7 +95,8 @@ private:
     // ハーモニーの声部は PSOLA を使う
     std::array<HarmonyVoice, MidiVoiceState::maxVoices> harmonyVoices;
     juce::AudioBuffer<float> harmonyScratch; // ch0 はモノの入力、ch1 は処理中の声部の出力
-    // reset() からの入力のサンプル数。setPitchOverrideTrack と setDipProbeTrack の位置に使う
+    EngineTestSettings testSettings;
+    // reset() からの入力のサンプル数。正解ピッチの表の位置に使う
     std::int64_t renderedSamples = 0;
     PitchState pitchState;
 

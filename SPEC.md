@@ -129,11 +129,11 @@ Documentation split:
 `Source/YinDifference.h`, `Source/YinDifference.cpp`
 
 - YIN difference-function kernels used by the pitch detector: `reference` (scalar), `simd` (SSE2) and `fft` (JUCE `dsp::FFT`, default). See Pitch Detector.
-- The process-wide kernel choice (`setYinKernel` / `getYinKernel`) is read by the detector in `prepare()`. Plugin code never changes it; test tools set it before preparing a processor.
+- The kernel is chosen by the test setting `DetectorSettings::yinKernel`, which the detector reads in `prepare()`. Plugin code never changes it; test tools set it through `EngineTestSettings` before preparing a processor.
 
 `Source/WhitenedPeriodicity.h`, `Source/WhitenedPeriodicity.cpp`
 
-- Whitened d' for the detector's frame log, used only when the test setting `setDetectorWhitening` is on (see Pitch Detector). Allocates in `prepare()`; `compute()` does not allocate or lock. The plugin never turns it on.
+- Whitened d' for the detector's frame log, used only when the test setting `DetectorSettings::whitening` is on (see Pitch Detector). Allocates in `prepare()`; `compute()` does not allocate or lock. The plugin never turns it on.
 
 `Source/VoxChordParameters.h`, `Source/VoxChordParameters.cpp`
 
@@ -318,7 +318,7 @@ Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is
     - On the 2026-11-30 recordings (106 take x note cells), 14 cells had more than 2% of marks off the prediction by more than 0.1 period; with correlation, none had.
     - Restricting the choice to guide peaks keeps marks anchored to the waveform: a free correlation search drifted by up to 0.15 period within a note.
   - Cost per mark and voice: at most 4 x L x 2 multiply-adds (about 3,900 at 44.1 kHz and 90 Hz).
-  - Test setting (not a user parameter): `setPsolaMarkRule` (`correlation` default, `highestPeak` for comparisons; `VoxChordReplay --psola-marks`), read in `PsolaShifter::prepare()`.
+  - Test setting (not a user parameter): `EngineTestSettings::psolaMarkRule` (`correlation` default, `highestPeak` for comparisons; `VoxChordReplay --psola-marks`), passed to `PsolaShifter::prepare()`.
   - Diagnostics:
     - Each shifter counts its marks, the fallbacks to the strongest-peak rule, and slips (more than 0.1 period from the prediction).
     - Voice slot 0's counts are published in `PitchState` (`psolaMarkCount`, `psolaMarkFallbackCount`, `psolaMarkSlipCount`) and in the harness trace and summary. They count since `prepare()`; `reset()` and Panic keep them.
@@ -525,15 +525,15 @@ Character diagnostics:
   - Axis B, tracker (drives the pitch): states idle, tracking and holding. A valid observation from idle or holding sets the confirmed pitch directly to the candidate; while tracking it is log-smoothed `0.7`. A frame that is not a valid observation moves tracking to holding: the confirmed pitch is kept and the continuity history (harmonic-correction reference and counters) is cleared. 100 ms (host samples) after the last valid observation the tracker returns to idle and clears the confirmed pitch, the display pitch and all history.
   - `voiced` = periodic and not idle. Frames between `0.55` and `0.75` under `hysteresis` keep the gate open on the held pitch; they never update it.
   - Harmonic correction (default on): candidates raw, raw/2, raw/3, raw*2, raw*3 inside the range; the one nearest to the reference in cents is used if it is not raw, lies within 120 cents of the reference, and the same choice repeats on 2 frames. Not applied when raw is more than 350 cents from the reference at confidence >= 0.9 (a new note), or after 3 frames of raw within 80 cents at confidence >= 0.9. The reference is the raw pitch of the latest frame that agreed within 80 cents with the previous frame, both with no correction proposed, in the current unbroken run of valid frames. Frames with a correction proposed (confirmed or waiting) never update it, so a correction never supports itself and a single wrong frame at the start of a run cannot become the reference; the first two frames of a run are never corrected.
-  - Gate rule and harmonic correction are process-wide settings for comparisons (`setDetectorGateMode`, `setDetectorHarmonicCorrection`; `VoxChordReplay --gate`, `--harmonic-correction`). They are not user parameters.
-  - Test-only process-wide settings, set only by `VoxChordReplay` (never by the plugin; they do not change any choice the detector makes):
-    - `setDetectorFrameLogging` (`--log-frames`), read in `prepare()`: each analysis frame records its RMS, gate, both lags and values (selected, deepest), whether the fallback was used, and the first 24 local minima of d' below 0.6 (parabolic lag and value) with their total count. Read on the processing thread through `getDetectorFrameDiagnostics()` (no atomics). The harness writes `<run>_frames.csv`.
-    - `setDipProbeTrack` (`--probe-track`, `--probe-hz`, `--probe-from-clean`): a reference pitch per host block; logged frames also record the lowest d' near 1/3, 1/2, 2/3, 1, 3/2, 2 and 3 times its period.
-    - `setPitchOverrideTrack` (`--pitch-track`): one pitch (and optionally a voiced flag) per host block replaces the detected pitch after `processBlock()`, to test the rest of the chain with a known pitch. The detector still runs.
-    - `setDetectorWhitening` (`--whitening off|flat|cut`), read in `prepare()`. When it is not `off`, every analysis frame also computes a whitened d' (d'w) in `WhitenedPeriodicity`; the frame log records the lowest d'w within +-3% of each logged dip and of the 7 probe positions (31 extra `frames.csv` columns, written only when whitening is on). No detector decision reads d'w.
+  - Gate rule and harmonic correction are test settings for comparisons (`DetectorSettings::gateMode`, `DetectorSettings::harmonicCorrection`; `VoxChordReplay --gate`, `--harmonic-correction`). They are not user parameters.
+  - Test-only settings in `EngineTestSettings`, set only by `VoxChordReplay` (never by the plugin; they do not change any choice the detector makes):
+    - `DetectorSettings::frameLogging` (`--log-frames`), read in `prepare()`: each analysis frame records its RMS, gate, both lags and values (selected, deepest), whether the fallback was used, and the first 24 local minima of d' below 0.6 (parabolic lag and value) with their total count. Read on the processing thread through `getDetectorFrameDiagnostics()` (no atomics). The harness writes `<run>_frames.csv`.
+    - `dipProbeHz` (`--probe-track`, `--probe-hz`, `--probe-from-clean`): a reference pitch per host block; logged frames also record the lowest d' near 1/3, 1/2, 2/3, 1, 3/2, 2 and 3 times its period.
+    - `pitchOverrideHz` (`--pitch-track`): one pitch (and optionally a voiced flag) per host block replaces the detected pitch after `processBlock()`, to test the rest of the chain with a known pitch. The detector still runs.
+    - `DetectorSettings::whitening` (`--whitening off|flat|cut`), read in `prepare()`. When it is not `off`, every analysis frame also computes a whitened d' (d'w) in `WhitenedPeriodicity`; the frame log records the lowest d'w within +-3% of each logged dip and of the 7 probe positions (31 extra `frames.csv` columns, written only when whitening is on). No detector decision reads d'w.
       - Computation: Hann window, 4096-point FFT (2x zero padding), Klapuri 2006's 30 triangular bands (c_b = 229 (10^((b+1)/21.4) - 1) Hz), a gain per band on the power spectrum (interpolated between band centres), IFFT, division by the window's autocorrelation, then the detector's CMNDF formula.
       - `cut`: a band holding more than 10% of the total band power is attenuated so that its excess over 10% shrinks to the power 0.33 in dB; no band is raised. `flat`: every gain is 1 (a scale check).
-  - `setDetectorPeriodRule` (`VoxChordReplay --period-rule first|ratio|continuity`), read in `prepare()`, is the one test setting that changes the detector's choice. The plugin never sets it and always uses the default, `continuity` (see Period above).
+  - `DetectorSettings::periodRule` (`VoxChordReplay --period-rule first|ratio|continuity`), read in `prepare()`, is the one test setting that changes the detector's choice. The plugin never sets it and always uses the default, `continuity` (see Period above).
     - `first` is step 1 alone, the plugin's rule up to 0.7.0. The harness also accepts its old name `current`.
     - `ratio` takes the first d' dip below 0.30 that is also at most 20 x (deepest + 0.003).
 - Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (100-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
