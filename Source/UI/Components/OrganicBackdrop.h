@@ -9,14 +9,12 @@ namespace electronica
 class OrganicBackdrop
 {
 public:
-    // motifSeed で曲線の位置を少しずらせる
-    explicit OrganicBackdrop (int motifSeed = 0) : seed (motifSeed) {}
+    OrganicBackdrop() = default;
 
     void rebuild (juce::Rectangle<float> bounds);
     void paint (juce::Graphics&) const;
 
 private:
-    int seed;
     std::array<juce::Path, 3> curves;
     std::array<juce::Path, 2> fields;
 

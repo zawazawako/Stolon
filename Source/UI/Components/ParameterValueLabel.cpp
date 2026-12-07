@@ -18,11 +18,14 @@ namespace
     {
         return juce::String (juce::roundToInt (juce::jlimit (0.0f, 1.0f, value) * 100.0f)) + "%";
     }
+}
 
-    juce::String formatInteger (float value)
-    {
-        return juce::String (juce::roundToInt (value));
-    }
+void resetToDefaultOnDoubleClick (juce::Slider& slider,
+                                  juce::AudioProcessorValueTreeState& state,
+                                  const juce::String& parameterId)
+{
+    if (auto* parameter = state.getParameter (parameterId))
+        slider.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
 }
 
 ParameterValueLabel::ParameterValueLabel()
@@ -58,14 +61,13 @@ void ParameterValueLabel::refresh()
     if (apvts == nullptr || isBeingEdited())
         return;
 
-    const juce::ScopedValueSetter<bool> guard (updating, true);
     setText (formatted(), juce::dontSendNotification);
 }
 
 // 打ち込んだ値をパラメータに書き込む。読めない文字列なら元の表示に戻す
 void ParameterValueLabel::commit()
 {
-    if (updating || apvts == nullptr)
+    if (apvts == nullptr)
         return;
 
     float value = 0.0f;
@@ -102,7 +104,6 @@ juce::String ParameterValueLabel::formatted() const
     {
         case ValueFormat::decibels: return formatDecibels (value);
         case ValueFormat::percent:  return formatPercent (value);
-        case ValueFormat::integer:  return formatInteger (value);
     }
 
     return {};
@@ -132,7 +133,6 @@ bool ParameterValueLabel::parse (const juce::String& text, float& value) const
     {
         case ValueFormat::decibels: value = parsed; break;
         case ValueFormat::percent:  value = parsed / 100.0f; break;
-        case ValueFormat::integer:  value = static_cast<float> (juce::roundToInt (parsed)); break;
     }
 
     return true;

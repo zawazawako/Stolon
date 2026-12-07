@@ -23,16 +23,7 @@ ParameterKnob::ParameterKnob (juce::AudioProcessorValueTreeState& state,
     addAndMakeVisible (value);
 
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, parameterId, dial);
-
-    // ダブルクリックで既定値に戻す
-    if (auto* parameter = state.getParameter (parameterId))
-        dial.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
-}
-
-void ParameterKnob::setKnobInset (int inset)
-{
-    knobInset = juce::jmax (0, inset);
-    resized();
+    resetToDefaultOnDoubleClick (dial, state, parameterId);
 }
 
 // 上に見出し、下に数値の欄、間の正方形にノブを置く
@@ -43,7 +34,7 @@ void ParameterKnob::resized()
     value.setBounds (area.removeFromBottom (Metrics::valueHeight).withSizeKeepingCentre (74, Metrics::valueHeight));
 
     area = area.reduced (0, 4);
-    const auto size = juce::jmax (24, juce::jmin (area.getWidth(), area.getHeight()) - knobInset * 2);
+    const int size = juce::jmax (24, juce::jmin (area.getWidth(), area.getHeight()));
     dial.setBounds (area.withSizeKeepingCentre (size, size));
 }
 

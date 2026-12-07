@@ -10,9 +10,13 @@ namespace electronica
 enum class ValueFormat
 {
     decibels,
-    percent,
-    integer
+    percent
 };
+
+// スライダーをダブルクリックするとパラメータの既定値に戻るようにする。ParameterKnob と ParameterSlider が使う
+void resetToDefaultOnDoubleClick (juce::Slider& slider,
+                                  juce::AudioProcessorValueTreeState& state,
+                                  const juce::String& parameterId);
 
 // パラメータの値を表示し、打ち込んだ値をパラメータに書き込む欄。
 // 表示はエディタのタイマーが refresh() で更新する。入力中は更新しない
@@ -35,7 +39,6 @@ private:
     juce::AudioProcessorValueTreeState* apvts = nullptr;
     juce::String parameter;
     ValueFormat valueFormat = ValueFormat::percent;
-    bool updating = false; // refresh() が文字を書き換えている間 true
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParameterValueLabel)
 };

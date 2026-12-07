@@ -12,8 +12,6 @@ public:
     SectionPanel() = default;
     explicit SectionPanel (const juce::String& sectionTitle) : title (sectionTitle) {}
 
-    void setTitle (const juce::String& newTitle) { title = newTitle; repaint(); }
-
     // パネルの中のグループ (Character) は色を変えて親のパネルの一部に見せる
     void setUsesTintedFill (bool shouldUseTint) { tinted = shouldUseTint; repaint(); }
 

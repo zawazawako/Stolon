@@ -61,14 +61,14 @@ void ElectronicaLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, 
                                                float rotaryEndAngle, juce::Slider& slider)
 {
     const auto& c = palette();
-    const auto enabled = slider.isEnabled();
+    const bool enabled = slider.isEnabled();
 
     const auto area = juce::Rectangle<int> { x, y, width, height }.toFloat().reduced (3.0f);
-    const auto size = juce::jmin (area.getWidth(), area.getHeight());
+    const float size = juce::jmin (area.getWidth(), area.getHeight());
     const auto centre = area.getCentre();
-    const auto stroke = juce::jmax (trackStrokeMin, size * trackStrokeRatio);
-    const auto arcRadius = size * 0.5f - stroke * 0.5f;
-    const auto angle = rotaryStartAngle + sliderPosProportional * (rotaryEndAngle - rotaryStartAngle);
+    const float stroke = juce::jmax (trackStrokeMin, size * trackStrokeRatio);
+    const float arcRadius = size * 0.5f - stroke * 0.5f;
+    const float angle = rotaryStartAngle + sliderPosProportional * (rotaryEndAngle - rotaryStartAngle);
 
     // 弧。全体をトラックの色で描き、値の分をアクセント色で重ねる
     juce::Path track;
@@ -118,7 +118,7 @@ void ElectronicaLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, 
     }
 
     const auto& c = palette();
-    const auto enabled = slider.isEnabled();
+    const bool enabled = slider.isEnabled();
     const auto bounds = juce::Rectangle<int> { x, y, width, height }.toFloat();
     constexpr auto trackHeight = 4.0f;
     const auto track = bounds.withSizeKeepingCentre (bounds.getWidth() - 10.0f, trackHeight);
@@ -146,8 +146,8 @@ void ElectronicaLookAndFeel::drawComboBox (juce::Graphics& g, int width, int hei
 {
     const auto& c = palette();
     auto bounds = juce::Rectangle<int> { 0, 0, width, height }.toFloat().reduced (0.5f);
-    const auto enabled = box.isEnabled();
-    const auto focused = box.hasKeyboardFocus (true);
+    const bool enabled = box.isEnabled();
+    const bool focused = box.hasKeyboardFocus (true);
 
     g.setColour (enabled ? c.panel : c.panelTint);
     g.fillRoundedRectangle (bounds, Metrics::controlRadius);
@@ -189,10 +189,10 @@ void ElectronicaLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleBu
                                                bool shouldDrawButtonAsHighlighted, bool)
 {
     const auto& c = palette();
-    const auto enabled = button.isEnabled();
-    const auto on = button.getToggleState();
-    const auto fontHeight = juce::jmin (14.0f, static_cast<float> (button.getHeight()) * 0.72f);
-    const auto tickWidth = toggleTickWidth (fontHeight);
+    const bool enabled = button.isEnabled();
+    const bool on = button.getToggleState();
+    const float fontHeight = toggleFontHeight (button.getHeight());
+    const float tickWidth = toggleTickWidth (fontHeight);
 
     const juce::Rectangle<float> tick { 1.0f,
                                         (static_cast<float> (button.getHeight()) - tickWidth) * 0.5f,

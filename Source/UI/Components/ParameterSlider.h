@@ -18,8 +18,6 @@ public:
     void setValueWidth (int width);
     void refresh() { value.refresh(); }
 
-    juce::Slider& getSlider() noexcept { return bar; }
-
     void resized() override;
 
 private:

@@ -17,11 +17,11 @@ public:
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, parameterId, *this);
     }
 
-    // 文字の終わりがちょうど右端になる幅。チェックの寸法は LookAndFeel の描画と同じ式で求める
+    // 文字の終わりがちょうど右端になる幅。文字とチェックの寸法は LookAndFeel の描画と同じ関数で求める
     int intrinsicWidth (int height) const
     {
-        const auto fontHeight = juce::jmin (14.0f, static_cast<float> (height) * 0.72f);
-        const auto tick = ElectronicaLookAndFeel::toggleTickWidth (fontHeight);
+        const float fontHeight = ElectronicaLookAndFeel::toggleFontHeight (height);
+        const float tick = ElectronicaLookAndFeel::toggleTickWidth (fontHeight);
         const auto font = juce::Font { juce::FontOptions { fontHeight } };
         return juce::roundToInt (tick) + ElectronicaLookAndFeel::toggleTextGap
              + type::widthOf (font, getButtonText()) + 2;

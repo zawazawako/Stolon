@@ -85,7 +85,7 @@ Documentation split:
 `Source/UI/Theme/UiColours.h`, `UiTypography.h`, `UiMetrics.h`
 
 - Shared, product-independent theme in namespace `electronica`.
-- `Palette` holds every colour role; `palette()` returns the active one and `setPalette()` installs a different one (a sibling product changes accent hue without touching component code). The accessor is deliberately not named `colours()`, which would be hidden by `juce::LookAndFeel::colours` inside a LookAndFeel subclass.
+- `Palette` holds every colour role; `palette()` returns it (one fixed palette). The accessor is deliberately not named `colours()`, which would be hidden by `juce::LookAndFeel::colours` inside a LookAndFeel subclass.
 - `type::` provides the font set and `type::widthOf()` for layouts that must end at a glyph edge; `Metrics` holds spacing, radii and border width. Window and band sizes are product-specific and live in `StolonLayout`, not here.
 
 `Source/UI/LookAndFeel/ElectronicaLookAndFeel.h/.cpp`

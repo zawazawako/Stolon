@@ -328,7 +328,7 @@ void VoxChordAudioProcessorEditor::layoutHeader (juce::Rectangle<int> panelBound
     // 製品名とマークを 1 行に並べ、その下に版数
     {
         const auto titleFont = electronica::type::productName (33.0f);
-        const auto titleWidth = electronica::type::widthOf (titleFont, "Stolon") + 4;
+        const int titleWidth = electronica::type::widthOf (titleFont, "Stolon") + 4;
         identity = identity.withSizeKeepingCentre (identity.getWidth(), 58);
         auto titleRow = identity.removeFromTop (42);
         titleLabel.setBounds (titleRow.removeFromLeft (titleWidth));
@@ -374,9 +374,9 @@ void VoxChordAudioProcessorEditor::layoutHarmony (juce::Rectangle<int> panelBoun
 {
     auto row = panelBounds.withSizeKeepingCentre (panelBounds.getWidth(), Layout::knobRowHeight);
 
-    const auto slack = row.getWidth() - (Layout::selectorColumnWidth + Layout::characterWidth
-                                         + Layout::spreadWidth + Layout::dryWetWidth);
-    const auto gap = juce::jmax (0, slack / 3);
+    const int slack = row.getWidth() - (Layout::selectorColumnWidth + Layout::characterWidth
+                                        + Layout::spreadWidth + Layout::dryWetWidth);
+    const int gap = juce::jmax (0, slack / 3);
 
     auto selectors = row.removeFromLeft (Layout::selectorColumnWidth);
     row.removeFromLeft (gap);
@@ -491,7 +491,7 @@ void VoxChordAudioProcessorEditor::updateMidiState()
 void VoxChordAudioProcessorEditor::updateMeters()
 {
     const auto& meters = processorRef.getLevelMeterState();
-    const auto mono = processorRef.getMonoOutputEnabled();
+    const bool mono = processorRef.getMonoOutputEnabled();
 
     inputMeter.setLevel (meters.getInputPeak(), meters.getInputClipped());
     outputLeftMeter.setTitle (mono ? "Mono" : "OutL");
@@ -506,10 +506,9 @@ void VoxChordAudioProcessorEditor::updateStatusText()
 #if JUCE_DEBUG
     const auto midiDiagnostics = processorRef.getMidiDiagnostics();
     const auto pitchState = processorRef.getPitchState();
-    auto tuneValue = 1.0f;
-
-    if (auto* raw = processorRef.getValueTreeState().getRawParameterValue (voxchord::ParameterIDs::tune))
-        tuneValue = raw->load (std::memory_order_relaxed);
+    auto* tuneRaw = processorRef.getValueTreeState().getRawParameterValue (voxchord::ParameterIDs::tune);
+    jassert (tuneRaw != nullptr);
+    const float tuneValue = tuneRaw->load (std::memory_order_relaxed);
 
     pitchDebugLabel.setText (juce::String (processorRef.isPsolaEnabledForUi() ? "[PSOLA] " : "[WIN] ")
                                  + formatD1LowPitchDiagnostics (pitchState)
@@ -528,14 +527,14 @@ void VoxChordAudioProcessorEditor::updateStatusText()
 // Glide のボックスで選んだ段階をパラメータに書き込む
 void VoxChordAudioProcessorEditor::commitGlideBoxSelection()
 {
-    const auto index = glideBox.box().getSelectedId() - 1;
+    const int index = glideBox.box().getSelectedId() - 1;
 
     if (index < 0 || index >= numGlideChoices)
         return;
 
     if (auto* parameter = processorRef.getValueTreeState().getParameter (voxchord::ParameterIDs::glide))
     {
-        const auto normalised = parameter->convertTo0to1 (glideChoiceValues[static_cast<size_t> (index)]);
+        const float normalised = parameter->convertTo0to1 (glideChoiceValues[static_cast<size_t> (index)]);
         parameter->beginChangeGesture();
         parameter->setValueNotifyingHost (normalised);
         parameter->endChangeGesture();
@@ -546,17 +545,15 @@ void VoxChordAudioProcessorEditor::commitGlideBoxSelection()
 void VoxChordAudioProcessorEditor::updateGlideBoxFromParameter()
 {
     auto* raw = processorRef.getValueTreeState().getRawParameterValue (voxchord::ParameterIDs::glide);
+    jassert (raw != nullptr);
 
-    if (raw == nullptr)
-        return;
-
-    const auto value = raw->load (std::memory_order_relaxed);
+    const float value = raw->load (std::memory_order_relaxed);
     int nearest = 0;
-    auto smallestDistance = std::abs (value - glideChoiceValues[0]);
+    float smallestDistance = std::abs (value - glideChoiceValues[0]);
 
     for (int index = 1; index < numGlideChoices; ++index)
     {
-        const auto distance = std::abs (value - glideChoiceValues[static_cast<size_t> (index)]);
+        const float distance = std::abs (value - glideChoiceValues[static_cast<size_t> (index)]);
 
         if (distance < smallestDistance)
         {

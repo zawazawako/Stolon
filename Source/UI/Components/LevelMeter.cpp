@@ -38,7 +38,7 @@ void LevelMeter::setLevel (float linearPeak, bool isClipped)
     peak = juce::jlimit (0.0f, 1.5f, linearPeak);
     clipped = isClipped;
 
-    const auto target = normalisedFor (peak);
+    const float target = normalisedFor (peak);
 
     // 上がるときは即座に追い、下がるときはゆっくり落とす
     displayLevel = target > displayLevel
@@ -61,10 +61,10 @@ void LevelMeter::setLevel (float linearPeak, bool isClipped)
     }
 
     // 見た目が変わったときだけ再描画する。音が伸びている間は毎フレーム描き直さない
-    const auto slots = juce::roundToInt (displayLevel * slotCount);
-    const auto holdSlot = peakHold > 0.001f
-                              ? juce::jlimit (0, slotCount - 1, juce::roundToInt (peakHold * slotCount) - 1)
-                              : -1;
+    const int slots = juce::roundToInt (displayLevel * slotCount);
+    const int holdSlot = peakHold > 0.001f
+                             ? juce::jlimit (0, slotCount - 1, juce::roundToInt (peakHold * slotCount) - 1)
+                             : -1;
     const auto readout = clipped ? juce::String ("CLIP") : formatPeak (peak);
 
     if (slots != paintedSlots || holdSlot != paintedHoldSlot
@@ -115,12 +115,12 @@ void LevelMeter::paint (juce::Graphics& g)
 
     // 区切りを下から塗る。レベルまでは区切りの色、ピークの印は薄く、残りはトラックの色
     const auto slotGap = 1.5f;
-    const auto slotHeight = (meterArea.getHeight() - slotGap * (slotCount - 1)) / slotCount;
+    const float slotHeight = (meterArea.getHeight() - slotGap * (slotCount - 1)) / slotCount;
 
     if (slotHeight <= 0.5f)
         return;
 
-    const auto filled = juce::jlimit (0, slotCount, paintedSlots);
+    const int filled = juce::jlimit (0, slotCount, paintedSlots);
 
     for (int index = 0; index < slotCount; ++index)
     {
@@ -138,7 +138,7 @@ void LevelMeter::paint (juce::Graphics& g)
     }
 
     // dB の数値。クリップ中は CLIP
-    g.setColour (clipped ? c.danger : c.textSecondary);
+    g.setColour (paintedClip ? c.danger : c.textSecondary);
     g.setFont (type::meterUnit());
     g.drawFittedText (paintedReadout.isEmpty() ? formatPeak (peak) : paintedReadout,
                       valueArea, juce::Justification::centred, 1);

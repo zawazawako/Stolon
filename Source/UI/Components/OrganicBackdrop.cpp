@@ -11,8 +11,8 @@ void OrganicBackdrop::rebuild (juce::Rectangle<float> bounds)
     for (auto& path : fields)
         path.clear();
 
-    const auto w = bounds.getWidth();
-    const auto h = bounds.getHeight();
+    const float w = bounds.getWidth();
+    const float h = bounds.getHeight();
 
     if (w < 10.0f || h < 10.0f)
         return;
@@ -20,8 +20,7 @@ void OrganicBackdrop::rebuild (juce::Rectangle<float> bounds)
     // 上部を横切る 3 本の曲線。同じ形を少しずつ下にずらす
     for (size_t index = 0; index < curves.size(); ++index)
     {
-        const auto offset = static_cast<float> (index) * h * 0.035f
-                          + static_cast<float> (seed % 3) * h * 0.01f;
+        const float offset = static_cast<float> (index) * h * 0.035f;
         auto& path = curves[index];
 
         path.startNewSubPath (-w * 0.05f, h * 0.14f + offset);

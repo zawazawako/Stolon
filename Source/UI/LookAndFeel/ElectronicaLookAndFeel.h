@@ -12,7 +12,12 @@ class ElectronicaLookAndFeel final : public juce::LookAndFeel_V4
 public:
     ElectronicaLookAndFeel();
 
-    // チェックボックスの四角の大きさと文字までの間隔。ParameterToggle が幅を求めるのにも使う
+    // チェックボックスの文字の高さ、四角の大きさ、文字までの間隔。ParameterToggle が幅を求めるのにも使う
+    static float toggleFontHeight (int buttonHeight) noexcept
+    {
+        return juce::jmin (14.0f, static_cast<float> (buttonHeight) * 0.72f);
+    }
+
     static float toggleTickWidth (float fontHeight) noexcept { return fontHeight * 1.05f; }
     static constexpr int toggleTextGap = 9;
 

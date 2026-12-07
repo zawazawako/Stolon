@@ -22,14 +22,6 @@ namespace type
         return font;
     }
 
-    // パネルの中のグループの題
-    inline juce::Font groupTitle()
-    {
-        auto font = juce::Font { juce::FontOptions { 11.0f, juce::Font::bold } };
-        font.setExtraKerningFactor (0.07f);
-        return font;
-    }
-
     inline juce::Font caption()   { return juce::Font { juce::FontOptions { 14.0f } }; }
     inline juce::Font value()     { return juce::Font { juce::FontOptions { 13.0f } }; }
     inline juce::Font control()   { return juce::Font { juce::FontOptions { 14.0f } }; }

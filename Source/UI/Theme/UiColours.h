@@ -66,19 +66,11 @@ inline Palette defaultPalette()
     return p;
 }
 
-namespace detail
+// 配色。paint() から呼ぶのでコピーせず参照を返す
+inline const Palette& palette() noexcept
 {
-    inline Palette& activePalette()
-    {
-        static Palette instance = defaultPalette();
-        return instance;
-    }
+    static const Palette instance = defaultPalette();
+    return instance;
 }
-
-// 今の配色。paint() から呼ぶのでコピーせず参照を返す
-inline const Palette& palette() noexcept { return detail::activePalette(); }
-
-// 配色を差し替える。スレッドセーフではないので、エディタを作る前に呼ぶ
-inline void setPalette (const Palette& p) { detail::activePalette() = p; }
 
 } // namespace electronica
