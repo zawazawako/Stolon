@@ -586,10 +586,10 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
         const auto dryAmount = 1.0f - wetAmount;
         const auto leadTuneAmount = leadTuneDryMixSmoothed.getNextValue();
         // Lead Tune が有効なら dry を音程を直したリードに置き換える
-        const auto dryLeft = dryBuffer.getSample (0, sample)
-                           + (tunedLeadBuffer.getSample (0, sample) - dryBuffer.getSample (0, sample)) * leadTuneAmount;
-        const auto dryRight = dryBuffer.getSample (1, sample)
-                            + (tunedLeadBuffer.getSample (1, sample) - dryBuffer.getSample (1, sample)) * leadTuneAmount;
+        const auto dryLeft = dryBuffer.getSample (0, sample) * (1.0f- leadTuneAmount)
+                                + tunedLeadBuffer.getSample (0, sample) * leadTuneAmount;
+        const auto dryRight = dryBuffer.getSample (1, sample) * (1.0f- leadTuneAmount)
+                                + tunedLeadBuffer.getSample (1, sample) * leadTuneAmount;
 
         auto left = (dryLeft * dryAmount + wetBuffer.getSample (0, sample) * wetAmount)
                   * outputGainSmoothed.getNextValue();
@@ -601,18 +601,13 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
         {
             const auto monoAmount = monoOutputSmoothed.getNextValue();
             const auto mono = 0.5f * (left + right);
-            left += (mono - left) * monoAmount;
-            right += (mono - right) * monoAmount;
+            buffer.setSample (0, sample, left + (mono - left) * monoAmount);
+            buffer.setSample (1, sample, right + (mono - right) * monoAmount);
         }
-
-        buffer.setSample (0, sample, left);
-
-        if (outputChannels > 1)
-            buffer.setSample (1, sample, right);
         else
         {
-            // 出力がモノなら Mono Out のスムーザーだけ進める
-            juce::ignoreUnused (right);
+            // 出力が 1 チャンネルなら L だけを書く。Mono Out のスムーザーは進めておく
+            buffer.setSample (0, sample, left);
             monoOutputSmoothed.skip (1);
         }
     }
