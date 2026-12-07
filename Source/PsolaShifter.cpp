@@ -445,9 +445,13 @@ void PsolaShifter::onSampleWritten() noexcept
     if (inputPeriodSamples <= 0.0)
         return;
 
-    // 最初の印は、粒の左半分と探索の範囲が 0 より後ろに収まる位置から探す
+    // 最初の印は書き込んだばかりの位置の近くから探す。周期がわかるまでの無音の間も writePos は進むため。
+    // 起動の直後は、粒の左半分と探索の範囲が 0 より後ろに収まる位置から探す
     if (nextMarkGuess < 0.0)
-        nextMarkGuess = static_cast<double> (maxGrainHalfWidth + searchHalfMax + 2);
+    {
+        const auto earliest = static_cast<std::int64_t> (maxGrainHalfWidth + searchHalfMax + 2);
+        nextMarkGuess = static_cast<double> (std::max (earliest, writePos - (searchHalfMax + 2)));
+    }
 
     finalizeAnalysisMarksUpTo();
     placeReadyGrains();

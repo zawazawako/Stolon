@@ -1223,6 +1223,40 @@ double markSlipPercent (const std::vector<float>& input, double f0, double rate)
     return stats.marks > 0 ? 100.0 * static_cast<double> (stats.slips) / static_cast<double> (stats.marks) : 100.0;
 }
 
+// After reset the shifter has no period, so it places no marks while silent, but
+// writePos keeps advancing. The first voiced block must start marking near writePos,
+// not catch up on every mark since reset inside one sample (0.7.4 dropout).
+void psolaLongSilenceOnset()
+{
+    constexpr double rate = 48000.0;
+    constexpr int block = 512;
+    voxchord::PsolaShifter shifter;
+    shifter.prepare (rate, 90.0f, 1.0f / 16.0f, 1.0f, 0.5f); // the plugin's PSOLA settings
+    shifter.setTargetPitchRatio (1.5f);
+    shifter.setVoicedAmount (1.0f);
+
+    std::vector<float> silence (block, 0.0f), tone (block), output (block);
+    for (int i = 0; i < block; ++i)
+        tone[static_cast<size_t> (i)] = 0.3f * static_cast<float> (std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * i / rate));
+
+    for (const auto silentSeconds : { 60.0, 5.0 }) // the second pass follows reset(), as PANIC does
+    {
+        shifter.reset();
+        shifter.resetMarkStats();
+
+        for (int b = 0; b < static_cast<int> (silentSeconds * rate) / block; ++b)
+            shifter.processBlock (silence.data(), output.data(), block);
+
+        shifter.setInputPitchHz (220.0f);
+        shifter.processBlock (tone.data(), output.data(), block);
+
+        // one block holds 512 / 218 = 2.3 periods
+        const auto label = "psola: first voiced block after " + std::to_string (static_cast<int> (silentSeconds))
+                         + " s of silence places only its own marks (" + std::to_string (shifter.getMarkStats().marks) + ")";
+        check (shifter.getMarkStats().marks <= 4, label.c_str());
+    }
+}
+
 void psolaMarkChecks()
 {
     using voxchord::PsolaMarkRule;
@@ -1403,6 +1437,7 @@ int main (int argc, char* argv[])
     leadTuneChecks();
     harmonicEvidenceChecks();
     psolaMarkChecks();
+    psolaLongSilenceOnset();
     pitchRatioRange();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;

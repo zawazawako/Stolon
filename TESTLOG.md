@@ -1,5 +1,46 @@
 # VoxChord Test Log
 
+## 0.7.5 PSOLA: the first mark after reset is searched near the newest sample
+
+Date: 2026-12-07
+
+Branch: `refactor/readability`.
+
+The fault (user experiment, 2026-12-07): after start-up or Panic, the first sung note dropped out, and the longer the silence before it, the longer the dropout.
+
+Cause:
+
+- `reset()` sets the period to 0, and `onSampleWritten()` returns early until the first voiced pitch arrives. `writePos` keeps advancing through the silence.
+- On the first voiced pitch, `nextMarkGuess` was set to `maxGrainHalfWidth + searchHalfMax + 2` (670 at 48 kHz), counted from reset, not from `writePos`.
+- `finalizeAnalysisMarksUpTo()` then caught up with every mark from there to `writePos` inside one sample, in all 8 voices. Each mark runs the correlation search and shifts `storedMarks`, so that block missed its deadline.
+- Silence has no guide peaks, so the marks sit at the left edge of the search window, about 0.75 period apart: 17,559 marks after 60 s of silence at 220 Hz, 48 kHz.
+- Silence in the middle of a phrase does not trigger it: `setInputPitchHz()` keeps the previous period on 0 Hz, so marks keep advancing. Only `reset()` (start-up, Panic) clears the period.
+
+Change:
+
+- `PsolaShifter::onSampleWritten()`: the first guess is `max (maxGrainHalfWidth + searchHalfMax + 2, writePos - (searchHalfMax + 2))`. The finalize loop then runs once on that sample (its condition `writePos > guess + searchHalf + 1` holds because `searchHalf <= searchHalfMax`), and the whole search window is already written. Right after start-up the old position still applies.
+- New regression check `psolaLongSilenceOnset` (ProcessorRegressionMain): 60 s of silence, then 512 samples of a 220 Hz sine, and the same after `reset()` and 5 s of silence. Before the fix it failed with 17,559 and 1,459 marks in the first voiced block; after it, 3 and 3.
+
+Replay (101 files) against the previous baseline:
+
+- Detector metrics: identical in every file.
+- PSOLA mark counts: the burst in the first voiced block is gone (36-78 marks in the replays, whose leading silence is only 0.1-0.5 s; now 1-2). Totals drop by about the size of that burst; marks per voiced block are otherwise the same.
+- Output waveforms differ to the end of every file with leading silence. The first mark lands a few samples elsewhere, and each later mark is searched from the previous one, so the whole mark train keeps a different phase within the period. Output RMS is within 0.3 dB; out_peak moves by up to about 2 dB (vib/clean 0.191 -> 0.234). The same dependence on the first mark already existed: it changes with when the singer starts.
+- The post-fix outputs are the new baseline.
+
+Earlier commits on this branch (13e7668 to 0f16de6, version unchanged): `RenderSettings` for `render()`, the copy and mix steps take buffer views, unused code and impossible guards removed, duplicated helpers merged.
+
+- Release built by the agent; tests Failures: 0; replay outputs identical to the baseline except the sign of zero in 18 samples of `matrix/bleed_m20db_15ms` and `bleed_m30db_15ms` (+0.0 became -0.0, equal under ==). 13e7668 mixes the lead as `dry * (1 - a) + lead * a` instead of `dry + (lead - dry) * a`; with dry and lead both -0 the new form gives -0. Only the bleed runs feed -0 back into the input. The baseline took the new files.
+
+Build status:
+
+- Release and Debug built by the agent with the fix (Debug: two projects at a time). `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0 in both. Warnings: Debug only JUCE's C4459 in `juce_SmoothedValue.h`; Release none in the files the incremental build recompiled.
+
+User verification:
+
+- Release Standalone, voice after about 300 s of silence from start-up: no dropout (user, 2026-12-07).
+- Not separately checked: the same after Panic (the same `reset()` path, covered by the regression check).
+
 ## 0.7.4 (version unchanged) Mechanical refactor and Japanese comments across Source/
 
 Date: 2026-12-07 (overnight, delegated by the user)

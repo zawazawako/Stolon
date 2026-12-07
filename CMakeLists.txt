@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(VoxChord VERSION 0.7.4)
+project(VoxChord VERSION 0.7.5)
 
 # Link the MSVC C/C++ runtime statically (/MT, /MTd), so Stolon.exe and
 # Stolon.vst3 run on PCs without the Visual C++ Redistributable. Set before any

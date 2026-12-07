@@ -314,6 +314,7 @@ Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is
   - If the tallest candidate is at least 1.25x taller than that one, the tallest is taken instead. Without this, consistency alone kept 7.9% of steady marks on a minor peak for whole notes; with it, 2.4% (near-equal peaks only). 1.5x left 3.6%. Once moved, the tallest peak is also the most consistent, so the choice does not flip back.
   - Without a previous mark or a candidate, or when the best correlation is below 0.5, the strongest guide value in the window is taken: the rule before 0.6.9, which still covers onsets and unvoiced stretches.
   - Only past samples are compared, so a mark becomes final as early as before; latency and content age are unchanged.
+  - After `reset()` no marks are placed until the first voiced pitch, while the write position keeps advancing. The first mark is then searched near the newest sample (`writePos - (searchHalfMax + 2)`, or `maxGrainHalfWidth + searchHalfMax + 2` right after start-up), so a long silence does not leave a backlog of marks to finalize at once (0.7.5).
   - Why:
     - With the strongest-peak rule, an open "a" at about E2-F#2 (first formant 700-900 Hz, which the guide barely attenuates) has a second peak of almost equal height about 0.2 period after the glottal peak. The marks hopped between the two, which was audible as distortion.
     - On the 2026-11-30 recordings (106 take x note cells), 14 cells had more than 2% of marks off the prediction by more than 0.1 period; with correlation, none had.
@@ -732,6 +733,7 @@ PSOLA analysis marks are checked on synthetic voices, at 44.1 and 48 kHz:
 - Pass conditions:
   - With the default (correlation) rule, every signal keeps marks more than 0.1 period off the prediction at 2% or less.
   - With the strongest-peak rule, at least 10 signals exceed 2%, so the test sees the fault.
+- After 60 s of silence, and after `reset()` and 5 s of silence, the first voiced block (512 samples of 220 Hz at 48 kHz) finalizes at most 4 marks.
 
 These checks do not replace DAW integration tests or listening with a real microphone.
 ## 0.6.0 input-loss recovery
