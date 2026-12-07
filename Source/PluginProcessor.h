@@ -120,8 +120,11 @@ private:
     void publishMidiActivity (MidiActivity activity) noexcept;
     void publishMidiSnapshot() noexcept;
     void publishPitchSnapshot() noexcept;
-    void copyInputToDryBuffer (const juce::AudioBuffer<float>& buffer) noexcept;
-    void mixDryWetToOutput (juce::AudioBuffer<float>& buffer) noexcept;
+    void copyInputToDryBuffer (const juce::AudioBuffer<float>& chunk, juce::AudioBuffer<float>& dry) noexcept;
+    void mixDryWetToOutput (const juce::AudioBuffer<float>& dry,
+                            const juce::AudioBuffer<float>& wet,
+                            const juce::AudioBuffer<float>& lead,
+                            juce::AudioBuffer<float>& chunk) noexcept;
 
     std::atomic<uint64_t> stateRevision { 0 };
     APVTS apvts;

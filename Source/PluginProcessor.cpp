@@ -202,8 +202,8 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     recordMidiInput (midiMessages.getNumEvents()); // 診断
 
-    const auto samples = buffer.getNumSamples();
-    const auto outputChannels = juce::jmin (getTotalNumOutputChannels(), buffer.getNumChannels());
+    const int samples = buffer.getNumSamples();
+    const int outputChannels = juce::jmin (getTotalNumOutputChannels(), buffer.getNumChannels());
 
     // PANIC が押されたら全体をリセット
     if (panicRequested.exchange (false, std::memory_order_acq_rel))
@@ -432,28 +432,28 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
                                                 int startSample, int numSamples) noexcept
 {
     // 解放後に呼ばれたら無音を返す
-    const auto capacity = dryBuffer.getNumSamples();
+    const int capacity = dryBuffer.getNumSamples();
     if (capacity == 0)
     {
         buffer.clear (startSample, numSamples);
         return 0.0f;
     }
 
-    const auto channels = juce::jmin (2, buffer.getNumChannels());
+    const int channels = juce::jmin (2, buffer.getNumChannels());
     auto inputPeak = 0.0f;
 
-    // ホストのブロックは予告より長いことがあるので作業バッファの長さずつ処理する
+    // prepareToPlay で伝えられた最大長より長いブロックが来ても、作業バッファの長さずつ処理する
     while (numSamples > 0)
     {
         // 今回の区間と作業バッファのビューを作る
-        const auto count = juce::jmin (numSamples, capacity);
+        const int count = juce::jmin (numSamples, capacity);
         juce::AudioBuffer<float> chunk (buffer.getArrayOfWritePointers(), channels, startSample, count);
         juce::AudioBuffer<float> dry (dryBuffer.getArrayOfWritePointers(), 2, count);
         juce::AudioBuffer<float> wet (wetBuffer.getArrayOfWritePointers(), 2, count);
         juce::AudioBuffer<float> lead (tunedLeadBuffer.getArrayOfWritePointers(), 2, count);
 
         // 入力を dry にコピーして最大値を測る
-        copyInputToDryBuffer (chunk);
+        copyInputToDryBuffer (chunk, dry);
         inputPeak = juce::jmax (inputPeak, dry.getMagnitude (0, 0, count), dry.getMagnitude (1, 0, count));
 
         // ハーモニーを作る
@@ -465,7 +465,7 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
                             getLeadTuneEnabled(), getPsolaEnabled());
 
         // dry と wet を混ぜて buffer に書き戻す
-        mixDryWetToOutput (chunk);
+        mixDryWetToOutput (dry, wet, lead, chunk);
 
         startSample += count;
         numSamples -= count;
@@ -512,68 +512,68 @@ void VoxChordAudioProcessor::publishMidiSnapshot() noexcept
         activeMidiNotes[static_cast<size_t> (index)].store (notes[static_cast<size_t> (index)], std::memory_order_relaxed);
 }
 
-// 入力を 1 本選んでゲインをかけ、dryBuffer の L と R に書く
-void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float>& buffer) noexcept
+// 入力を 1 本選んでゲインをかけ、dry の L と R に書く
+void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float>& chunk,
+                                                   juce::AudioBuffer<float>& dry) noexcept
 {
-    const auto samples = buffer.getNumSamples();
-    const auto hasCh1 = juce::jmin (getTotalNumInputChannels(), buffer.getNumChannels()) > 1;
+    const int samples = chunk.getNumSamples();
+    const bool hasInput2 = juce::jmin (getTotalNumInputChannels(), chunk.getNumChannels()) > 1;
     const auto source = usesInputSourceSelection() ? getInputSource() : InputSource::input1;
-    auto autoSelectInput2 = false;
 
-    // Auto ではこの区間で大きいほうの入力を使う
-    if (source == InputSource::autoDetect && hasCh1)
+    // 読むチャンネルを決める。Mix 1+2 のときだけ 2 本目も読んで平均する
+    const float* input1 = chunk.getReadPointer (0);
+    const float* input2 = hasInput2 ? chunk.getReadPointer (1) : input1;
+    const float* selected = input1;
+    const float* mixedWith = nullptr;
+
+    switch (source)
     {
-        const auto peak0 = buffer.getMagnitude (0, 0, samples);
-        const auto peak1 = buffer.getMagnitude (1, 0, samples);
-        autoSelectInput2 = peak1 > peak0;
+        case InputSource::autoDetect:
+            // この区間で大きいほうの入力を使う
+            if (hasInput2 && chunk.getMagnitude (1, 0, samples) > chunk.getMagnitude (0, 0, samples))
+                selected = input2;
+            break;
+
+        case InputSource::input1:
+            break;
+
+        case InputSource::input2:
+            selected = input2;
+            break;
+
+        case InputSource::mix12:
+            if (hasInput2)
+                mixedWith = input2;
+            break;
     }
 
-    auto* left = dryBuffer.getWritePointer (0);
-    auto* right = dryBuffer.getWritePointer (1);
+    auto* left = dry.getWritePointer (0);
+    auto* right = dry.getWritePointer (1);
     inputGainSmoothed.setTargetValue (getInputGain());
 
     for (int sample = 0; sample < samples; ++sample)
     {
-        const auto input0 = buffer.getSample (0, sample);
-        const auto input1 = hasCh1 ? buffer.getSample (1, sample) : input0;
-        auto selected = input0;
-
-        switch (source)
-        {
-            case InputSource::input2:
-                selected = input1;
-                break;
-
-            case InputSource::mix12:
-                selected = hasCh1 ? (input0 + input1) * 0.5f : input0;
-                break;
-
-            case InputSource::autoDetect:
-                selected = autoSelectInput2 ? input1 : input0;
-                break;
-
-            case InputSource::input1:
-            default:
-                selected = input0;
-                break;
-        }
+        const float input = mixedWith != nullptr ? (selected[sample] + mixedWith[sample]) * 0.5f
+                                                 : selected[sample];
 
         // NaN や無限大は 0 にして DSP の履歴に入れない
-        const auto gainedInput = selected * inputGainSmoothed.getNextValue();
-        const auto gained = std::isfinite (gainedInput) ? gainedInput : 0.0f;
-        left[sample] = gained;
-        right[sample] = gained;
+        const float gained = input * inputGainSmoothed.getNextValue();
+        left[sample] = std::isfinite (gained) ? gained : 0.0f;
+        right[sample] = left[sample];
     }
 }
 
-// dry と wet を混ぜ、出力ゲインと Mono Out をかけて buffer に書く
-void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer) noexcept
+// dry と wet を混ぜ、出力ゲインと Mono Out をかけて chunk に書く
+void VoxChordAudioProcessor::mixDryWetToOutput (const juce::AudioBuffer<float>& dry,
+                                               const juce::AudioBuffer<float>& wet,
+                                               const juce::AudioBuffer<float>& lead,
+                                               juce::AudioBuffer<float>& chunk) noexcept
 {
-    const auto samples = buffer.getNumSamples();
-    const auto outputChannels = juce::jmin (getTotalNumOutputChannels(), buffer.getNumChannels());
+    const int samples = chunk.getNumSamples();
+    const int outputChannels = juce::jmin (getTotalNumOutputChannels(), chunk.getNumChannels());
 
     // 書かないチャンネルに入力が残らないように消しておく
-    buffer.clear();
+    chunk.clear();
 
     dryWetSmoothed.setTargetValue (getDryWet());
     leadTuneDryMixSmoothed.setTargetValue (getLeadTuneEnabled() ? 1.0f : 0.0f);
@@ -584,30 +584,29 @@ void VoxChordAudioProcessor::mixDryWetToOutput (juce::AudioBuffer<float>& buffer
     {
         const auto wetAmount = dryWetSmoothed.getNextValue();
         const auto dryAmount = 1.0f - wetAmount;
-        const auto leadTuneAmount = leadTuneDryMixSmoothed.getNextValue();
         // Lead Tune が有効なら dry を音程を直したリードに置き換える
-        const auto dryLeft = dryBuffer.getSample (0, sample) * (1.0f- leadTuneAmount)
-                                + tunedLeadBuffer.getSample (0, sample) * leadTuneAmount;
-        const auto dryRight = dryBuffer.getSample (1, sample) * (1.0f- leadTuneAmount)
-                                + tunedLeadBuffer.getSample (1, sample) * leadTuneAmount;
+        const auto leadTuneAmount = leadTuneDryMixSmoothed.getNextValue();
+        const auto dryKeep = 1.0f - leadTuneAmount;
+        const auto dryLeft = dry.getSample (0, sample) * dryKeep + lead.getSample (0, sample) * leadTuneAmount;
+        const auto dryRight = dry.getSample (1, sample) * dryKeep + lead.getSample (1, sample) * leadTuneAmount;
 
-        auto left = (dryLeft * dryAmount + wetBuffer.getSample (0, sample) * wetAmount)
-                  * outputGainSmoothed.getNextValue();
-        auto right = (dryRight * dryAmount + wetBuffer.getSample (1, sample) * wetAmount)
-                   * outputGainSmoothed.getCurrentValue();
+        const auto left = (dryLeft * dryAmount + wet.getSample (0, sample) * wetAmount)
+                        * outputGainSmoothed.getNextValue();
+        const auto right = (dryRight * dryAmount + wet.getSample (1, sample) * wetAmount)
+                         * outputGainSmoothed.getCurrentValue();
 
-        // Mono Out: L と R をその平均に近づける
         if (outputChannels > 1)
         {
+            // Mono Out: L と R をその平均に近づける
             const auto monoAmount = monoOutputSmoothed.getNextValue();
             const auto mono = 0.5f * (left + right);
-            buffer.setSample (0, sample, left + (mono - left) * monoAmount);
-            buffer.setSample (1, sample, right + (mono - right) * monoAmount);
+            chunk.setSample (0, sample, left + (mono - left) * monoAmount);
+            chunk.setSample (1, sample, right + (mono - right) * monoAmount);
         }
         else
         {
             // 出力が 1 チャンネルなら L だけを書く。Mono Out のスムーザーは進めておく
-            buffer.setSample (0, sample, left);
+            chunk.setSample (0, sample, left);
             monoOutputSmoothed.skip (1);
         }
     }
