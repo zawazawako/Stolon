@@ -65,6 +65,10 @@ void SimpleChoirEngine::prepare (double sampleRate, int maxBlockSize)
     // 検出器と Lead Tune。プロセス全体の設定はここで読む
     pitchDetector.prepare (currentSampleRate);
     leadNoteHysteresisCents = getLeadNoteHysteresisCents();
+    leadVoiceState.envelope.setTimes (leadAttackSeconds, leadReleaseSeconds, currentSampleRate);
+
+    for (auto& voice : voiceStates)
+        voice.envelope.setTimes (voiceAttackSeconds, voiceReleaseSeconds, currentSampleRate);
 
     // ハーモニーの声部の PSOLA。リードは窓方式のシフターを使う
     psolaScratch.setSize (MidiVoiceState::maxVoices + 1, juce::jmax (1, maxBlockSize), false, false, true);
@@ -190,18 +194,18 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             leadVoiceState.windowSamplesA = activePitchWindowSamples;
             leadVoiceState.windowSamplesB = activePitchWindowSamples;
             leadVoiceState.currentPitchRatio = leadTargetRatio;
-            leadVoiceState.envelopeGain = 0.0f;
+            leadVoiceState.envelope.gain = 0.0f;
         }
 
         leadVoiceState.sounding = true;
         leadVoiceState.targetPitchRatio = leadTargetRatio;
-        leadVoiceState.targetEnvelopeGain = leadCanTune ? 1.0f : 0.0f;
+        leadVoiceState.envelope.target = leadCanTune ? 1.0f : 0.0f;
     }
     else
     {
-        leadVoiceState.targetEnvelopeGain = 0.0f;
+        leadVoiceState.envelope.target = 0.0f;
 
-        if (! leadVoiceState.sounding || leadVoiceState.envelopeGain <= voiceEnvelopeSilenceThreshold)
+        if (! leadVoiceState.sounding || leadVoiceState.envelope.gain <= voiceEnvelopeSilenceThreshold)
             resetVoice (leadVoiceState);
     }
 
@@ -235,9 +239,9 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         // 鍵が離れた声部は、エンベロープが消えるまで鳴らす
         if (midiNote < 0)
         {
-            voice.targetEnvelopeGain = 0.0f;
+            voice.envelope.target = 0.0f;
 
-            if (voice.sounding && voice.envelopeGain > voiceEnvelopeSilenceThreshold)
+            if (voice.sounding && voice.envelope.gain > voiceEnvelopeSilenceThreshold)
                 renderSlots[static_cast<size_t> (renderCount++)] = slot;
             else
                 resetVoice (voice);
@@ -255,7 +259,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         // 鳴り始めの声部は目標の比から始める
         if (! voice.sounding)
         {
-            voice.envelopeGain = 0.0f;
+            voice.envelope.gain = 0.0f;
             psolaCurrentRatios[static_cast<size_t> (slot)] = psolaTargetRatios[static_cast<size_t> (slot)];
             voice.sounding = true;
         }
@@ -264,7 +268,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         const auto pan = getPanForVoice (activeIndex, activeCount, settings.spread);
         const auto voiceGain = baseVoiceGain * getCharacterGain (slot, safeCharacterMode, safeCharacterAmount);
 
-        voice.targetEnvelopeGain = 1.0f;
+        voice.envelope.target = 1.0f;
         voice.leftGain = voiceGain * (pan <= 0.0f ? 1.0f : 1.0f - pan);
         voice.rightGain = voiceGain * (pan >= 0.0f ? 1.0f : 1.0f + pan);
         voice.monoGain = voiceGain;
@@ -338,12 +342,6 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     auto* leadLeft = leadOutput.getWritePointer (0);
     auto* leadRight = leadOutputChannels > 1 ? leadOutput.getWritePointer (1) : nullptr;
 
-    // エンベロープの係数。サンプルレートだけで決まる
-    const auto leadAttackCoefficient = getEnvelopeCoefficient (leadAttackSeconds, currentSampleRate);
-    const auto leadReleaseCoefficient = getEnvelopeCoefficient (leadReleaseSeconds, currentSampleRate);
-    const auto voiceAttackCoefficient = getEnvelopeCoefficient (voiceAttackSeconds, currentSampleRate);
-    const auto voiceReleaseCoefficient = getEnvelopeCoefficient (voiceReleaseSeconds, currentSampleRate);
-
     for (int sample = 0; sample < samples; ++sample)
     {
         const auto drySample = readMonoInput (dryInput, sample);
@@ -352,15 +350,11 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         // リード。Lead Tune が無効でリリースも終わっていれば dry をそのまま渡す
         if (settings.leadTuneEnabled || leadVoiceState.sounding)
         {
-            const auto leadEnvelopeCoefficient = leadVoiceState.targetEnvelopeGain > leadVoiceState.envelopeGain
-                                                     ? leadAttackCoefficient
-                                                     : leadReleaseCoefficient;
-            leadVoiceState.envelopeGain += (leadVoiceState.targetEnvelopeGain - leadVoiceState.envelopeGain)
-                                         * leadEnvelopeCoefficient;
+            leadVoiceState.envelope.next();
 
             // リードは常に窓方式のシフターを使う
             const auto leadShifted = renderPitchShiftedSample (leadVoiceState, leadRetuneCoefficient, activePitchWindowSamples);
-            const auto leadMix = juce::jlimit (0.0f, 1.0f, leadVoiceState.envelopeGain);
+            const auto leadMix = juce::jlimit (0.0f, 1.0f, leadVoiceState.envelope.gain);
             const auto leadSample = drySample + (leadShifted - drySample) * leadMix;
 
             leadLeft[sample] = leadSample;
@@ -368,7 +362,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             if (leadRight != nullptr)
                 leadRight[sample] = leadSample;
 
-            if (! settings.leadTuneEnabled && leadVoiceState.envelopeGain <= voiceEnvelopeSilenceThreshold)
+            if (! settings.leadTuneEnabled && leadVoiceState.envelope.gain <= voiceEnvelopeSilenceThreshold)
                 resetVoice (leadVoiceState);
         }
         else
@@ -383,10 +377,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         for (int index = 0; index < renderCount; ++index)
         {
             auto& voice = voiceStates[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])];
-            const auto envelopeCoefficient = voice.targetEnvelopeGain > voice.envelopeGain
-                                                 ? voiceAttackCoefficient
-                                                 : voiceReleaseCoefficient;
-            voice.envelopeGain += (voice.targetEnvelopeGain - voice.envelopeGain) * envelopeCoefficient;
+            const auto envelopeGain = voice.envelope.next();
 
             const auto shifted = psolaVoiceOut[static_cast<size_t> (renderSlots[static_cast<size_t> (index)])][sample];
             const auto charactered = applyCharacterTone (voice,
@@ -394,7 +385,7 @@ void SimpleChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                                          safeCharacterMode,
                                                          safeCharacterAmount);
 
-            const auto enveloped = charactered * voice.envelopeGain;
+            const auto enveloped = charactered * envelopeGain;
 
             left[sample] += enveloped * (outputChannels > 1 ? voice.leftGain : voice.monoGain);
 
@@ -567,16 +558,7 @@ float SimpleChoirEngine::getLeadRetuneCoefficient (float tune, double sampleRate
 // 比が目標に追いつく最も速い係数。時定数は 8 ms で、Glide が 0 でも比は跳ばない
 float SimpleChoirEngine::getNoteTransitionRatioCoefficient (double sampleRate) noexcept
 {
-    return getEnvelopeCoefficient (noteTransitionRatioSmoothingSeconds, sampleRate);
-}
-
-// 時定数 timeSeconds の 1 次の係数 (サンプルごと)
-float SimpleChoirEngine::getEnvelopeCoefficient (float timeSeconds, double sampleRate) noexcept
-{
-    if (timeSeconds <= 0.0f || sampleRate <= 1.0)
-        return 1.0f;
-
-    return 1.0f - std::exp (-1.0f / (timeSeconds * static_cast<float> (sampleRate)));
+    return getOnePoleCoefficient (noteTransitionRatioSmoothingSeconds, sampleRate);
 }
 
 // Character の種類を 1〜4 に収める。1 Warm、2 Bright、3 Vowel、4 Digital
@@ -750,117 +732,6 @@ float SimpleChoirEngine::applyCharacterTone (VoicePitchState& voice,
     return sample + (coloured - sample) * amount;
 }
 
-// 以下の 3 つは RBJ の cookbook の式で biquad の係数を決める
-
-// ピーキング。ゲインがほぼ 0 なら素通し
-void SimpleChoirEngine::setPeakingFilter (VoicePitchState::CharacterBiquad& filter,
-                                          float frequencyHz,
-                                          float gainDb,
-                                          float q,
-                                          double sampleRate) noexcept
-{
-    if (sampleRate <= 1.0 || std::abs (gainDb) < 0.001f)
-    {
-        filter.setIdentity();
-        return;
-    }
-
-    const auto safeFrequency = juce::jlimit (20.0f,
-                                             static_cast<float> (sampleRate * 0.45),
-                                             frequencyHz);
-    const auto safeQ = juce::jmax (0.1f, q);
-    const auto a = std::pow (10.0f, gainDb / 40.0f);
-    const auto omega = juce::MathConstants<float>::twoPi * safeFrequency / static_cast<float> (sampleRate);
-    const auto sinOmega = std::sin (omega);
-    const auto cosOmega = std::cos (omega);
-    const auto alpha = sinOmega / (2.0f * safeQ);
-    const auto b0 = 1.0f + alpha * a;
-    const auto b1 = -2.0f * cosOmega;
-    const auto b2 = 1.0f - alpha * a;
-    const auto a0 = 1.0f + alpha / a;
-    const auto a1 = -2.0f * cosOmega;
-    const auto a2 = 1.0f - alpha / a;
-
-    filter.b0 = b0 / a0;
-    filter.b1 = b1 / a0;
-    filter.b2 = b2 / a0;
-    filter.a1 = a1 / a0;
-    filter.a2 = a2 / a0;
-}
-
-// ハイシェルフ。ゲインがほぼ 0 なら素通し
-void SimpleChoirEngine::setHighShelfFilter (VoicePitchState::CharacterBiquad& filter,
-                                            float frequencyHz,
-                                            float gainDb,
-                                            float q,
-                                            double sampleRate) noexcept
-{
-    if (sampleRate <= 1.0 || std::abs (gainDb) < 0.001f)
-    {
-        filter.setIdentity();
-        return;
-    }
-
-    const auto safeFrequency = juce::jlimit (20.0f,
-                                             static_cast<float> (sampleRate * 0.45),
-                                             frequencyHz);
-    const auto safeQ = juce::jmax (0.1f, q);
-    const auto a = std::pow (10.0f, gainDb / 40.0f);
-    const auto omega = juce::MathConstants<float>::twoPi * safeFrequency / static_cast<float> (sampleRate);
-    const auto sinOmega = std::sin (omega);
-    const auto cosOmega = std::cos (omega);
-    const auto beta = std::sqrt (a) / safeQ;
-    const auto twoSqrtAAlpha = beta * sinOmega;
-    const auto aPlusOne = a + 1.0f;
-    const auto aMinusOne = a - 1.0f;
-    const auto b0 = a * (aPlusOne + aMinusOne * cosOmega + twoSqrtAAlpha);
-    const auto b1 = -2.0f * a * (aMinusOne + aPlusOne * cosOmega);
-    const auto b2 = a * (aPlusOne + aMinusOne * cosOmega - twoSqrtAAlpha);
-    const auto a0 = aPlusOne - aMinusOne * cosOmega + twoSqrtAAlpha;
-    const auto a1 = 2.0f * (aMinusOne - aPlusOne * cosOmega);
-    const auto a2 = aPlusOne - aMinusOne * cosOmega - twoSqrtAAlpha;
-
-    filter.b0 = b0 / a0;
-    filter.b1 = b1 / a0;
-    filter.b2 = b2 / a0;
-    filter.a1 = a1 / a0;
-    filter.a2 = a2 / a0;
-}
-
-// 高域通過
-void SimpleChoirEngine::setHighPassFilter (VoicePitchState::CharacterBiquad& filter,
-                                           float frequencyHz,
-                                           float q,
-                                           double sampleRate) noexcept
-{
-    if (sampleRate <= 1.0)
-    {
-        filter.setIdentity();
-        return;
-    }
-
-    const auto safeFrequency = juce::jlimit (20.0f,
-                                             static_cast<float> (sampleRate * 0.45),
-                                             frequencyHz);
-    const auto safeQ = juce::jmax (0.1f, q);
-    const auto omega = juce::MathConstants<float>::twoPi * safeFrequency / static_cast<float> (sampleRate);
-    const auto sinOmega = std::sin (omega);
-    const auto cosOmega = std::cos (omega);
-    const auto alpha = sinOmega / (2.0f * safeQ);
-    const auto b0 = (1.0f + cosOmega) * 0.5f;
-    const auto b1 = -(1.0f + cosOmega);
-    const auto b2 = (1.0f + cosOmega) * 0.5f;
-    const auto a0 = 1.0f + alpha;
-    const auto a1 = -2.0f * cosOmega;
-    const auto a2 = 1.0f - alpha;
-
-    filter.b0 = b0 / a0;
-    filter.b1 = b1 / a0;
-    filter.b2 = b2 / a0;
-    filter.a1 = a1 / a0;
-    filter.a2 = a2 / a0;
-}
-
 // x / (1 + |x|) のソフトクリップを amount だけ混ぜる
 float SimpleChoirEngine::applySoftSaturation (float sample, float drive, float amount) noexcept
 {
@@ -973,8 +844,7 @@ void SimpleChoirEngine::resetVoice (VoicePitchState& voice) noexcept
     voice.phaseB = 0.5f;
     voice.currentPitchRatio = 1.0f;
     voice.targetPitchRatio = 1.0f;
-    voice.envelopeGain = 0.0f;
-    voice.targetEnvelopeGain = 0.0f;
+    voice.envelope.reset();
     voice.leftGain = 0.0f;
     voice.rightGain = 0.0f;
     voice.monoGain = 0.0f;

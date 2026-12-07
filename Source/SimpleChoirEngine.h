@@ -6,6 +6,7 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
+#include "DspBasics.h"
 #include "MidiVoiceState.h"
 #include "PitchDetector.h"
 #include "PsolaShifter.h"
@@ -68,41 +69,6 @@ private:
     // 声部 1 つの状態
     struct VoicePitchState
     {
-        // Character の音色に使う双二次フィルタ (転置直接形 II)
-        struct CharacterBiquad
-        {
-            void reset() noexcept
-            {
-                z1 = 0.0f;
-                z2 = 0.0f;
-            }
-
-            void setIdentity() noexcept
-            {
-                b0 = 1.0f;
-                b1 = 0.0f;
-                b2 = 0.0f;
-                a1 = 0.0f;
-                a2 = 0.0f;
-            }
-
-            float process (float input) noexcept
-            {
-                const auto output = b0 * input + z1;
-                z1 = b1 * input - a1 * output + z2;
-                z2 = b2 * input - a2 * output;
-                return output;
-            }
-
-            float b0 = 1.0f;
-            float b1 = 0.0f;
-            float b2 = 0.0f;
-            float a1 = 0.0f;
-            float a2 = 0.0f;
-            float z1 = 0.0f;
-            float z2 = 0.0f;
-        };
-
         bool sounding = false; // 鳴り始めからリリースが終わるまで true
         int lastCharacterMode = -1; // モードが変わったらフィルタの状態を消す
         // Character の Digital のサンプルホールド
@@ -113,14 +79,13 @@ private:
         float phaseB = 0.5f;
         float currentPitchRatio = 1.0f;
         float targetPitchRatio = 1.0f;
-        float envelopeGain = 0.0f;
-        float targetEnvelopeGain = 0.0f;
+        Envelope envelope;
         float leftGain = 0.0f;
         float rightGain = 0.0f;
         float monoGain = 0.0f; // 出力がモノのときのゲイン
-        CharacterBiquad characterFilter1;
-        CharacterBiquad characterFilter2;
-        CharacterBiquad characterFilter3;
+        Biquad characterFilter1;
+        Biquad characterFilter2;
+        Biquad characterFilter3;
         // 窓方式のシフターの 2 つの窓の長さ。窓が一周するたびに目標の長さへ近づける
         int windowSamplesA = 1024;
         int windowSamplesB = 1024;
@@ -133,7 +98,6 @@ private:
     static float getGlideCoefficient (float glide, double sampleRate) noexcept;
     static float getLeadRetuneCoefficient (float tune, double sampleRate) noexcept;
     static float getNoteTransitionRatioCoefficient (double sampleRate) noexcept;
-    static float getEnvelopeCoefficient (float timeSeconds, double sampleRate) noexcept;
     static int sanitizeCharacterMode (int characterMode) noexcept;
     static float getChromaticLeadPitchRatio (float inputFrequencyHz) noexcept;
     // 音のヒステリシスつきの getChromaticLeadPitchRatio。note (MIDI ノート番号、-1 はなし) を、
@@ -144,9 +108,6 @@ private:
     static float getCharacterGain (int slot, int characterMode, float characterAmount) noexcept;
     static void configureCharacterTone (VoicePitchState& voice, int slot, int characterMode, float characterAmount, double sampleRate, float lfoPhase) noexcept;
     static float applyCharacterTone (VoicePitchState& voice, float sample, int characterMode, float characterAmount) noexcept;
-    static void setPeakingFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float gainDb, float q, double sampleRate) noexcept;
-    static void setHighShelfFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float gainDb, float q, double sampleRate) noexcept;
-    static void setHighPassFilter (VoicePitchState::CharacterBiquad& filter, float frequencyHz, float q, double sampleRate) noexcept;
     static float applySoftSaturation (float sample, float drive, float amount) noexcept;
     // 窓方式のシフター
     static int getFixedPitchWindowSamples (double sampleRate) noexcept;
@@ -218,7 +179,7 @@ private:
     std::array<float, MidiVoiceState::maxVoices> psolaCurrentRatios {};
     // PSOLA の声部ごとに、目標の f0 の 0.6 倍で高域通過フィルタをかける
     // 出力の基音より低い成分はマークの使い回しで出る側帯波なので、欲しい倍音を削らずに落とせる
-    std::array<VoicePitchState::CharacterBiquad, MidiVoiceState::maxVoices> psolaHighpassFilters {};
+    std::array<Biquad, MidiVoiceState::maxVoices> psolaHighpassFilters {};
     juce::AudioBuffer<float> psolaScratch; // ch0 はモノの入力、ch1..maxVoices はハーモニーの声部
     float lastDetectedInputFrequencyHz = 0.0f;
     float windowPitchHz = 0.0f; // 窓の長さを決めるピッチ。correctionInputPitchHz を平滑化したもの

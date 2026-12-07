@@ -59,6 +59,7 @@ target_sources(VoxChord
         Source/PitchDetector.cpp
         Source/PitchDetector.h
         Source/PitchState.h
+        Source/DspBasics.cpp
         Source/DspBasics.h
         Source/VoxChordDebugPluginName.h
         Source/VoxChordParameters.cpp
