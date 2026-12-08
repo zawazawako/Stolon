@@ -1,5 +1,34 @@
 # VoxChord Test Log
 
+## 0.7.6 Refactor checkpoint: engine split into files and folders, heard by the user
+
+Date: 2026-12-08
+
+Branch: `refactor/readability`. Commits 51e00e6 to 83fbd3e, after 0.7.5. Mechanical refactors delegated to the agent; the version is raised once here, when the user ran the result.
+
+Changes (no intended change in behaviour):
+
+- `render()`: the voice limit is read once, `lastMidiNote` dropped (51e00e6); diagnostics and test hooks moved into three functions (e620146).
+- Removed: the D1 representative-voice diagnostics and their offline tool (772bafe), the Lead Tune fast pitch test setting (d024503), the unreachable Classic harmony path and the per-voice Character delay, which had no effect under PSOLA (2316c62). The `psolaEnabled` parameter ID stays and is ignored.
+- Split: `PitchDetector` (69cf0e1), shared `Biquad` and `Envelope` in `DspBasics` (dd2c321), `WindowShifter` and `LeadTuner` (2114a08), `HarmonyVoice` (80003cf). The process-wide test settings became `EngineTestSettings` (c1112cb). `SimpleChoirEngine` was renamed `ChoirEngine` (91f8781).
+- Source/ grouped into `DSP/`, `DSP/Detector/`, `DSP/Shifter/` and `Standalone/`; includes are written relative to Source/ (dcea79e, 83fbd3e).
+- `STOLON_LTO` option (default ON) so a separate `build-dev` folder can check refactors without link-time optimisation (7221c3c).
+- Unchanged: parameter IDs, plugin codes, saved-state identifiers, latency.
+
+Build status:
+
+- Each commit: `build-dev` (Release, no LTO) built by the agent; `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0; replay outputs (109 files) byte-identical to the previous commit.
+- After dcea79e: full Debug build of Stolon.exe and Stolon.vst3 by the agent. 83fbd3e changes whitespace only.
+
+User verification (2026-12-08, Debug Standalone built from dcea79e):
+
+- ASIO device and MIDI keyboard connect.
+- Knobs move; no clicks when moved while singing.
+- Panic stops the harmony and singing again works.
+- MIDI mappings are kept after closing and reopening.
+- Not checked: the Debug VST3 in a host (`VoxChord_dbg` name), because no Debug VST3 was installed.
+- Found, probably not from the refactor: with an APC Key 25 mk2, MIDI Learn works only when the device's second port "MIDIIN2 (APC Key 25 mk2)" is selected, not "APC Key 25 mk2". Learn accepts CC only, so the knobs' CCs probably arrive on the second port. Not investigated yet.
+
 ## 0.7.5 PSOLA: the first mark after reset is searched near the newest sample
 
 Date: 2026-12-07
