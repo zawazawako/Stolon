@@ -121,8 +121,7 @@ private:
     void publishMidiSnapshot() noexcept;
     void publishPitchSnapshot() noexcept;
     void copyInputToDryBuffer (const juce::AudioBuffer<float>& chunk, juce::AudioBuffer<float>& dry) noexcept;
-    void mixDryWetToOutput (const juce::AudioBuffer<float>& dry,
-                            const juce::AudioBuffer<float>& wet,
+    void mixDryWetToOutput (const juce::AudioBuffer<float>& wet,
                             const juce::AudioBuffer<float>& lead,
                             juce::AudioBuffer<float>& chunk) noexcept;
 
@@ -140,7 +139,6 @@ private:
 
     // スムーザー
     juce::SmoothedValue<float> dryWetSmoothed { 0.0f };
-    juce::SmoothedValue<float> leadTuneDryMixSmoothed { 0.0f };
     juce::SmoothedValue<float> characterAmountSmoothed { 0.0f };
     juce::SmoothedValue<float> inputGainSmoothed { 1.0f };
     juce::SmoothedValue<float> outputGainSmoothed { 1.0f };

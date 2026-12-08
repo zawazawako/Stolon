@@ -197,7 +197,7 @@ Per-block flow:
 5. Copy the selected input into the mono dry buffer. The dry and tuned-lead buffers are one channel; the wet buffer is stereo, because each voice is panned. The detector, Lead Tune and the harmony voices read the dry buffer directly.
 6. Render wet choir and optional tuned lead with `ChoirEngine`.
 7. Retain the last interval pitch/debug state; publish it once at callback end.
-8. Mix dry/wet, optionally using tuned lead as the dry-side source.
+8. Mix dry/wet. The dry side is always the Lead Tune output buffer: it is the dry input itself while Lead Tune is off, and the Lead Tune envelope fades between them.
 9. Apply smoothed Output gain.
 10. Apply Mono Out if enabled.
 11. Publish input peak accumulated across intervals and output peaks across the full host block.
@@ -218,7 +218,7 @@ Smoothing:
 - Input Gain: approximately `20 ms`.
 - Dry/Wet: approximately `20 ms`.
 - Output: approximately `20 ms`.
-- Lead Tune dry-source switching: approximately `12 ms`.
+- Lead Tune on/off: no processor smoother. The Lead Tune envelope fades the tuned lead in (attack about `6 ms`) and out (release about `10 ms`).
 - Mono Out switching: approximately `12 ms`.
 
 ## Parameters

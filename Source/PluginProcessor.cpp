@@ -148,8 +148,6 @@ void VoxChordAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     // スムーザーを現在のパラメータ値で初期化
     dryWetSmoothed.reset (sampleRate, 0.02);
     dryWetSmoothed.setCurrentAndTargetValue (getDryWet());
-    leadTuneDryMixSmoothed.reset (sampleRate, 0.012);
-    leadTuneDryMixSmoothed.setCurrentAndTargetValue (getLeadTuneEnabled() ? 1.0f : 0.0f);
     characterAmountSmoothed.reset (sampleRate, 0.02);
     characterAmountSmoothed.setCurrentAndTargetValue (getCharacter());
     inputGainSmoothed.reset (sampleRate, 0.02);
@@ -465,8 +463,8 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
         settings.leadTuneEnabled = getLeadTuneEnabled();
         choirEngine.render (dry, wet, lead, midiVoices.getActiveNotes(), settings);
 
-        // dry と wet を混ぜて buffer に書き戻す
-        mixDryWetToOutput (dry, wet, lead, chunk);
+        // dry の側 (LeadTuner の出力) と wet を混ぜて buffer に書き戻す
+        mixDryWetToOutput (wet, lead, chunk);
 
         startSample += count;
         numSamples -= count;
@@ -562,9 +560,8 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
     }
 }
 
-// dry と wet を混ぜ、出力ゲインと Mono Out をかけて chunk に書く
-void VoxChordAudioProcessor::mixDryWetToOutput (const juce::AudioBuffer<float>& dry,
-                                                const juce::AudioBuffer<float>& wet,
+// dry の側 (LeadTuner の出力) と wet を混ぜ、出力ゲインと Mono Out をかけて chunk に書く
+void VoxChordAudioProcessor::mixDryWetToOutput (const juce::AudioBuffer<float>& wet,
                                                 const juce::AudioBuffer<float>& lead,
                                                 juce::AudioBuffer<float>& chunk) noexcept
 {
@@ -575,7 +572,6 @@ void VoxChordAudioProcessor::mixDryWetToOutput (const juce::AudioBuffer<float>& 
     chunk.clear();
 
     dryWetSmoothed.setTargetValue (getDryWet());
-    leadTuneDryMixSmoothed.setTargetValue (getLeadTuneEnabled() ? 1.0f : 0.0f);
     outputGainSmoothed.setTargetValue (getOutputGain());
     monoOutputSmoothed.setTargetValue (getMonoOutputEnabled() ? 1.0f : 0.0f);
 
@@ -583,10 +579,8 @@ void VoxChordAudioProcessor::mixDryWetToOutput (const juce::AudioBuffer<float>& 
     {
         const auto wetAmount = dryWetSmoothed.getNextValue();
         const auto dryAmount = 1.0f - wetAmount;
-        // Lead Tune が有効なら dry を音程を直したリードに置き換える
-        const auto leadTuneAmount = leadTuneDryMixSmoothed.getNextValue();
-        const auto dryKeep = 1.0f - leadTuneAmount;
-        const auto dryMix = dry.getSample (0, sample) * dryKeep + lead.getSample (0, sample) * leadTuneAmount;
+        // dry の側は LeadTuner の出力。Lead Tune がオフなら dry そのもので、オンオフのフェードは LeadTuner がかける
+        const auto dryMix = lead.getSample (0, sample);
 
         const auto left = (dryMix * dryAmount + wet.getSample (0, sample) * wetAmount)
                         * outputGainSmoothed.getNextValue();
