@@ -1,5 +1,5 @@
-#include "PitchDetector.h"
-#include "WindowShifter.h"
+#include "DSP/Detector/PitchDetector.h"
+#include "DSP/Shifter/WindowShifter.h"
 
 #include <cmath>
 #include <limits>

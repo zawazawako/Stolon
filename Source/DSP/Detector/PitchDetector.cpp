@@ -1,6 +1,6 @@
 #include "PitchDetector.h"
 
-#include "DspBasics.h"
+#include "DSP/DspBasics.h"
 
 #include <cmath>
 #include <limits>

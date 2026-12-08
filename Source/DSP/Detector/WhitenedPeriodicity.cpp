@@ -1,6 +1,6 @@
 #include "WhitenedPeriodicity.h"
 
-#include "FftHelpers.h"
+#include "DSP/Detector/FftHelpers.h"
 
 #include <algorithm>
 #include <array>

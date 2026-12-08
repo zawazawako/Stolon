@@ -1,5 +1,5 @@
 #pragma once
-#include "StandaloneMidi.h"
+#include "Standalone/StandaloneMidi.h"
 #include "UI/LookAndFeel/ElectronicaLookAndFeel.h"
 
 namespace voxchord

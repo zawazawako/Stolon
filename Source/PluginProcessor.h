@@ -6,8 +6,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "LevelMeterState.h"
-#include "MidiVoiceState.h"
-#include "ChoirEngine.h"
+#include "DSP/MidiVoiceState.h"
+#include "DSP/ChoirEngine.h"
 #include "VoxChordParameters.h"
 
 // プラグイン本体。ホストとのやり取りと入出力の混合を受け持ち、ハーモニーはエンジンが作る

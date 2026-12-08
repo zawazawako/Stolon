@@ -15,7 +15,7 @@
 //
 // Tooling only: no plugin, DSP or parameter behaviour is changed by this file.
 
-#include "../Source/PluginProcessor.h"
+#include "PluginProcessor.h"
 
 #include <chrono>
 #include <cmath>

@@ -5,10 +5,10 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
-#include "HarmonyVoice.h"
-#include "LeadTuner.h"
-#include "MidiVoiceState.h"
-#include "PitchDetector.h"
+#include "DSP/Shifter/HarmonyVoice.h"
+#include "DSP/Shifter/LeadTuner.h"
+#include "DSP/MidiVoiceState.h"
+#include "DSP/Detector/PitchDetector.h"
 
 namespace voxchord
 {

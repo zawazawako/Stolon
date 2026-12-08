@@ -1,7 +1,7 @@
 // Standalone のアプリ本体。JUCE の標準の Standalone に MIDI Mapping を足したもの
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
-#include "MidiMappingPanel.h"
+#include "Standalone/MidiMappingPanel.h"
 
 namespace voxchord
 {

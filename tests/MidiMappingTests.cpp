@@ -1,4 +1,4 @@
-#include "../Source/MidiMappingPanel.h"
+#include "Standalone/MidiMappingPanel.h"
 #include <cstdio>
 #include <thread>
 #include <mutex>

@@ -1,6 +1,6 @@
 #include "YinDifference.h"
 
-#include "FftHelpers.h"
+#include "DSP/Detector/FftHelpers.h"
 
 #include <juce_dsp/juce_dsp.h>
 

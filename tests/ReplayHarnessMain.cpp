@@ -25,8 +25,8 @@
 // differences give the cost breakdown; --compare checks two output folders.
 // Timing only observes: the audio and the per-block trace are unchanged.
 
-#include "../Source/PluginProcessor.h"
-#include "../Source/YinDifference.h"
+#include "PluginProcessor.h"
+#include "DSP/Detector/YinDifference.h"
 #include "ReplayPlatform.h"
 #include "SyntheticSignals.h"
 

@@ -5,9 +5,9 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
-#include "PitchState.h"
-#include "WhitenedPeriodicity.h"
-#include "YinDifference.h"
+#include "DSP/Detector/PitchState.h"
+#include "DSP/Detector/WhitenedPeriodicity.h"
+#include "DSP/Detector/YinDifference.h"
 
 namespace voxchord
 {

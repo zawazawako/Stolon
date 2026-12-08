@@ -1,6 +1,6 @@
-#include "../Source/PluginProcessor.h"
-#include "../Source/PsolaShifter.h"
-#include "../Source/YinDifference.h"
+#include "PluginProcessor.h"
+#include "DSP/Shifter/PsolaShifter.h"
+#include "DSP/Detector/YinDifference.h"
 #include "SyntheticSignals.h"
 
 #include <array>

@@ -45,36 +45,39 @@ endif()
 target_sources(VoxChord
     PRIVATE
         Source/LevelMeterState.h
-        Source/MidiVoiceState.cpp
-        Source/MidiVoiceState.h
         Source/PluginEditor.cpp
         Source/PluginEditor.h
         Source/PluginProcessor.cpp
         Source/PluginProcessor.h
-        Source/PsolaShifter.cpp
-        Source/PsolaShifter.h
-        Source/ChoirEngine.cpp
-        Source/SelfTests.cpp
-        Source/ChoirEngine.h
-        Source/PitchDetector.cpp
-        Source/PitchDetector.h
-        Source/PitchState.h
-        Source/DspBasics.cpp
-        Source/DspBasics.h
-        Source/WindowShifter.cpp
-        Source/WindowShifter.h
-        Source/LeadTuner.cpp
-        Source/LeadTuner.h
-        Source/HarmonyVoice.cpp
-        Source/HarmonyVoice.h
         Source/VoxChordDebugPluginName.h
         Source/VoxChordParameters.cpp
         Source/VoxChordParameters.h
-        Source/YinDifference.cpp
-        Source/FftHelpers.h
-        Source/YinDifference.h
-        Source/WhitenedPeriodicity.cpp
-        Source/WhitenedPeriodicity.h
+        # Audio processing: the engine and the parts the detector and shifters share.
+        Source/DSP/ChoirEngine.cpp
+        Source/DSP/ChoirEngine.h
+        Source/DSP/DspBasics.cpp
+        Source/DSP/DspBasics.h
+        Source/DSP/MidiVoiceState.cpp
+        Source/DSP/MidiVoiceState.h
+        Source/DSP/SelfTests.cpp
+        # Pitch detection.
+        Source/DSP/Detector/FftHelpers.h
+        Source/DSP/Detector/PitchDetector.cpp
+        Source/DSP/Detector/PitchDetector.h
+        Source/DSP/Detector/PitchState.h
+        Source/DSP/Detector/WhitenedPeriodicity.cpp
+        Source/DSP/Detector/WhitenedPeriodicity.h
+        Source/DSP/Detector/YinDifference.cpp
+        Source/DSP/Detector/YinDifference.h
+        # Pitch shifting for the lead and the harmony.
+        Source/DSP/Shifter/HarmonyVoice.cpp
+        Source/DSP/Shifter/HarmonyVoice.h
+        Source/DSP/Shifter/LeadTuner.cpp
+        Source/DSP/Shifter/LeadTuner.h
+        Source/DSP/Shifter/PsolaShifter.cpp
+        Source/DSP/Shifter/PsolaShifter.h
+        Source/DSP/Shifter/WindowShifter.cpp
+        Source/DSP/Shifter/WindowShifter.h
         # Shared UI layer: theme, LookAndFeel and reusable parameter controls,
         # kept product-independent so sibling plugins can adopt it as-is.
         Source/UI/Theme/UiColours.h
@@ -101,6 +104,9 @@ target_sources(VoxChord
         Source/UI/Stolon/StolonGlyph.cpp
         Source/UI/Stolon/StolonGlyph.h
         Source/UI/Stolon/StolonLayout.h)
+
+# Includes are written relative to Source/, e.g. "DSP/Detector/PitchDetector.h".
+target_include_directories(VoxChord PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 
 target_compile_definitions(VoxChord
     PUBLIC
@@ -130,7 +136,7 @@ option(STOLON_LTO "Use link-time optimisation in Release" ON)
 target_link_libraries(VoxChord
     PRIVATE
         juce::juce_audio_utils
-        # FFT for the selectable fft YIN difference kernel (Source/YinDifference.cpp).
+        # FFT for the selectable fft YIN difference kernel (Source/DSP/Detector/YinDifference.cpp).
         juce::juce_dsp
         melatonin_blur
         # Inspector is a development tool: Debug builds only.
@@ -166,9 +172,9 @@ if(WIN32)
 endif()
 
 # Mapping/device/UI implementation is linked only into Standalone (and tests).
-target_sources(VoxChord_Standalone PRIVATE Source/StandaloneApp.cpp Source/StandaloneMidi.cpp)
+target_sources(VoxChord_Standalone PRIVATE Source/Standalone/StandaloneApp.cpp Source/Standalone/StandaloneMidi.cpp)
 target_compile_definitions(VoxChord_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 juce_add_console_app(VoxChordMidiMappingTests PRODUCT_NAME "VoxChordMidiMappingTests")
-target_sources(VoxChordMidiMappingTests PRIVATE tests/MidiMappingTests.cpp Source/StandaloneMidi.cpp)
+target_sources(VoxChordMidiMappingTests PRIVATE tests/MidiMappingTests.cpp Source/Standalone/StandaloneMidi.cpp)
 target_link_libraries(VoxChordMidiMappingTests PRIVATE VoxChord juce::juce_audio_utils)
 add_test(NAME midi-mapping COMMAND VoxChordMidiMappingTests)

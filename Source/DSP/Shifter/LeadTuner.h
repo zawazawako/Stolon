@@ -2,9 +2,9 @@
 
 #include <juce_audio_basics/juce_audio_basics.h>
 
-#include "DspBasics.h"
-#include "PitchState.h"
-#include "WindowShifter.h"
+#include "DSP/DspBasics.h"
+#include "DSP/Detector/PitchState.h"
+#include "DSP/Shifter/WindowShifter.h"
 
 namespace voxchord
 {

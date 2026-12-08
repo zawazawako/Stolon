@@ -1,8 +1,8 @@
 #pragma once
 
-#include "DspBasics.h"
-#include "MidiVoiceState.h"
-#include "PsolaShifter.h"
+#include "DSP/DspBasics.h"
+#include "DSP/MidiVoiceState.h"
+#include "DSP/Shifter/PsolaShifter.h"
 
 namespace voxchord
 {

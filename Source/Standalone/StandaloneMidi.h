@@ -1,6 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
-#include "MidiMapping.h"
+#include "Standalone/MidiMapping.h"
 #include <vector>
 #include <juce_audio_utils/juce_audio_utils.h>
 
