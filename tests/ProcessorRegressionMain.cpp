@@ -606,6 +606,15 @@ void detectorChecksAtRate (double rate)
     }
     const auto label = "detector: sines 100-880 Hz within 20 cents" + rateTag;
     check (sinesOk, label.c_str());
+
+    // Just under the 900 Hz ceiling. At a 44.1 kHz analysis rate the period (49.27 samples) puts
+    // the integer dip on minLag (49); the parabolic step must use the real d' at minLag - 1.
+    // With the old clamp it read d'(minLag) twice, moved the lag to 48.5 and gave 909 Hz.
+    {
+        const auto state = runDetector (makeSine (895.0, length, rate, 0.14), rate);
+        const auto edgeLabel = "detector: 895 Hz sine at the lag floor stays voiced within 20 cents" + rateTag;
+        check (state.voiced && pitchWithin (state.rawPitchHz, 895.0, 20.0), edgeLabel.c_str());
+    }
 }
 
 void detectorRobustness()

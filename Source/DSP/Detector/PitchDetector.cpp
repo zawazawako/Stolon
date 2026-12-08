@@ -466,9 +466,11 @@ float PitchDetector::detectPitchYin() noexcept
     }
 
     // 放物線補間でラグを細かく求める
-    const auto previous = cmndf[static_cast<size_t> (juce::jmax (minLag, bestTau - 1))];
+    // bestTau は minLag〜maxLag にあり、minLag は 2 以上で d' は maxLag + 1 まであるので、両隣が必ずある
+    jassert (bestTau >= minLag && bestTau <= maxLag);
+    const auto previous = cmndf[static_cast<size_t> (bestTau - 1)];
     const auto current = cmndf[static_cast<size_t> (bestTau)];
-    const auto next = cmndf[static_cast<size_t> (juce::jmin (maxLag + 1, bestTau + 1))];
+    const auto next = cmndf[static_cast<size_t> (bestTau + 1)];
     const auto interpolatedTau = static_cast<float> (bestTau) + getParabolicOffset (previous, current, next);
 
     state.confidence = juce::jlimit (0.0f, 1.0f, 1.0f - deepestValue);
