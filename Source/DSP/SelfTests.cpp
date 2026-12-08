@@ -196,7 +196,7 @@ namespace
             if (candidate.magnitude <= peaks[static_cast<size_t> (index)].magnitude)
                 continue;
 
-            for (auto move = static_cast<int> (peaks.size()) - 1; move > index; --move)
+            for (int move = static_cast<int> (peaks.size()) - 1; move > index; --move)
                 peaks[static_cast<size_t> (move)] = peaks[static_cast<size_t> (move - 1)];
 
             peaks[static_cast<size_t> (index)] = candidate;
@@ -225,11 +225,11 @@ namespace
         // 各ビンの振幅
         std::vector<float> magnitudes (static_cast<size_t> (maxBin + 1), 0.0f);
 
-        for (auto bin = minBin; bin <= maxBin; ++bin)
+        for (int bin = minBin; bin <= maxBin; ++bin)
             magnitudes[static_cast<size_t> (bin)] = goertzelMagnitudeForBin (samples, startSample, analysisSamples, bin);
 
         // 極大のビンを大きい順に 5 つ残す
-        for (auto bin = minBin + 1; bin < maxBin; ++bin)
+        for (int bin = minBin + 1; bin < maxBin; ++bin)
         {
             const auto previous = magnitudes[static_cast<size_t> (bin - 1)];
             const auto current = magnitudes[static_cast<size_t> (bin)];

@@ -40,7 +40,7 @@ int MiniKeyboard::whiteIndexForNote (int midiNote) noexcept
 {
     int whiteIndex = 0;
 
-    for (auto note = firstNote; note < midiNote; ++note)
+    for (int note = firstNote; note < midiNote; ++note)
     {
         if (! isBlackKey (note))
             ++whiteIndex;
@@ -72,7 +72,7 @@ void MiniKeyboard::paint (juce::Graphics& g)
     // 鍵の寸法。白鍵の幅は幅いっぱいに白鍵を並べて決める
     int whiteKeyCount = 0;
 
-    for (auto note = firstNote; note <= lastNote; ++note)
+    for (int note = firstNote; note <= lastNote; ++note)
     {
         if (! isBlackKey (note))
             ++whiteKeyCount;
@@ -83,7 +83,7 @@ void MiniKeyboard::paint (juce::Graphics& g)
     const auto blackWidth = whiteKeyWidth * 0.54f;
 
     // 白鍵
-    for (auto note = firstNote; note <= lastNote; ++note)
+    for (int note = firstNote; note <= lastNote; ++note)
     {
         if (isBlackKey (note))
             continue;
@@ -98,7 +98,7 @@ void MiniKeyboard::paint (juce::Graphics& g)
     }
 
     // 黒鍵。白鍵の境目に重ねる
-    for (auto note = firstNote; note <= lastNote; ++note)
+    for (int note = firstNote; note <= lastNote; ++note)
     {
         if (! isBlackKey (note))
             continue;

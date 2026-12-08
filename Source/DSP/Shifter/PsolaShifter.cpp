@@ -188,7 +188,7 @@ std::int64_t PsolaShifter::strongestGuidePeak (std::int64_t guess, int searchHal
     auto best = guess;
     auto bestValue = -1.0e30f;
 
-    for (auto p = guess - searchHalf; p <= guess + searchHalf; ++p)
+    for (std::int64_t p = guess - searchHalf; p <= guess + searchHalf; ++p)
     {
         if (p < 0)
             continue;
@@ -227,7 +227,7 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     float heights[maxMarkCandidates] = {};
     int count = 0;
 
-    for (auto p = guess - searchHalf + 1; p < guess + searchHalf; ++p)
+    for (std::int64_t p = guess - searchHalf + 1; p < guess + searchHalf; ++p)
     {
         const auto value = guideRing[static_cast<size_t> (p & ringMask)];
 
@@ -346,7 +346,7 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
     const auto baseIndex = static_cast<std::int64_t> (std::floor (synthesisMark));
     const auto fraction = static_cast<float> (synthesisMark - static_cast<double> (baseIndex));
 
-    for (auto j = -leftHalfWidth; j <= rightHalfWidth + 1; ++j)
+    for (int j = -leftHalfWidth; j <= rightHalfWidth + 1; ++j)
     {
         const auto k = static_cast<float> (j) - fraction; // 小数の位置の印からのずれ
 

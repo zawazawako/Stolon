@@ -349,7 +349,7 @@ float PitchDetector::lowestValueNear (const std::array<float, frameLength>& valu
 
     auto lowest = values[static_cast<size_t> (lo)];
 
-    for (auto t = lo + 1; t <= hi; ++t)
+    for (int t = lo + 1; t <= hi; ++t)
         lowest = juce::jmin (lowest, values[static_cast<size_t> (t)]);
 
     return lowest;
@@ -406,7 +406,7 @@ float PitchDetector::detectPitchYin() noexcept
     // 有声かどうかと confidence は、範囲で最も深い谷で決める
     auto deepestValue = 1.0f;
 
-    for (auto tau = minLag; tau <= maxLag; ++tau)
+    for (int tau = minLag; tau <= maxLag; ++tau)
         deepestValue = juce::jmin (deepestValue, cmndf[static_cast<size_t> (tau)]);
 
     // 周期は candidateThreshold を下回る最初の谷を、その極小まで下りて選ぶ
@@ -415,7 +415,7 @@ float PitchDetector::detectPitchYin() noexcept
     const auto useRatioRule = periodRule == DetectorPeriodRule::ratio;
     const auto ratioLimit = ratioRuleFactor * (deepestValue + ratioRuleEpsilon);
 
-    for (auto tau = minLag; tau <= maxLag; ++tau)
+    for (int tau = minLag; tau <= maxLag; ++tau)
     {
         const auto value = cmndf[static_cast<size_t> (tau)];
         const auto belowThreshold = value < candidateThreshold;
@@ -441,7 +441,7 @@ float PitchDetector::detectPitchYin() noexcept
     // そういう谷がなければ全体の最小を使う。差が fallbackMinimumTolerance 以内なら短いラグを優先する
     if (bestTau < minLag)
     {
-        for (auto tau = minLag; tau <= maxLag; ++tau)
+        for (int tau = minLag; tau <= maxLag; ++tau)
         {
             const auto value = cmndf[static_cast<size_t> (tau)];
 
@@ -507,7 +507,7 @@ void PitchDetector::recordFrameDiagnostics (int minLag, int maxLag, int bestTau,
     // 最も深い谷
     auto deepestTau = minLag;
 
-    for (auto tau = minLag + 1; tau <= maxLag; ++tau)
+    for (int tau = minLag + 1; tau <= maxLag; ++tau)
         if (cmndf[static_cast<size_t> (tau)] < cmndf[static_cast<size_t> (deepestTau)])
             deepestTau = tau;
 
@@ -518,7 +518,7 @@ void PitchDetector::recordFrameDiagnostics (int minLag, int maxLag, int bestTau,
     // minLag は 2 以上で d' は maxLag + 1 まであるので、両隣が必ずある
     record.dipCount = 0;
 
-    for (auto tau = minLag; tau <= maxLag; ++tau)
+    for (int tau = minLag; tau <= maxLag; ++tau)
     {
         const auto previous = cmndf[static_cast<size_t> (tau - 1)];
         const auto value = cmndf[static_cast<size_t> (tau)];
@@ -589,7 +589,7 @@ int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
         const auto last = juce::jmin (maxLag, static_cast<int> (std::ceil (highLag)) + 1);
         TrackedDip kept;
 
-        for (auto tau = first; tau <= last; ++tau)
+        for (int tau = first; tau <= last; ++tau)
         {
             if (! isDip (tau))
                 continue;
@@ -610,7 +610,7 @@ int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
         const auto shorterThan = kept.lag / trackRatio;
         const auto leaveLimit = continuityLeaveRatio * (kept.value + ratioRuleEpsilon);
 
-        for (auto tau = minLag; tau <= maxLag; ++tau)
+        for (int tau = minLag; tau <= maxLag; ++tau)
         {
             if (! isDip (tau))
                 continue;
