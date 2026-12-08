@@ -125,12 +125,28 @@ private:
                             const juce::AudioBuffer<float>& lead,
                             juce::AudioBuffer<float>& chunk) noexcept;
 
-    std::atomic<uint64_t> stateRevision { 0 };
+    // パラメータと保存状態
     APVTS apvts;
+    std::atomic<uint64_t> stateRevision { 0 };
+
+    // パラメータの値への参照。コンストラクタで APVTS から取得する
+    std::atomic<float>* dryWetParameter = nullptr;
+    std::atomic<float>* voiceCountParameter = nullptr;
+    std::atomic<float>* tuneParameter = nullptr;
+    std::atomic<float>* glideParameter = nullptr;
+    std::atomic<float>* characterParameter = nullptr;
+    std::atomic<float>* characterModeParameter = nullptr;
+    std::atomic<float>* spreadParameter = nullptr;
+    std::atomic<float>* outputLevelParameter = nullptr;
+    std::atomic<float>* inputGainParameter = nullptr;
+    std::atomic<float>* inputSourceParameter = nullptr;
+    std::atomic<float>* leadTuneEnabledParameter = nullptr;
+    std::atomic<float>* monoOutputEnabledParameter = nullptr;
+
+    // 押鍵とハーモニーのエンジン
     voxchord::MidiVoiceState midiVoices;
     voxchord::ChoirEngine choirEngine;
     voxchord::EngineTestSettings engineTestSettings;
-    voxchord::LevelMeterState meters;
 
     // 作業バッファ。prepareToPlay で確保する。dry と tunedLead は 1 チャンネル、wet は 2 チャンネル
     juce::AudioBuffer<float> dryBuffer;
@@ -144,6 +160,8 @@ private:
     juce::SmoothedValue<float> outputGainSmoothed { 1.0f };
     juce::SmoothedValue<float> monoOutputSmoothed { 0.0f };
 
+    // UI とのやり取り。オーディオスレッドが書くか読む
+    voxchord::LevelMeterState meters;
     std::array<std::atomic<int>, voxchord::MidiVoiceState::maxVoices> activeMidiNotes; // UI に出す押鍵
     std::atomic<bool> panicRequested { false };
 
@@ -161,20 +179,6 @@ private:
     MidiDiagnosticCounters midiDiagnostics;
     voxchord::PitchState publishedPitchState;
     mutable juce::SpinLock publishedPitchStateLock;
-
-    // パラメータの値への参照。コンストラクタで APVTS から取得する
-    std::atomic<float>* dryWetParameter = nullptr;
-    std::atomic<float>* voiceCountParameter = nullptr;
-    std::atomic<float>* tuneParameter = nullptr;
-    std::atomic<float>* glideParameter = nullptr;
-    std::atomic<float>* characterParameter = nullptr;
-    std::atomic<float>* characterModeParameter = nullptr;
-    std::atomic<float>* spreadParameter = nullptr;
-    std::atomic<float>* outputLevelParameter = nullptr;
-    std::atomic<float>* inputGainParameter = nullptr;
-    std::atomic<float>* inputSourceParameter = nullptr;
-    std::atomic<float>* leadTuneEnabledParameter = nullptr;
-    std::atomic<float>* monoOutputEnabledParameter = nullptr;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxChordAudioProcessor)
 };
