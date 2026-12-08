@@ -133,7 +133,7 @@ private:
     voxchord::EngineTestSettings engineTestSettings;
     voxchord::LevelMeterState meters;
 
-    // 作業バッファ。prepareToPlay で確保する
+    // 作業バッファ。prepareToPlay で確保する。dry と tunedLead は 1 チャンネル、wet は 2 チャンネル
     juce::AudioBuffer<float> dryBuffer;
     juce::AudioBuffer<float> wetBuffer;
     juce::AudioBuffer<float> tunedLeadBuffer;

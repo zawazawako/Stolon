@@ -21,20 +21,6 @@ inline float smoothFrequencyLog (float previous, float target, float alpha) noex
     return std::exp2 (previousLog + juce::jlimit (0.0f, 1.0f, alpha) * (targetLog - previousLog));
 }
 
-// 入力の 1 サンプルをモノにする。ステレオなら L と R の平均
-inline float readMonoInput (const juce::AudioBuffer<float>& input, int sample) noexcept
-{
-    const auto channels = input.getNumChannels();
-
-    if (channels <= 0)
-        return 0.0f;
-
-    if (channels == 1)
-        return input.getSample (0, sample);
-
-    return (input.getSample (0, sample) + input.getSample (1, sample)) * 0.5f;
-}
-
 // 時定数 timeSeconds の一次の係数 (サンプルごと)
 float getOnePoleCoefficient (float timeSeconds, double sampleRate) noexcept;
 

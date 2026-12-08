@@ -29,8 +29,8 @@ void LeadTuner::stop() noexcept
     shifter.clearVoice();
 }
 
-LeadTuner::BlockInfo LeadTuner::process (const juce::AudioBuffer<float>& dryInput,
-                                         juce::AudioBuffer<float>& leadOutput,
+LeadTuner::BlockInfo LeadTuner::process (const float* dryInput,
+                                         float* leadOutput,
                                          const PitchState& pitchState,
                                          bool enabled,
                                          float tune,
@@ -83,12 +83,9 @@ LeadTuner::BlockInfo LeadTuner::process (const juce::AudioBuffer<float>& dryInpu
     }
 
     // 1 サンプルずつ遅延線に書き、鳴っていればシフターの出力を dry と混ぜる
-    auto* leadLeft = leadOutput.getWritePointer (0);
-    auto* leadRight = leadOutput.getNumChannels() > 1 ? leadOutput.getWritePointer (1) : nullptr;
-
     for (int sample = 0; sample < samples; ++sample)
     {
-        const auto drySample = readMonoInput (dryInput, sample);
+        const auto drySample = dryInput[sample];
         shifter.write (drySample);
 
         if (enabled || sounding)
@@ -99,20 +96,14 @@ LeadTuner::BlockInfo LeadTuner::process (const juce::AudioBuffer<float>& dryInpu
             const auto mix = juce::jlimit (0.0f, 1.0f, envelope.gain);
             const auto leadSample = drySample + (shifted - drySample) * mix;
 
-            leadLeft[sample] = leadSample;
-
-            if (leadRight != nullptr)
-                leadRight[sample] = leadSample;
+            leadOutput[sample] = leadSample;
 
             if (! enabled && envelope.gain <= silenceThreshold)
                 stop();
         }
         else
         {
-            leadLeft[sample] = dryInput.getSample (0, sample);
-
-            if (leadRight != nullptr)
-                leadRight[sample] = dryInput.getNumChannels() > 1 ? dryInput.getSample (1, sample) : leadLeft[sample];
+            leadOutput[sample] = drySample;
         }
 
         shifter.advance();

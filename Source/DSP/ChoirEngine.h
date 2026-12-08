@@ -61,6 +61,7 @@ public:
     void prepare (double sampleRate, int maxBlockSize, const EngineTestSettings& settings = {});
     void reset() noexcept;
 
+    // dryInput と leadOutput は 1 チャンネル。wetOutput は声部ごとにパンをかけるので 2 チャンネル
     void render (const juce::AudioBuffer<float>& dryInput,
                  juce::AudioBuffer<float>& wetOutput,
                  juce::AudioBuffer<float>& leadOutput,
@@ -92,7 +93,7 @@ private:
     LeadTuner leadTuner;
     // ハーモニーの声部は PSOLA を使う
     std::array<HarmonyVoice, MidiVoiceState::maxVoices> harmonyVoices;
-    juce::AudioBuffer<float> harmonyScratch; // ch0 はモノの入力、ch1 は処理中の声部の出力
+    juce::AudioBuffer<float> voiceScratch; // 処理中の声部の出力
     EngineTestSettings testSettings;
     // reset() からの入力のサンプル数。正解ピッチの表の位置に使う
     std::int64_t renderedSamples = 0;

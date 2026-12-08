@@ -97,7 +97,7 @@ public:
     // 起動時の自己診断。サイン波を通して検出結果を DBG に出す。Debug ビルドだけ
     static void runSelfTest();
 #endif
-    PitchState processBlock (const juce::AudioBuffer<float>& input) noexcept;
+    PitchState processBlock (const float* input, int samples) noexcept;
     // フレームの記録。テスト用の道具だけが使う
     void setProbeHz (float hz) noexcept { probeHz = hz; }
     const DetectorFrameDiagnostics& getFrameDiagnostics() const noexcept { return frameDiagnostics; }

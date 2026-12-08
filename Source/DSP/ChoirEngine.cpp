@@ -21,7 +21,7 @@ void ChoirEngine::prepare (double sampleRate, int maxBlockSize, const EngineTest
     for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
         harmonyVoices[static_cast<size_t> (slot)].prepare (slot, currentSampleRate, testSettings.psolaMarkRule);
 
-    harmonyScratch.setSize (2, juce::jmax (1, maxBlockSize), false, false, true);
+    voiceScratch.setSize (1, juce::jmax (1, maxBlockSize), false, false, true);
     ratioClampHitCount = 0; // 診断。reset() では消さない
 
     prepared = true;
@@ -39,7 +39,7 @@ void ChoirEngine::reset() noexcept
     for (auto& voice : harmonyVoices)
         voice.reset();
 
-    harmonyScratch.clear();
+    voiceScratch.clear();
 }
 
 // 1 ブロック分の入力から、ハーモニー (wet) と音程を直したリード (lead) を作る
@@ -76,23 +76,20 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     // 入力のピッチを検出する。テスト用の道具の入口はプラグインでは何もしない
     setDetectorProbeForBlock();
-    pitchState = pitchDetector.processBlock (dryInput);
+    const auto* dry = dryInput.getReadPointer (0);
+    pitchState = pitchDetector.processBlock (dry, samples);
     applyPitchOverride();
     renderedSamples += samples;
 
     // Lead Tune
-    const auto lead = leadTuner.process (dryInput, leadOutput, pitchState, settings.leadTuneEnabled, settings.tune, samples);
+    const auto lead = leadTuner.process (dry, leadOutput.getWritePointer (0), pitchState, settings.leadTuneEnabled, settings.tune, samples);
     pitchState.leadPitchHz = lead.pitchHz;
     pitchState.leadTargetHz = lead.targetHz;
 
     const auto inputFrequencyHz = pitchState.correctionInputPitchHz;
 
     // ハーモニーの声部を 1 つずつ処理して出力に足す
-    auto* monoInput = harmonyScratch.getWritePointer (0);
-    auto* voiceOutput = harmonyScratch.getWritePointer (1);
-
-    for (int sample = 0; sample < samples; ++sample)
-        monoInput[sample] = readMonoInput (dryInput, sample);
+    auto* voiceOutput = voiceScratch.getWritePointer (0);
 
     // 比の追従の係数をブロック単位に直す
     const auto ratioBlockAlpha = ratioSmoothingCoefficient >= 1.0f
@@ -126,7 +123,7 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             voice.play (midiNote, inputFrequencyHz, pan, safeCharacterMode, safeCharacterAmount);
         }
 
-        voice.processBlock (monoInput, voiceOutput, samples, inputFrequencyHz, ratioBlockAlpha, voicedAmount);
+        voice.processBlock (dry, voiceOutput, samples, inputFrequencyHz, ratioBlockAlpha, voicedAmount);
 
         if (audible)
             voice.mixInto (voiceOutput, left, right, samples, safeCharacterMode, safeCharacterAmount);

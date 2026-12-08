@@ -25,8 +25,8 @@ public:
     };
 
     // dry から直したリードを lead に書く。Lead Tune が無効でリリースも終わっていれば dry をそのまま書く
-    BlockInfo process (const juce::AudioBuffer<float>& dryInput,
-                       juce::AudioBuffer<float>& leadOutput,
+    BlockInfo process (const float* dryInput,
+                       float* leadOutput,
                        const PitchState& pitchState,
                        bool enabled,
                        float tune,

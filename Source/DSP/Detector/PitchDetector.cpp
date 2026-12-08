@@ -114,10 +114,8 @@ void PitchDetector::reset() noexcept
 }
 
 // 1 ブロック分の入力をリングバッファに入れ、hop ごとにフレームを分析する
-PitchState PitchDetector::processBlock (const juce::AudioBuffer<float>& input) noexcept
+PitchState PitchDetector::processBlock (const float* input, int samples) noexcept
 {
-    const auto samples = input.getNumSamples();
-
     if (samples <= 0)
         return state;
 
@@ -127,7 +125,7 @@ PitchState PitchDetector::processBlock (const juce::AudioBuffer<float>& input) n
         if (samplesSinceAccepted <= holdSamples)
             ++samplesSinceAccepted;
 
-        auto mono = readMonoInput (input, sample);
+        auto mono = input[sample];
 
         // 間引く前にアンチエイリアスの低域通過フィルタをかける
         if (decimationFactor > 1)

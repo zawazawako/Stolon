@@ -149,7 +149,7 @@ Documentation split:
 
 `Source/DSP/DspBasics.h`, `Source/DSP/DspBasics.cpp`
 
-- Small shared DSP types: `Biquad` (float, transposed direct form II) with RBJ peaking, high-shelf and high-pass setters, `Envelope` (one-pole attack/release), the one-pole coefficient, log-frequency smoothing and the mono input read.
+- Small shared DSP types: `Biquad` (float, transposed direct form II) with RBJ peaking, high-shelf and high-pass setters, `Envelope` (one-pole attack/release), the one-pole coefficient and log-frequency smoothing.
 
 `Source/DSP/SelfTests.cpp`
 
@@ -194,7 +194,7 @@ Per-block flow:
 2. Split processing at supported MIDI event sample positions and at scratch-buffer capacity. Apply each MIDI event after rendering the preceding samples; events at the block end affect subsequent audio.
 3. Select mono vocal input for the current processing interval.
 4. Apply smoothed Input Gain and replace non-finite input samples with zero before they reach DSP history.
-5. Copy the selected input into the stereo dry buffer.
+5. Copy the selected input into the mono dry buffer. The dry and tuned-lead buffers are one channel; the wet buffer is stereo, because each voice is panned. The detector, Lead Tune and the harmony voices read the dry buffer directly.
 6. Render wet choir and optional tuned lead with `ChoirEngine`.
 7. Retain the last interval pitch/debug state; publish it once at callback end.
 8. Mix dry/wet, optionally using tuned lead as the dry-side source.

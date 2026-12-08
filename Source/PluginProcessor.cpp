@@ -133,9 +133,9 @@ void VoxChordAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
 
     // processBlock で使うメモリはここで確保する
     choirEngine.prepare (sampleRate, samplesPerBlock, engineTestSettings);
-    dryBuffer.setSize (2, samplesPerBlock, false, false, true);
+    dryBuffer.setSize (1, samplesPerBlock, false, false, true);
     wetBuffer.setSize (2, samplesPerBlock, false, false, true);
-    tunedLeadBuffer.setSize (2, samplesPerBlock, false, false, true);
+    tunedLeadBuffer.setSize (1, samplesPerBlock, false, false, true);
 
     // スムーザーを現在のパラメータ値で初期化
     dryWetSmoothed.reset (sampleRate, 0.02);
@@ -437,13 +437,13 @@ float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffe
         // 今回の区間と作業バッファのビューを作る
         const int count = juce::jmin (numSamples, capacity);
         juce::AudioBuffer<float> chunk (buffer.getArrayOfWritePointers(), channels, startSample, count);
-        juce::AudioBuffer<float> dry (dryBuffer.getArrayOfWritePointers(), 2, count);
+        juce::AudioBuffer<float> dry (dryBuffer.getArrayOfWritePointers(), 1, count);
         juce::AudioBuffer<float> wet (wetBuffer.getArrayOfWritePointers(), 2, count);
-        juce::AudioBuffer<float> lead (tunedLeadBuffer.getArrayOfWritePointers(), 2, count);
+        juce::AudioBuffer<float> lead (tunedLeadBuffer.getArrayOfWritePointers(), 1, count);
 
         // 入力を dry にコピーして最大値を測る
         copyInputToDryBuffer (chunk, dry);
-        inputPeak = juce::jmax (inputPeak, dry.getMagnitude (0, 0, count), dry.getMagnitude (1, 0, count));
+        inputPeak = juce::jmax (inputPeak, dry.getMagnitude (0, 0, count));
 
         // ハーモニーを作る
         voxchord::RenderSettings settings;
@@ -505,7 +505,7 @@ void VoxChordAudioProcessor::publishMidiSnapshot() noexcept
         activeMidiNotes[static_cast<size_t> (index)].store (notes[static_cast<size_t> (index)], std::memory_order_relaxed);
 }
 
-// 入力を 1 本選んでゲインをかけ、dry の L と R に書く
+// 入力を 1 本選んでゲインをかけ、dry に書く
 void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float>& chunk,
                                                    juce::AudioBuffer<float>& dry) noexcept
 {
@@ -540,8 +540,7 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
             break;
     }
 
-    auto* left = dry.getWritePointer (0);
-    auto* right = dry.getWritePointer (1);
+    auto* output = dry.getWritePointer (0);
     inputGainSmoothed.setTargetValue (getInputGain());
 
     for (int sample = 0; sample < samples; ++sample)
@@ -551,8 +550,7 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
 
         // NaN や無限大は 0 にして DSP の履歴に入れない
         const float gained = input * inputGainSmoothed.getNextValue();
-        left[sample] = std::isfinite (gained) ? gained : 0.0f;
-        right[sample] = left[sample];
+        output[sample] = std::isfinite (gained) ? gained : 0.0f;
     }
 }
 
@@ -580,12 +578,11 @@ void VoxChordAudioProcessor::mixDryWetToOutput (const juce::AudioBuffer<float>& 
         // Lead Tune が有効なら dry を音程を直したリードに置き換える
         const auto leadTuneAmount = leadTuneDryMixSmoothed.getNextValue();
         const auto dryKeep = 1.0f - leadTuneAmount;
-        const auto dryLeft = dry.getSample (0, sample) * dryKeep + lead.getSample (0, sample) * leadTuneAmount;
-        const auto dryRight = dry.getSample (1, sample) * dryKeep + lead.getSample (1, sample) * leadTuneAmount;
+        const auto dryMix = dry.getSample (0, sample) * dryKeep + lead.getSample (0, sample) * leadTuneAmount;
 
-        const auto left = (dryLeft * dryAmount + wet.getSample (0, sample) * wetAmount)
+        const auto left = (dryMix * dryAmount + wet.getSample (0, sample) * wetAmount)
                         * outputGainSmoothed.getNextValue();
-        const auto right = (dryRight * dryAmount + wet.getSample (1, sample) * wetAmount)
+        const auto right = (dryMix * dryAmount + wet.getSample (1, sample) * wetAmount)
                          * outputGainSmoothed.getCurrentValue();
 
         if (outputChannels > 1)
