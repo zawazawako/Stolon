@@ -34,7 +34,7 @@ const char* getDetectorWhiteningName (DetectorWhitening mode) noexcept
 void PitchDetector::prepare (double sampleRate, const DetectorSettings& settings)
 {
     sampleRateHz = sampleRate;
-    holdSamples = juce::jmax (1, juce::roundToInt (sampleRateHz * holdTimeMs * 0.001));
+    holdSamples = juce::roundToInt (sampleRateHz * holdTimeMs * 0.001);
 
     // 88.2 kHz 以上では 2 のべき乗で間引き、分析のレートを 80 kHz 未満にする
     decimationFactor = 1;
@@ -51,7 +51,7 @@ void PitchDetector::prepare (double sampleRate, const DetectorSettings& settings
     // 4 次の Butterworth を 2 段の biquad で作る。係数は RBJ の cookbook の式
     const auto setButterworth = [] (std::array<DetectorBiquad, 2>& stages, double cutoffHz, double rateHz, bool highPass)
     {
-        const auto w0 = 2.0 * juce::MathConstants<double>::pi * juce::jmin (cutoffHz, 0.45 * rateHz) / rateHz;
+        const auto w0 = 2.0 * juce::MathConstants<double>::pi * cutoffHz / rateHz;
         const auto cosW0 = std::cos (w0);
 
         for (size_t stage = 0; stage < stages.size(); ++stage)
@@ -122,9 +122,6 @@ void PitchDetector::reset() noexcept
 // 1 ブロック分の入力をリングバッファに入れ、hop ごとにフレームを分析する
 PitchState PitchDetector::processBlock (const float* input, int samples) noexcept
 {
-    if (samples <= 0)
-        return state;
-
     for (int sample = 0; sample < samples; ++sample)
     {
         // 保持の時間は間引きで捨てるサンプルも含めてホストのサンプルで数える

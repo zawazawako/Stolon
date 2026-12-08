@@ -18,7 +18,7 @@ inline float smoothFrequencyLog (float previous, float target, float alpha) noex
 
     const auto previousLog = std::log2 (previous);
     const auto targetLog = std::log2 (target);
-    return std::exp2 (previousLog + juce::jlimit (0.0f, 1.0f, alpha) * (targetLog - previousLog));
+    return std::exp2 (previousLog + alpha * (targetLog - previousLog));
 }
 
 // 時定数 timeSeconds の一次の係数 (サンプルごと)

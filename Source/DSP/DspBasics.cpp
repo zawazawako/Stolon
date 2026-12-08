@@ -26,12 +26,11 @@ void setPeakingFilter (Biquad& filter,
     const auto safeFrequency = juce::jlimit (20.0f,
                                              static_cast<float> (sampleRate * 0.45),
                                              frequencyHz);
-    const auto safeQ = juce::jmax (0.1f, q);
     const auto a = std::pow (10.0f, gainDb / 40.0f);
     const auto omega = juce::MathConstants<float>::twoPi * safeFrequency / static_cast<float> (sampleRate);
     const auto sinOmega = std::sin (omega);
     const auto cosOmega = std::cos (omega);
-    const auto alpha = sinOmega / (2.0f * safeQ);
+    const auto alpha = sinOmega / (2.0f * q);
     const auto b0 = 1.0f + alpha * a;
     const auto b1 = -2.0f * cosOmega;
     const auto b2 = 1.0f - alpha * a;
@@ -62,12 +61,11 @@ void setHighShelfFilter (Biquad& filter,
     const auto safeFrequency = juce::jlimit (20.0f,
                                              static_cast<float> (sampleRate * 0.45),
                                              frequencyHz);
-    const auto safeQ = juce::jmax (0.1f, q);
     const auto a = std::pow (10.0f, gainDb / 40.0f);
     const auto omega = juce::MathConstants<float>::twoPi * safeFrequency / static_cast<float> (sampleRate);
     const auto sinOmega = std::sin (omega);
     const auto cosOmega = std::cos (omega);
-    const auto beta = std::sqrt (a) / safeQ;
+    const auto beta = std::sqrt (a) / q;
     const auto twoSqrtAAlpha = beta * sinOmega;
     const auto aPlusOne = a + 1.0f;
     const auto aMinusOne = a - 1.0f;
@@ -94,11 +92,10 @@ void setHighPassFilter (Biquad& filter,
     const auto safeFrequency = juce::jlimit (20.0f,
                                              static_cast<float> (sampleRate * 0.45),
                                              frequencyHz);
-    const auto safeQ = juce::jmax (0.1f, q);
     const auto omega = juce::MathConstants<float>::twoPi * safeFrequency / static_cast<float> (sampleRate);
     const auto sinOmega = std::sin (omega);
     const auto cosOmega = std::cos (omega);
-    const auto alpha = sinOmega / (2.0f * safeQ);
+    const auto alpha = sinOmega / (2.0f * q);
     const auto b0 = (1.0f + cosOmega) * 0.5f;
     const auto b1 = -(1.0f + cosOmega);
     const auto b2 = (1.0f + cosOmega) * 0.5f;
