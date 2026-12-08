@@ -93,8 +93,7 @@ LeadTuner::BlockInfo LeadTuner::process (const float* dryInput,
             envelope.next();
 
             const auto shifted = shifter.processSample (retuneCoefficient, windowSamples);
-            const auto mix = juce::jlimit (0.0f, 1.0f, envelope.gain);
-            const auto leadSample = drySample + (shifted - drySample) * mix;
+            const auto leadSample = drySample + (shifted - drySample) * envelope.gain;
 
             leadOutput[sample] = leadSample;
 
@@ -117,11 +116,9 @@ LeadTuner::BlockInfo LeadTuner::process (const float* dryInput,
 // 時定数は settleMs / ln(10) になる
 float LeadTuner::getRetuneCoefficient (float tune, double sampleRate) noexcept
 {
-    const auto safeTune = juce::jlimit (0.0f, 1.0f, tune);
-    const auto settleMs = 1.0f + 199.0f * (1.0f - safeTune) * (1.0f - safeTune);
-    const auto tauSamples = juce::jmax (1.0f,
-                                        settleMs * 0.001f * static_cast<float> (sampleRate) / 2.302585f);
-    return juce::jlimit (0.0f, 1.0f, 1.0f - std::exp (-1.0f / tauSamples));
+    const auto settleMs = 1.0f + 199.0f * (1.0f - tune) * (1.0f - tune);
+    const auto tauSamples = settleMs * 0.001f * static_cast<float> (sampleRate) / 2.302585f;
+    return 1.0f - std::exp (-1.0f / tauSamples);
 }
 
 // 入力のピッチを最も近い半音にする比
