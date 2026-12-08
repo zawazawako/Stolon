@@ -410,10 +410,10 @@ float PitchDetector::detectPitchYin() noexcept
         deepestValue = juce::jmin (deepestValue, cmndf[static_cast<size_t> (tau)]);
 
     // 周期は candidateThreshold を下回る最初の谷を、その極小まで下りて選ぶ
-    // ratio の規則はテスト用の設定で、谷が ratioRuleFactor × (最も深い谷 + ratioRuleEpsilon) 以下であることも求める
+    // ratio の規則はテスト用の設定で、谷が dipRatioFactor × (最も深い谷 + dipRatioEpsilon) 以下であることも求める
     int thresholdTau = -1;
     const auto useRatioRule = periodRule == DetectorPeriodRule::ratio;
-    const auto ratioLimit = ratioRuleFactor * (deepestValue + ratioRuleEpsilon);
+    const auto ratioLimit = dipRatioFactor * (deepestValue + dipRatioEpsilon);
 
     for (int tau = minLag; tau <= maxLag; ++tau)
     {
@@ -608,7 +608,7 @@ int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
     const auto hasJumpedUp = [&] (const TrackedDip& kept) noexcept
     {
         const auto shorterThan = kept.lag / trackRatio;
-        const auto leaveLimit = continuityLeaveRatio * (kept.value + ratioRuleEpsilon);
+        const auto leaveLimit = continuityLeaveRatio * (kept.value + dipRatioEpsilon);
 
         for (int tau = minLag; tau <= maxLag; ++tau)
         {
@@ -634,11 +634,11 @@ int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
         return currentTau;
 
     // k に留まる: k が candidateThreshold を下回るとき
-    // または k が continuityStayThreshold を下回り、ratioRuleFactor × (最も深い谷 + ratioRuleEpsilon) 以下のとき
+    // または k が continuityStayThreshold を下回り、dipRatioFactor × (最も深い谷 + dipRatioEpsilon) 以下のとき
     // 後者は最も深い谷も浅いフレームで効く。ピッチが動いているか雑音が多いフレーム
     const auto deepEnough = kept.value < candidateThreshold
                          || (kept.value < continuityStayThreshold
-                             && kept.value <= ratioRuleFactor * (deepestValue + ratioRuleEpsilon));
+                             && kept.value <= dipRatioFactor * (deepestValue + dipRatioEpsilon));
 
     return deepEnough ? kept.tau : currentTau;
 }

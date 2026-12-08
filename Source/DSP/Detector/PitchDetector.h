@@ -30,7 +30,7 @@ enum class DetectorPeriodRule
 {
     firstBelowThreshold, // candidateThreshold を下回る最初の谷。0.7.0 までの規則
     ratio,               // candidateThreshold を下回り、かつ
-                         // ratioRuleFactor x (最も深い谷 + ratioRuleEpsilon) 以下の最初の谷
+                         // dipRatioFactor x (最も深い谷 + dipRatioEpsilon) 以下の最初の谷
     continuity           // firstBelowThreshold で選び、前の有効なフレームの lag の近くの谷が
                          // 十分深い間はそちらを使う。プラグインの規則
 };
@@ -136,14 +136,15 @@ private:
     // 0.30 は、合成した低い男声の母音 (E2-E3, a/i/u/e/o) で高すぎる誤りが出ない最大の値
     // バンドの音がかぶった入力でオクターブ下の誤りを 29.4% から 1.6% に減らした (0040 snr6、検出器の高域通過フィルタあり)
     static constexpr float candidateThreshold = 0.30f;
+    // 谷どうしを比で比べるときの係数と、d' が 0 に近い谷でも比が決まるように足す値
     // DetectorPeriodRule::ratio (テスト用) と、continuity の規則のヒステリシスの帯と離れる条件で使う
     // オフラインの比較で基準にした値。どの値も単独ではすべての基準を満たさなかった
-    static constexpr float ratioRuleFactor = 20.0f;
-    static constexpr float ratioRuleEpsilon = 0.003f;
+    static constexpr float dipRatioFactor = 20.0f;
+    static constexpr float dipRatioEpsilon = 0.003f;
     // continuity の規則 (0.7.1 からのプラグインの規則) の定数
     // 追っている谷の d' がこの値までなら、フレームの最も深い谷が浅い間は追っている谷に留まる (ヒステリシスの帯)
-    // candidateThreshold を下回り d' が continuityLeaveRatio x (追っている谷の d' + ratioRuleEpsilon) 以下の短い lag の谷があれば、そちらへ移る
-    // 追う幅は repeatedRawCents、帯のゲートは ratioRuleFactor、入る条件は candidateThreshold
+    // candidateThreshold を下回り d' が continuityLeaveRatio x (追っている谷の d' + dipRatioEpsilon) 以下の短い lag の谷があれば、そちらへ移る
+    // 追う幅は repeatedRawCents、帯のゲートは dipRatioFactor、入る条件は candidateThreshold
     static constexpr float continuityStayThreshold = 0.45f;
     static constexpr float continuityLeaveRatio = 4.0f;
     // 検出器だけにかける高域通過フィルタ。PSOLA、dry、出力の経路には通さない
