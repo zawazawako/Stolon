@@ -42,6 +42,12 @@ void PitchDetector::prepare (double sampleRate, const DetectorSettings& settings
         decimationFactor *= 2;
     analysisRateHz = sampleRateHz / decimationFactor;
 
+    // 探すラグの範囲。80〜900 Hz に当たる
+    // 8 kHz〜768 kHz のどのレートでも、間引いた後は 2 <= minLag < maxLag <= frameLength - 2 に収まる
+    minLag = static_cast<int> (std::floor (analysisRateHz / maxFrequencyHz));
+    maxLag = static_cast<int> (std::ceil (analysisRateHz / minFrequencyHz));
+    jassert (minLag >= 2 && minLag < maxLag && maxLag <= frameLength - 2);
+
     // 4 次の Butterworth を 2 段の biquad で作る。係数は RBJ の cookbook の式
     const auto setButterworth = [] (std::array<DetectorBiquad, 2>& stages, double cutoffHz, double rateHz, bool highPass)
     {
@@ -356,14 +362,6 @@ float PitchDetector::lowestValueNear (const std::array<float, frameLength>& valu
 // YIN でフレームのピッチを求め、confidence と診断の d' を state に書く。周期が選べなければ 0
 float PitchDetector::detectPitchYin() noexcept
 {
-    // 探すラグの範囲。80〜900 Hz に当たる
-    const auto minLag = juce::jlimit (2,
-                                      frameLength - 2,
-                                      static_cast<int> (std::floor (analysisRateHz / maxFrequencyHz)));
-    const auto maxLag = juce::jlimit (minLag + 1,
-                                      frameLength - 2,
-                                      static_cast<int> (std::ceil (analysisRateHz / minFrequencyHz)));
-
     difference[0] = 0.0f;
     cmndf[0] = 1.0f;
 
@@ -452,7 +450,7 @@ float PitchDetector::detectPitchYin() noexcept
 
     // 連続性の規則 (0.7.1 からプラグインの規則): 十分深いうちは、最後の有効なフレームのラグに近い谷を選び続ける
     if (periodRule == DetectorPeriodRule::continuity && continuityLag > 0.0f && bestTau >= minLag)
-        bestTau = chooseContinuityTau (bestTau, deepestValue, minLag, maxLag);
+        bestTau = chooseContinuityTau (bestTau, deepestValue);
 
     // 周期が選べなかった
     if (bestTau < minLag)
@@ -460,7 +458,7 @@ float PitchDetector::detectPitchYin() noexcept
         clearDipResult();
 
         if (frameLoggingEnabled)
-            recordFrameDiagnostics (minLag, maxLag, -1, -1.0f, -1.0f, true);
+            recordFrameDiagnostics (-1, -1.0f, -1.0f, true);
 
         return 0.0f;
     }
@@ -485,7 +483,7 @@ float PitchDetector::detectPitchYin() noexcept
                                  : -1.0f;
 
     if (frameLoggingEnabled)
-        recordFrameDiagnostics (minLag, maxLag, bestTau, interpolatedTau, current, thresholdTau < minLag);
+        recordFrameDiagnostics (bestTau, interpolatedTau, current, thresholdTau < minLag);
 
     // bestTau は minLag (2 以上) 以上で、補間のずれは ±0.5 以内なので interpolatedTau は 1.5 以上
     return static_cast<float> (analysisRateHz) / interpolatedTau;
@@ -493,8 +491,7 @@ float PitchDetector::detectPitchYin() noexcept
 
 // テスト用の道具だけが使うフレーム診断を記録する
 // detectPitchYin() が計算した d' を読むだけで、検出器の判定は変えない
-void PitchDetector::recordFrameDiagnostics (int minLag, int maxLag, int bestTau, float interpolatedTau,
-                                            float selectedValue, bool fallbackUsed) noexcept
+void PitchDetector::recordFrameDiagnostics (int bestTau, float interpolatedTau, float selectedValue, bool fallbackUsed) noexcept
 {
     auto& record = frameDiagnostics;
     record.minLag = minLag;
@@ -558,8 +555,7 @@ void PitchDetector::recordFrameDiagnostics (int minLag, int maxLag, int bestTau,
 }
 
 // 連続性の規則: 前のラグ L の近くの谷に留まるなら、そのラグを返す。留まらないなら currentTau を返す
-int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
-                                        int minLag, int maxLag) const noexcept
+int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue) const noexcept
 {
     // 谷は [minLag, maxLag] にある d' の極小で、ラグは放物線補間で求める。フレーム診断の谷と同じ
     // minLag は 2 以上で d' は maxLag + 1 まであるので、両隣が必ずある

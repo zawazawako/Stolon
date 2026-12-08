@@ -115,7 +115,7 @@ private:
     // values (d' か d'w) のうち、tau の +-3% で最も小さい値。範囲外なら -1
     static float lowestValueNear (const std::array<float, 2048>& values, float tau, int maxLag) noexcept;
     // continuity の規則で選び直した整数の lag。規則が当てはまらなければ currentTau を返す
-    int chooseContinuityTau (int currentTau, float deepestValue, int minLag, int maxLag) const noexcept;
+    int chooseContinuityTau (int currentTau, float deepestValue) const noexcept;
     static float computeRmsDb (const std::array<float, 2048>& frame) noexcept;
     static float getParabolicOffset (float previous, float current, float next) noexcept;
     static float centsBetween (float a, float b) noexcept;
@@ -181,6 +181,9 @@ private:
     double sampleRateHz = 44100.0;   // ホストのレート。保持の時間はホストのサンプルで数える
     double analysisRateHz = 44100.0; // sampleRateHz / decimationFactor。lag と Hz はこのレートで計算する
     int decimationFactor = 1;
+    // 探すラグの範囲。prepare で analysisRateHz から決める
+    int minLag = 49;
+    int maxLag = 552;
     int decimationPhase = 0;
     int writeIndex = 0;
     int samplesUntilAnalysis = hopSize;
@@ -235,8 +238,7 @@ private:
     // フレームの記録。テスト用の道具だけが使う
     // 谷はこの値より低い d' の極小値。オフラインで比べた規則の上限で最も高い 0.5 に余裕を足した値
     static constexpr float diagnosticDipCeiling = 0.6f;
-    void recordFrameDiagnostics (int minLag, int maxLag, int bestTau, float interpolatedTau,
-                                 float selectedValue, bool fallbackUsed) noexcept;
+    void recordFrameDiagnostics (int bestTau, float interpolatedTau, float selectedValue, bool fallbackUsed) noexcept;
     bool frameLoggingEnabled = false;
     float probeHz = 0.0f;
     DetectorFrameDiagnostics frameDiagnostics;
