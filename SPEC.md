@@ -494,7 +494,7 @@ Primary fields:
 - `tunePitchHz`: the candidate of the current valid frame with no smoothing, used only by the Lead Tune (Retune) path so the tuner snaps directly; `0` otherwise.
 - `confidence`: `1 - min d'` over the search range.
 - `voiced`: the periodic state (axis A) and a confirmed pitch (tracker not idle). The PSOLA gate and Lead Tune read it.
-- `periodic`, `trackState`: the axis A state and the tracker state (`0` idle, `1` tracking, `2` holding).
+- `periodic`, `trackState`: the axis A state and the tracker state (`TrackState` in PitchState.h; the replay log writes `0` idle, `1` tracking, `2` holding).
 - `selectedDipValue`, `dPrimeAtHalf`, `dPrimeAtDouble`, `dPrimeAtTriple`, `dPrimeAtPrevious`: diagnostics only. `d'` at the chosen lag, and the lowest `d'` within ±3% of half, twice and three times that lag and of the confirmed pitch's lag (`-1` outside the computed range).
 
 Representative-voice diagnostics (observation only, does not affect DSP behavior):

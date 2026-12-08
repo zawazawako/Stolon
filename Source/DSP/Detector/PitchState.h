@@ -4,6 +4,9 @@
 
 namespace voxchord
 {
+// 追跡器の状態。holding は有効な観測が途切れ、保持の時間だけ前のピッチを保っている間。記録の数字は 0〜2
+enum class TrackState { idle = 0, tracking = 1, holding = 2 };
+
 // エンジンがブロックごとに作るピッチと診断の値。Debug の UI とテスト用の道具が読む
 // 検出器の値は、最後に解析したフレームのもの
 struct PitchState
@@ -27,7 +30,7 @@ struct PitchState
 
     // 追跡器の状態と d' の記録。d' は記録用で、-1 は範囲外か値なし
     bool periodic = false; // DetectorGateMode で決める周期性のゲート
-    int trackState = 0; // 0 idle, 1 tracking, 2 holding
+    TrackState trackState = TrackState::idle;
     float selectedDipValue = -1.0f; // 選んだ周期の d'
     // 選んだ周期の 1/2 倍・2 倍・3 倍と、前のピッチの周期の近くで最も小さい d'
     float dPrimeAtHalf = -1.0f;

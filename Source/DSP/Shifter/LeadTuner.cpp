@@ -45,7 +45,7 @@ LeadTuner::BlockInfo LeadTuner::process (const juce::AudioBuffer<float>& dryInpu
     const auto pitchHz = canTune ? pitchState.tunePitchHz : 0.0f;
 
     // 音のヒステリシス。追跡器が idle に戻ると今の音を忘れ、次のフレーズは最も近い半音から始まる
-    if (pitchState.trackState == 0)
+    if (pitchState.trackState == TrackState::idle)
         note = -1;
 
     // 目標の比。補正しないときは 1

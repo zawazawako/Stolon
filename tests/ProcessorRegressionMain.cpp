@@ -773,9 +773,9 @@ void trackerChecks()
         for (size_t b = 0; b < trace.size(); ++b)
         {
             const auto t = static_cast<double> (b + 1) * blockSeconds;
-            if (t > 0.5 && t < 0.75 && trace[b].trackState == 0 && trace[b].correctionInputPitchHz <= 0.0f)
+            if (t > 0.5 && t < 0.75 && trace[b].trackState == voxchord::TrackState::idle && trace[b].correctionInputPitchHz <= 0.0f)
                 wentIdle = true;
-            if (t >= 0.75 && trace[b].trackState == 1)
+            if (t >= 0.75 && trace[b].trackState == voxchord::TrackState::tracking)
             {
                 firstTracked = trace[b].correctionInputPitchHz;
                 break;

@@ -169,7 +169,7 @@ PitchState PitchDetector::processBlock (const juce::AudioBuffer<float>& input) n
     if (samplesSinceAccepted > holdSamples && trackState != TrackState::idle)
         clearTracking();
 
-    state.trackState = static_cast<int> (trackState);
+    state.trackState = trackState;
     state.voiced = periodicOn && trackState != TrackState::idle;
     return state;
 }

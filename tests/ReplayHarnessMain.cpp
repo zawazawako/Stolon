@@ -1692,7 +1692,7 @@ std::string traceCsv (const RunOutput& run)
                        b.gate ? 1 : 0, static_cast<double> (s.representativePitchRatioRaw),
                        static_cast<double> (s.representativePitchRatioClamped),
                        static_cast<unsigned> (s.ratioClampHitCount), static_cast<double> (b.outPeak),
-                       s.periodic ? 1 : 0, s.trackState, static_cast<double> (s.selectedDipValue),
+                       s.periodic ? 1 : 0, static_cast<int> (s.trackState), static_cast<double> (s.selectedDipValue),
                        static_cast<double> (s.dPrimeAtHalf), static_cast<double> (s.dPrimeAtDouble),
                        static_cast<double> (s.dPrimeAtTriple), static_cast<double> (s.dPrimeAtPrevious),
                        static_cast<unsigned> (s.psolaMarkCount), static_cast<unsigned> (s.psolaMarkFallbackCount),

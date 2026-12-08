@@ -183,7 +183,6 @@ private:
     int writeIndex = 0;
     int samplesUntilAnalysis = hopSize;
     int samplesSinceAccepted = 0; // 最後の有効な観測からのホストのサンプル数
-    enum class TrackState { idle = 0, tracking = 1, holding = 2 };
     TrackState trackState = TrackState::idle;
     bool periodicOn = false;
     // テスト用の設定。prepare() で DetectorSettings から写す
