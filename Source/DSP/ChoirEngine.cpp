@@ -17,13 +17,13 @@ void ChoirEngine::prepare (double sampleRate, int maxBlockSize, const EngineTest
 
     // 検出器と Lead Tune
     pitchDetector.prepare (currentSampleRate, testSettings.detector);
-    leadTuner.prepare (currentSampleRate, maxBlockSize, juce::jlimit (0.0f, 50.0f, testSettings.leadNoteHysteresisCents));
+    leadTuner.prepare (currentSampleRate, maxBlockSize, testSettings.leadNoteHysteresisCents);
 
     // ハーモニーの声部
     for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
         harmonyVoices[static_cast<size_t> (slot)].prepare (slot, currentSampleRate, testSettings.psolaMarkRule);
 
-    voiceScratch.setSize (1, juce::jmax (1, maxBlockSize), false, false, true);
+    voiceScratch.setSize (1, maxBlockSize, false, false, true);
     ratioClampHitCount = 0; // 診断。reset() では消さない
 
     prepared = true;
@@ -55,24 +55,18 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
     wetOutput.clear();
     leadOutput.clear();
 
-    const auto samples = juce::jmin (dryInput.getNumSamples(),
-                                     juce::jmin (wetOutput.getNumSamples(), leadOutput.getNumSamples()));
+    // プロセッサは prepare の後にだけ、長さのそろった 1 サンプル以上のビューを渡す
+    const auto samples = dryInput.getNumSamples();
+    jassert (prepared && samples > 0);
+    jassert (wetOutput.getNumSamples() == samples && leadOutput.getNumSamples() == samples);
     const auto outputChannels = wetOutput.getNumChannels();
-    const auto leadOutputChannels = leadOutput.getNumChannels();
 
-    if (samples <= 0 || outputChannels <= 0 || leadOutputChannels <= 0 || ! prepared)
-        return;
-
-    // 引数を範囲に収める
-    const auto safeGlide = juce::jlimit (0.0f, 1.0f, settings.glide);
-    const auto safeCharacterMode = HarmonyVoice::sanitizeCharacterMode (settings.characterMode);
-    const auto safeCharacterAmount = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
     const auto activeCount = countActiveVoices (activeNotes);
 
     // 比が目標に追いつく速さ
-    const auto glideCoefficient = getGlideCoefficient (safeGlide, currentSampleRate);
+    const auto glideCoefficient = getGlideCoefficient (settings.glide, currentSampleRate);
     const auto transitionRatioCoefficient = getNoteTransitionRatioCoefficient (currentSampleRate);
-    const auto ratioSmoothingCoefficient = safeGlide <= 0.001f
+    const auto ratioSmoothingCoefficient = settings.glide <= 0.001f
                                                ? transitionRatioCoefficient
                                                : juce::jmin (transitionRatioCoefficient, glideCoefficient);
 
@@ -122,13 +116,13 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
         else
         {
             const auto pan = getPanForVoice (activeIndex++, activeCount, settings.spread);
-            voice.play (midiNote, inputFrequencyHz, pan, safeCharacterMode, safeCharacterAmount);
+            voice.play (midiNote, inputFrequencyHz, pan, settings.characterMode, settings.characterAmountSmoothed);
         }
 
         voice.processBlock (dry, voiceOutput, samples, inputFrequencyHz, ratioBlockAlpha, voicedAmount);
 
         if (audible)
-            voice.mixInto (voiceOutput, left, right, samples, safeCharacterMode, safeCharacterAmount);
+            voice.mixInto (voiceOutput, left, right, samples, settings.characterMode, settings.characterAmountSmoothed);
     }
 
     publishBlockDiagnostics (activeNotes, settings, inputFrequencyHz);
@@ -186,8 +180,8 @@ void ChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& a
                                            const RenderSettings& settings,
                                            float inputFrequencyHz) noexcept
 {
-    pitchState.characterAmountRaw = juce::jlimit (0.0f, 1.0f, settings.characterAmountRaw);
-    pitchState.characterAmountSmoothed = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);
+    pitchState.characterAmountRaw = settings.characterAmountRaw;
+    pitchState.characterAmountSmoothed = settings.characterAmountSmoothed;
 
     // 比が PSOLA の範囲を外れた声部を数え、最も低い音の声部 (代表) の比を書く
     // 比は Character でずらす前の値。鳴っている声部がなければ代表の比は 0
@@ -242,24 +236,20 @@ int ChoirEngine::countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNo
 // 鳴っている声部を左から右へ等間隔に並べ、Spread で幅を決める。1 声部なら中央
 float ChoirEngine::getPanForVoice (int activeIndex, int activeCount, float spread) noexcept
 {
-    const auto safeSpread = juce::jlimit (0.0f, 1.0f, spread);
-
     if (activeCount <= 1)
         return 0.0f;
 
     const auto normalized = static_cast<float> (activeIndex) / static_cast<float> (activeCount - 1);
-    return (normalized * 2.0f - 1.0f) * safeSpread;
+    return (normalized * 2.0f - 1.0f) * spread;
 }
 
 // Glide から、比が目標に追いつく 1 次の係数 (サンプルごと)。時定数は 5〜500 ms で、Glide が 0 なら即座に追いつく
 float ChoirEngine::getGlideCoefficient (float glide, double sampleRate) noexcept
 {
-    const auto safeGlide = juce::jlimit (0.0f, 1.0f, glide);
-
-    if (safeGlide <= 0.001f)
+    if (glide <= 0.001f)
         return 1.0f;
 
-    const auto glideSeconds = 0.005f + safeGlide * safeGlide * 0.495f;
+    const auto glideSeconds = 0.005f + glide * glide * 0.495f;
     return 1.0f - std::exp (-1.0f / (glideSeconds * static_cast<float> (sampleRate)));
 }
 

@@ -47,7 +47,7 @@ struct RenderSettings
     float spread = 0.0f;
     float tune = 0.0f;
     float glide = 0.0f;
-    int characterMode = 0;
+    int characterMode = 1; // 1〜4 (Warm・Bright・Vowel・Digital)
     float characterAmountRaw = 0.0f;
     float characterAmountSmoothed = 0.0f;
     bool leadTuneEnabled = false;

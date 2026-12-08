@@ -33,15 +33,13 @@ public:
     float getTargetRatio() const noexcept { return targetRatio; }
     const PsolaMarkStats& getMarkStats() const noexcept { return shifter.getMarkStats(); }
 
-    // Character の種類を 1〜4 に収める。1 Warm、2 Bright、3 Vowel、4 Digital
-    static int sanitizeCharacterMode (int characterMode) noexcept;
-
     // 比の範囲。0.25 未満の深い下げも届くように広く取る
     static constexpr float minPitchRatio = 1.0f / 16.0f;
     static constexpr float maxPitchRatio = 8.0f;
 
 private:
     // Character の音色。声部ごとに少しずつ違う設定にする
+    // mode は 1 Warm、2 Bright、3 Vowel、4 Digital。amount は 0〜1
     struct CharacterState
     {
         // 種類と Amount から 3 つのフィルタの係数を決める

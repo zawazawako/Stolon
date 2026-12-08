@@ -26,7 +26,8 @@ namespace
 // Character の選択肢の番号 (0〜3: Warm・Bright・Vowel・Digital) を、エンジンが使うモード番号 (1〜4) に変える
 int characterModeGuiIndexToInternalMode (int guiIndex) noexcept
 {
-    return juce::jlimit (1, 4, guiIndex + 1);
+    jassert (guiIndex >= 0 && guiIndex <= 3);
+    return guiIndex + 1;
 }
 
 // プラグインのパラメータを登録する

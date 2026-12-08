@@ -7,7 +7,8 @@ namespace voxchord
 {
 void HarmonyVoice::prepare (int slotIndex, double sampleRate, PsolaMarkRule markRule)
 {
-    slot = juce::jlimit (0, MidiVoiceState::maxVoices - 1, slotIndex);
+    jassert (slotIndex >= 0 && slotIndex < MidiVoiceState::maxVoices);
+    slot = slotIndex;
     currentSampleRate = sampleRate;
     envelope.setTimes (attackSeconds, releaseSeconds, sampleRate);
     shifter.prepare (sampleRate, psolaMinF0Hz, minPitchRatio, psolaGrainCapPeriods, psolaRightHalfFactor, markRule);
@@ -119,11 +120,6 @@ void HarmonyVoice::mixInto (const float* shifted, float* left, float* right, int
     }
 }
 
-int HarmonyVoice::sanitizeCharacterMode (int characterMode) noexcept
-{
-    return juce::jlimit (1, 4, characterMode);
-}
-
 // 入力のピッチを MIDI ノートの音にする比。ピッチがなければ 1
 float HarmonyVoice::getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept
 {
@@ -142,11 +138,9 @@ float HarmonyVoice::CharacterState::getPitchRatio (int slot, int mode, float amo
         -5.0f, 4.0f, -3.0f, 6.0f, -6.0f, 3.0f, -4.0f, 5.0f
     }};
 
-    const auto safeMode = sanitizeCharacterMode (mode);
-    const auto safeAmount = juce::jlimit (0.0f, 1.0f, amount);
     // ずらす量は Vowel で最大、Warm で 4 割。Bright と Digital はずらさない
-    const auto multiplier = safeMode == 3 ? 1.0f : (safeMode == 1 ? 0.4f : 0.0f);
-    const auto cents = centsBySlot[static_cast<size_t> (slot)] * multiplier * safeAmount;
+    const auto multiplier = mode == 3 ? 1.0f : (mode == 1 ? 0.4f : 0.0f);
+    const auto cents = centsBySlot[static_cast<size_t> (slot)] * multiplier * amount;
 
     return std::exp2 (cents / 1200.0f);
 }
@@ -160,49 +154,47 @@ void HarmonyVoice::CharacterState::configure (int slot, int mode, float amount, 
         6.0f, -4.0f, 5.0f, -3.5f, 4.5f, -3.0f, 5.5f, -4.0f
     }};
 
-    const auto safeMode = sanitizeCharacterMode (mode);
-    const auto safeAmount = juce::jlimit (0.0f, 1.0f, amount);
     const auto slotIndex = static_cast<size_t> (slot);
 
-    if (lastMode != safeMode)
+    if (lastMode != mode)
     {
         filter1.reset();
         filter2.reset();
         filter3.reset();
-        lastMode = safeMode;
+        lastMode = mode;
     }
 
     filter1.setIdentity();
     filter2.setIdentity();
     filter3.setIdentity();
 
-    switch (safeMode)
+    switch (mode)
     {
         case 1: // Warm: 高域を削り、低い中域を持ち上げる。厚く暗い音
-            setHighShelfFilter (filter1, 3500.0f, -9.0f * safeAmount, 0.7f, sampleRate);
-            setPeakingFilter (filter2, 300.0f, 4.5f * safeAmount, 0.9f, sampleRate);
+            setHighShelfFilter (filter1, 3500.0f, -9.0f * amount, 0.7f, sampleRate);
+            setPeakingFilter (filter2, 300.0f, 4.5f * amount, 0.9f, sampleRate);
             break;
 
         case 2: // Bright: 高域とプレゼンスを持ち上げ、低い中域を削る
-            setHighShelfFilter (filter1, 6000.0f, 7.0f * safeAmount, 0.7f, sampleRate);
-            setPeakingFilter (filter2, 3200.0f, 4.5f * safeAmount, 1.4f, sampleRate);
-            setPeakingFilter (filter3, 280.0f, -4.0f * safeAmount, 0.9f, sampleRate);
+            setHighShelfFilter (filter1, 6000.0f, 7.0f * amount, 0.7f, sampleRate);
+            setPeakingFilter (filter2, 3200.0f, 4.5f * amount, 1.4f, sampleRate);
+            setPeakingFilter (filter3, 280.0f, -4.0f * amount, 0.9f, sampleRate);
             break;
 
         case 3: // Vowel: 声部ごとのフォルマントを LFO でゆっくり動かす
         {
-            const auto sweep = 1.0f + 0.18f * safeAmount * std::sin (lfoPhase);
+            const auto sweep = 1.0f + 0.18f * amount * std::sin (lfoPhase);
             setPeakingFilter (filter1,
                               vowelCenterHz[slotIndex] * sweep,
-                              vowelGainDbBySlot[slotIndex] * 2.2f * safeAmount,
+                              vowelGainDbBySlot[slotIndex] * 2.2f * amount,
                               2.5f,
                               sampleRate);
             break;
         }
 
         case 4: // Digital: 高域とプレゼンスを持ち上げる。サンプルホールドは process でかける
-            setHighShelfFilter (filter1, 4500.0f, 6.0f * safeAmount, 0.7f, sampleRate);
-            setPeakingFilter (filter2, 2400.0f, 3.0f * safeAmount, 1.2f, sampleRate);
+            setHighShelfFilter (filter1, 4500.0f, 6.0f * amount, 0.7f, sampleRate);
+            setPeakingFilter (filter2, 2400.0f, 3.0f * amount, 1.2f, sampleRate);
             break;
 
         default:
@@ -212,24 +204,21 @@ void HarmonyVoice::CharacterState::configure (int slot, int mode, float amount, 
 
 float HarmonyVoice::CharacterState::process (float sample, int mode, float amount) noexcept
 {
-    const auto safeMode = sanitizeCharacterMode (mode);
-    const auto safeAmount = juce::jlimit (0.0f, 1.0f, amount);
-
-    if (safeAmount <= 0.0001f)
+    if (amount <= 0.0001f)
         return sample;
 
     auto coloured = filter1.process (sample);
     coloured = filter2.process (coloured);
     coloured = filter3.process (coloured);
 
-    if (safeMode == 1)
+    if (mode == 1)
     {
-        coloured = applySoftSaturation (coloured, 1.0f + 0.6f * safeAmount, 0.5f * safeAmount);
+        coloured = applySoftSaturation (coloured, 1.0f + 0.6f * amount, 0.5f * amount);
     }
-    else if (safeMode == 4)
+    else if (mode == 4)
     {
         // サンプルホールドで粗くしてから歪ませる。Amount が 1 なら 10 サンプル保持する (44.1 kHz で約 4.4 kHz 相当)
-        const auto holdLength = 1 + juce::roundToInt (9.0f * safeAmount);
+        const auto holdLength = 1 + juce::roundToInt (9.0f * amount);
 
         if (decimatorHoldCounter <= 0)
         {
@@ -239,19 +228,18 @@ float HarmonyVoice::CharacterState::process (float sample, int mode, float amoun
 
         --decimatorHoldCounter;
         coloured = decimatorHoldValue;
-        coloured = applySoftSaturation (coloured, 1.0f + 1.2f * safeAmount, 0.65f * safeAmount);
+        coloured = applySoftSaturation (coloured, 1.0f + 1.2f * amount, 0.65f * amount);
     }
 
-    return sample + (coloured - sample) * safeAmount;
+    return sample + (coloured - sample) * amount;
 }
 
 // x / (1 + |x|) のソフトクリップを amount だけ混ぜる
 float HarmonyVoice::CharacterState::applySoftSaturation (float sample, float drive, float amount) noexcept
 {
-    const auto safeAmount = juce::jlimit (0.0f, 1.0f, amount);
-    const auto driven = sample * juce::jmax (1.0f, drive);
+    const auto driven = sample * drive;
     const auto clipped = driven / (1.0f + std::abs (driven));
-    return sample + (clipped - sample) * safeAmount;
+    return sample + (clipped - sample) * amount;
 }
 
 void HarmonyVoice::CharacterState::reset() noexcept
