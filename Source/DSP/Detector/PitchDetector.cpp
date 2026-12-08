@@ -421,8 +421,10 @@ float PitchDetector::detectPitchYin() noexcept
     for (auto tau = minLag; tau <= maxLag; ++tau)
     {
         const auto value = cmndf[static_cast<size_t> (tau)];
+        const auto belowThreshold = value < candidateThreshold;
+        const auto passesRatioRule = ! useRatioRule || value <= ratioLimit; // ratio の規則を使わないときは常に true
 
-        if (value < candidateThreshold && (! useRatioRule || value <= ratioLimit))
+        if (belowThreshold && passesRatioRule)
         {
             thresholdTau = tau;
 
