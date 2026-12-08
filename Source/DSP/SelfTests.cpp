@@ -269,7 +269,7 @@ void PitchDetector::runSelfTest()
     }};
 
     PitchDetector detector;
-    detector.prepare (testSampleRate);
+    DetectorSettings settings;
     juce::AudioBuffer<float> block (1, blockSize);
 
     // 検出器を消し、frequencyHz のサイン波を 1 ブロックずつ作って通す。最後のブロックの結果を返す
@@ -305,7 +305,8 @@ void PitchDetector::runSelfTest()
 
     // 1 回目: 100〜880 Hz。倍音補正なし
     DBG ("VoxChord PitchDetector SelfTest: range 80-900 Hz, harmonic correction OFF");
-    detector.setHarmonicCorrectionEnabled (false);
+    settings.harmonicCorrection = false;
+    detector.prepare (testSampleRate, settings);
 
     for (const auto frequencyHz : testFrequencies)
     {
@@ -324,7 +325,8 @@ void PitchDetector::runSelfTest()
     }};
 
     DBG ("VoxChord PitchDetector SelfTest (low-freq extension): range 50-130 Hz, harmonic correction ON");
-    detector.setHarmonicCorrectionEnabled (true);
+    settings.harmonicCorrection = true;
+    detector.prepare (testSampleRate, settings);
 
     for (const auto frequencyHz : lowFrequencyTestFrequencies)
     {

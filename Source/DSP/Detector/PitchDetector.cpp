@@ -68,7 +68,7 @@ void PitchDetector::prepare (double sampleRate, const DetectorSettings& settings
     yinKernel = settings.yinKernel;
     gateMode = settings.gateMode;
     periodRule = settings.periodRule;
-    harmonicCorrectionSetting = settings.harmonicCorrection;
+    harmonicCorrectionEnabled = settings.harmonicCorrection;
     frameLoggingEnabled = settings.frameLogging;
     whitening = settings.whitening;
     if (yinKernel == YinKernel::fft)
@@ -111,11 +111,6 @@ void PitchDetector::reset() noexcept
     cmndf.fill (0.0f);
     whitenedDPrime.fill (1.0f);
     frameDiagnostics = {};
-}
-
-void PitchDetector::setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept
-{
-    harmonicCorrectionEnabled = shouldBeEnabled;
 }
 
 // 1 ブロック分の入力をリングバッファに入れ、hop ごとにフレームを分析する
@@ -662,7 +657,7 @@ float PitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept
         return rawPitchHz;
     }
 
-    if (! harmonicCorrectionEnabled || ! harmonicCorrectionSetting || highConfidenceRawFrames >= highConfidenceRawFramesForUnlock)
+    if (! harmonicCorrectionEnabled || highConfidenceRawFrames >= highConfidenceRawFramesForUnlock)
     {
         state.harmonicCorrectionMode = 0;
         correctionCandidateMode = 0;

@@ -93,7 +93,6 @@ class PitchDetector final
 public:
     void prepare (double sampleRate, const DetectorSettings& settings = {}); // メモリを確保するので noexcept にしない
     void reset() noexcept;
-    void setHarmonicCorrectionEnabled (bool shouldBeEnabled) noexcept; // 自己診断だけが使う
     // 起動時の自己診断。サイン波を通して検出結果を DBG に出す
     static void runSelfTest();
     PitchState processBlock (const juce::AudioBuffer<float>& input) noexcept;
@@ -188,7 +187,7 @@ private:
     // テスト用の設定。prepare() で DetectorSettings から写す
     DetectorGateMode gateMode = DetectorGateMode::hysteresis;
     DetectorPeriodRule periodRule = DetectorPeriodRule::continuity;
-    bool harmonicCorrectionSetting = true;
+    bool harmonicCorrectionEnabled = true;
     // 倍音の補正の参照。途切れていない有効なフレームの並びの中で、補正の候補が出ず、
     // 前のフレームと repeatedRawCents 以内で一致した最新のフレームの生のピッチ (0 はなし)
     float correctionReferenceHz = 0.0f;
@@ -201,7 +200,6 @@ private:
     // 追跡器と一緒に消す (clearTracking、reset)。clearHarmonicCorrectionHistory() では消さない
     float continuityLag = 0.0f;
     int holdSamples = 4410;
-    bool harmonicCorrectionEnabled = true;
     float previousRawPitchHz = 0.0f;
     PitchState state; // processBlock が返す値。検出器の分だけを埋める
     // 倍精度の転置直接形 II の双二次フィルタ。高いサンプルレートでは 120 Hz の極が z = 1 に近いため
