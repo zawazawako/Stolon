@@ -517,7 +517,7 @@ Character diagnostics:
 - Decision rule (CMNDF `d'`, search lags `floor(fa/900) .. ceil(fa/80)` at the analysis rate `fa`):
   - Voiced/confidence: `confidence = 1 - min d'` over the search range; voiced needs `confidence >= 0.75` (deepest dip below `0.25`).
   - Period (the continuity rule, since 0.7.1), in two steps:
-    1. First-dip step: the first dip below `candidateThreshold = 0.30`, descended to its local minimum. Without one, the fallback is the global minimum, preferring the shorter lag within `0.02`, and step 2 does not run.
+    1. First-dip step: the first dip below `candidateThreshold = 0.30`, descended to its local minimum. Without one, the fallback is the global minimum, preferring the shorter lag within `0.02`. Step 2 runs on fallback frames too, as in K0 and K1: with no dip below 0.30 the leave check cannot fire, and k is kept only through the `continuityStayThreshold` branch. This keeps a weak frame inside a note on the voice instead of on the deepest dip, which is often 2T.
     2. Continuity step: the detector keeps L, the lag it took on the last valid frame. L is cleared when the tracker returns to idle (`clearTracking`, `reset`), not on every invalid frame.
        - It finds k, the deepest local minimum of d' within +-80 cents of L (`repeatedRawCents`).
        - It takes k if d'(k) < 0.30, or if d'(k) < `continuityStayThreshold = 0.45` and d'(k) <= 20 x (deepest + 0.003).
