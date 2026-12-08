@@ -397,10 +397,10 @@ float PitchDetector::detectPitchYin() noexcept
 
     for (int tau = 1; tau <= maxLag + 1; ++tau)
     {
-        runningSum += difference[static_cast<size_t> (tau)];
-        cmndf[static_cast<size_t> (tau)] = runningSum > 0.0f
-                                               ? difference[static_cast<size_t> (tau)] * static_cast<float> (tau) / runningSum
-                                               : 1.0f;
+        const auto index = static_cast<size_t> (tau);
+        runningSum += difference[index];
+        cmndf[index] = runningSum > 0.0f ? difference[index] * static_cast<float> (tau) / runningSum
+                                         : 1.0f;
     }
 
     // テスト用の設定: フレームの記録のための白色化した d'。この後の判定はどれも読まない
