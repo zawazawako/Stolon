@@ -1,5 +1,33 @@
 # VoxChord Test Log
 
+## 0.7.7 Refactor checkpoint: detector reading, guard-code cleanup, Lead Tune fade, heard by the user
+
+Date: 2026-12-09
+
+Branch: `refactor/readability`. Commits f32cbee to 5426d9b, after 0.7.6. Mechanical refactors delegated to the agent, plus four changes the user decided (S2, S12 range, S10 continuity wording, H13). The version is raised once here, after the user listened.
+
+Changes with an effect on output:
+
+- H13 (1067327): the per-voice Character gain offsets (at most +-2.5%) are gone. Replay: 15 files with Character differ, 41-54 dB below the signal.
+- S2 (ee42c4e): the processor's 12 ms Lead Tune smoother is gone; the mix always reads the Lead Tune buffer, which is the dry input while Lead Tune is off. Only the on/off fade changes: it is now the Lead Tune envelope alone (6 ms attack, 10 ms release). Replay byte-identical (no replay toggles Lead Tune).
+- S12 (5bac528): `prepareToPlay` accepts 8 kHz to 768 kHz; outside the range, or NaN, it asserts and leaves the processor released and silent. New regression checks: 0, NaN, 4 kHz and 1 MHz stay silent and recover on a valid prepare.
+- Parabolic interpolation at the lag floor reads the real neighbours (3d3f030). New check: an 895 Hz sine stays voiced within 20 cents. Replay byte-identical.
+
+Changes with no intended effect on output:
+
+- Detector reading: first-dip condition split into two bools (f32cbee), `clearDipResult` (e69f0bb), `chooseContinuityTau` as find / leave / stay (6eee4a3), `TrackState` enum (8da9af7), one harmonic correction flag (6598b77), renamed `dipRatioFactor` / `dipRatioEpsilon` (c700250), lag range computed once in `prepare` (f3883b9).
+- Dry and the tuned lead are one-channel buffers (b881cd6); startup self-tests compile in Debug only (0fa35e3).
+- Guard code sorted into four classes (internal contract, broken host value, normal bad input, spec range). Clamps that cannot trigger were removed or replaced by asserts (b407c6b, e285834, 5fb5780, cefb4db, e41fb70); `PsolaShifter` uses the standard `assert` because it does not use JUCE.
+- SPEC matched to the code: Digital's 2.4 kHz presence peak, grain gaps below a ratio of about 0.67 (50b1ce2), the continuity step also runs on fallback frames (7b40d28, user decision: the behaviour heard in K1 and 0.7.1 is the spec).
+- Processor members grouped by role (5426d9b).
+
+Build status:
+
+- Each commit: `build-dev` (Release, no LTO) built by the agent; both test programs Failures: 0; replay outputs (109 files) byte-identical to the previous commit, except H13 above. Debug `VoxChord` library built after the guard-code commits.
+- Clean rebuild of `build-dev` (93 files, /W4 from `juce_recommended_warning_flags`): 0 warnings.
+
+User verification (2026-12-09): the user listened to a build of this branch and heard no problem.
+
 ## 0.7.6 Refactor checkpoint: engine split into files and folders, heard by the user
 
 Date: 2026-12-08
