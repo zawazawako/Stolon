@@ -50,9 +50,8 @@ private:
         float process (float sample, int mode, float amount) noexcept;
         void reset() noexcept;
 
-        // 声部ごとに音程を少しずらす比と、音量を少しばらつかせる係数
+        // 声部ごとに音程を少しずらす比
         static float getPitchRatio (int slot, int mode, float amount) noexcept;
-        static float getGain (int slot, int mode, float amount) noexcept;
         static float applySoftSaturation (float sample, float drive, float amount) noexcept;
 
         Biquad filter1;

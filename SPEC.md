@@ -140,7 +140,7 @@ Documentation split:
 `Source/DSP/Shifter/HarmonyVoice.h`, `Source/DSP/Shifter/HarmonyVoice.cpp`
 
 - One harmony voice per MIDI slot: TD-PSOLA shifter, tracking highpass, envelope, pan gains and Character. The engine processes the voices one at a time through a two-channel scratch buffer.
-- Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune/gain offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, zero detune).
+- Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, zero detune).
 
 `Source/DSP/Shifter/LeadTuner.h`, `Source/DSP/Shifter/LeadTuner.cpp`, `Source/DSP/Shifter/WindowShifter.h`, `Source/DSP/Shifter/WindowShifter.cpp`
 

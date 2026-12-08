@@ -63,12 +63,10 @@ void HarmonyVoice::play (int midiNote, float inputFrequencyHz, float pan, int ch
         sounding = true;
     }
 
-    const auto gain = baseGain * CharacterState::getGain (slot, characterMode, characterAmount);
-
     envelope.target = 1.0f;
-    leftGain = gain * (pan <= 0.0f ? 1.0f : 1.0f - pan);
-    rightGain = gain * (pan >= 0.0f ? 1.0f : 1.0f + pan);
-    monoGain = gain;
+    leftGain = baseGain * (pan <= 0.0f ? 1.0f : 1.0f - pan);
+    rightGain = baseGain * (pan >= 0.0f ? 1.0f : 1.0f + pan);
+    monoGain = baseGain;
     character.configure (slot, characterMode, characterAmount, currentSampleRate);
 }
 
@@ -151,20 +149,6 @@ float HarmonyVoice::CharacterState::getPitchRatio (int slot, int mode, float amo
     const auto cents = centsBySlot[static_cast<size_t> (slot)] * multiplier * safeAmount;
 
     return std::exp2 (cents / 1200.0f);
-}
-
-// Digital で最もばらつかせる
-float HarmonyVoice::CharacterState::getGain (int slot, int mode, float amount) noexcept
-{
-    static constexpr std::array<float, MidiVoiceState::maxVoices> gainOffsetsBySlot {{
-        -0.025f, 0.02f, -0.015f, 0.025f, -0.02f, 0.015f, -0.025f, 0.02f
-    }};
-
-    const auto safeMode = sanitizeCharacterMode (mode);
-    const auto safeAmount = juce::jlimit (0.0f, 1.0f, amount);
-    const auto baseAmount = safeMode == 4 ? 1.0f : 0.55f;
-    const auto effectiveAmount = baseAmount * safeAmount;
-    return juce::jmax (0.0f, 1.0f + gainOffsetsBySlot[static_cast<size_t> (slot)] * effectiveAmount);
 }
 
 void HarmonyVoice::CharacterState::configure (int slot, int mode, float amount, double sampleRate) noexcept
