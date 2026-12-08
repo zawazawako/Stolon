@@ -582,63 +582,70 @@ int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
                                                               cmndf[static_cast<size_t> (tau + 1)]);
     };
 
-    // 1. 追う谷 k: L から repeatedRawCents 以内で最も深い谷。同じ深さなら短いラグ
-    //    放物線補間で動くラグは半サンプルまでなので、調べるのはこの範囲だけでよい
-    const auto lowLag = continuityLag / trackRatio;
-    const auto highLag = continuityLag * trackRatio;
-    const auto first = juce::jmax (minLag, static_cast<int> (std::floor (lowLag)) - 1);
-    const auto last = juce::jmin (maxLag, static_cast<int> (std::ceil (highLag)) + 1);
-    int keptTau = -1;
-    auto keptLag = 0.0f;
-    auto keptValue = 1.0f;
+    // 追う谷 k: L から repeatedRawCents 以内で最も深い谷。同じ深さなら短いラグ。見つからなければ tau は -1
+    struct TrackedDip { int tau = -1; float lag = 0.0f; float value = 1.0f; };
 
-    for (auto tau = first; tau <= last; ++tau)
+    const auto findTrackedDip = [&]() noexcept
     {
-        if (! isDip (tau))
-            continue;
+        // 放物線補間で動くラグは半サンプルまでなので、調べるのはこの範囲だけでよい
+        const auto lowLag = continuityLag / trackRatio;
+        const auto highLag = continuityLag * trackRatio;
+        const auto first = juce::jmax (minLag, static_cast<int> (std::floor (lowLag)) - 1);
+        const auto last = juce::jmin (maxLag, static_cast<int> (std::ceil (highLag)) + 1);
+        TrackedDip kept;
 
-        const auto lag = dipLag (tau);
-        const auto value = cmndf[static_cast<size_t> (tau)];
-
-        if (lag >= lowLag && lag <= highLag && (keptTau < 0 || value < keptValue))
+        for (auto tau = first; tau <= last; ++tau)
         {
-            keptTau = tau;
-            keptLag = lag;
-            keptValue = value;
-        }
-    }
+            if (! isDip (tau))
+                continue;
 
-    if (keptTau < 0)
+            const auto lag = dipLag (tau);
+            const auto value = cmndf[static_cast<size_t> (tau)];
+
+            if (lag >= lowLag && lag <= highLag && (kept.tau < 0 || value < kept.value))
+                kept = { tau, lag, value };
+        }
+
+        return kept;
+    };
+
+    // 上へ跳んだか: k より短いラグに、candidateThreshold を下回り k と同じくらい深い谷がある
+    const auto hasJumpedUp = [&] (const TrackedDip& kept) noexcept
+    {
+        const auto shorterThan = kept.lag / trackRatio;
+        const auto leaveLimit = continuityLeaveRatio * (kept.value + ratioRuleEpsilon);
+
+        for (auto tau = minLag; tau <= maxLag; ++tau)
+        {
+            if (! isDip (tau))
+                continue;
+
+            if (dipLag (tau) >= shorterThan)
+                break;
+
+            const auto value = cmndf[static_cast<size_t> (tau)];
+
+            if (value < candidateThreshold && value <= leaveLimit)
+                return true;
+        }
+
+        return false;
+    };
+
+    // k が無いか、上へ跳んでいれば離れる
+    const auto kept = findTrackedDip();
+
+    if (kept.tau < 0 || hasJumpedUp (kept))
         return currentTau;
 
-    // 2. 離れる: k より短いラグに、candidateThreshold を下回り k と同じくらい深い谷がある。本当に上へ跳んだとみなす
-    const auto shorterThan = keptLag / trackRatio;
-    const auto leaveLimit = continuityLeaveRatio * (keptValue + ratioRuleEpsilon);
+    // k に留まる: k が candidateThreshold を下回るとき
+    // または k が continuityStayThreshold を下回り、ratioRuleFactor × (最も深い谷 + ratioRuleEpsilon) 以下のとき
+    // 後者は最も深い谷も浅いフレームで効く。ピッチが動いているか雑音が多いフレーム
+    const auto deepEnough = kept.value < candidateThreshold
+                         || (kept.value < continuityStayThreshold
+                             && kept.value <= ratioRuleFactor * (deepestValue + ratioRuleEpsilon));
 
-    for (auto tau = minLag; tau <= maxLag; ++tau)
-    {
-        if (! isDip (tau))
-            continue;
-
-        if (dipLag (tau) >= shorterThan)
-            break;
-
-        const auto value = cmndf[static_cast<size_t> (tau)];
-
-        if (value < candidateThreshold && value <= leaveLimit)
-            return currentTau;
-    }
-
-    // 3. k に留まる: k が candidateThreshold を下回るとき
-    //    または k が continuityStayThreshold を下回り、ratioRuleFactor × (最も深い谷 + ratioRuleEpsilon) 以下のとき
-    //    後者は最も深い谷も浅いフレームで効く。ピッチが動いているか雑音が多いフレーム
-    if (keptValue < candidateThreshold)
-        return keptTau;
-
-    if (keptValue < continuityStayThreshold && keptValue <= ratioRuleFactor * (deepestValue + ratioRuleEpsilon))
-        return keptTau;
-
-    return currentTau;
+    return deepEnough ? kept.tau : currentTau;
 }
 
 // 倍音補正: raw のピッチが基準の 1/2・1/3・2・3 倍の誤りに見えるとき、基準に最も近い候補に直す
