@@ -110,6 +110,7 @@ private:
     void enterHolding() noexcept;
     void clearTracking() noexcept;
     void clearHarmonicCorrectionHistory() noexcept;
+    void clearDipResult() noexcept;
     // values (d' か d'w) のうち、tau の +-3% で最も小さい値。範囲外なら -1
     static float lowestValueNear (const std::array<float, 2048>& values, float tau, int maxLag) noexcept;
     // continuity の規則で選び直した整数の lag。規則が当てはまらなければ currentTau を返す

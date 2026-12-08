@@ -204,18 +204,9 @@ void PitchDetector::analyseFrame() noexcept
     }
 
     if (rmsGated)
-    {
-        state.confidence = 0.0f;
-        state.selectedDipValue = -1.0f;
-        state.dPrimeAtHalf = -1.0f;
-        state.dPrimeAtDouble = -1.0f;
-        state.dPrimeAtTriple = -1.0f;
-        state.dPrimeAtPrevious = -1.0f;
-    }
+        clearDipResult();
     else
-    {
         rawPitch = detectPitchYin();
-    }
 
     state.rawPitchHz = rawPitch;
 
@@ -325,6 +316,17 @@ void PitchDetector::clearHarmonicCorrectionHistory() noexcept
     highConfidenceRawFrames = 0;
     previousRawPitchHz = 0.0f;
     lastUnproposedRawHz = 0.0f;
+}
+
+// 周期を選べなかったフレームの confidence と谷の値を消す
+void PitchDetector::clearDipResult() noexcept
+{
+    state.confidence = 0.0f;
+    state.selectedDipValue = -1.0f;
+    state.dPrimeAtHalf = -1.0f;
+    state.dPrimeAtDouble = -1.0f;
+    state.dPrimeAtTriple = -1.0f;
+    state.dPrimeAtPrevious = -1.0f;
 }
 
 // idle に戻り、確定ピッチと履歴をすべて消す
@@ -463,12 +465,7 @@ float PitchDetector::detectPitchYin() noexcept
     // 周期が選べなかった
     if (bestTau < minLag)
     {
-        state.confidence = 0.0f;
-        state.selectedDipValue = -1.0f;
-        state.dPrimeAtHalf = -1.0f;
-        state.dPrimeAtDouble = -1.0f;
-        state.dPrimeAtTriple = -1.0f;
-        state.dPrimeAtPrevious = -1.0f;
+        clearDipResult();
 
         if (frameLoggingEnabled)
             recordFrameDiagnostics (minLag, maxLag, -1, -1.0f, -1.0f, true);
