@@ -38,7 +38,7 @@ public:
 private:
     static int getFixedPitchWindowSamples (double sampleRate) noexcept;
     static int getInputSyncedPitchWindowSamples (float inputFrequencyHz, double sampleRate) noexcept;
-    static int getLimitedPitchWindowSamples (int currentWindowSamples, int targetWindowSamples) noexcept;
+    static int getLimitedPitchWindowSamples (int current, int target) noexcept;
     static float getWindowPitchSmoothingCoefficient (int samples, double sampleRate) noexcept;
     static float wrapPhase (float phase) noexcept;
     static float windowGain (float phase) noexcept;

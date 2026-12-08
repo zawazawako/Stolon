@@ -74,15 +74,8 @@ int WindowShifter::getInputSyncedPitchWindowSamples (float inputFrequencyHz, dou
 }
 
 // 窓の長さを 1 グレインで変えてよい幅に制限する。急に変わるとクリックになる
-int WindowShifter::getLimitedPitchWindowSamples (int currentWindowSamples, int targetWindowSamples) noexcept
+int WindowShifter::getLimitedPitchWindowSamples (int current, int target) noexcept
 {
-    const auto current = juce::jlimit (inputSyncedMinWindowSamples,
-                                       inputSyncedMaxWindowSamples,
-                                       currentWindowSamples);
-    const auto target = juce::jlimit (inputSyncedMinWindowSamples,
-                                      inputSyncedMaxWindowSamples,
-                                      targetWindowSamples);
-
     const auto ratioLimitedMin = juce::roundToInt (static_cast<float> (current) / maxWindowChangeRatioPerGrain);
     const auto ratioLimitedMax = juce::roundToInt (static_cast<float> (current) * maxWindowChangeRatioPerGrain);
     const auto sampleLimitedMin = current - maxWindowChangeSamplesPerGrain;
@@ -176,16 +169,11 @@ float WindowShifter::processSample (float ratioCoefficient, int targetWindowSamp
     else
         currentPitchRatio = smoothFrequencyLog (currentPitchRatio, targetPitchRatio, ratioCoefficient);
 
-    const auto ratio = juce::jlimit (minPitchRatio, maxPitchRatio, currentPitchRatio);
-    const auto safeTargetWindowSamples = juce::jlimit (inputSyncedMinWindowSamples,
-                                                       inputSyncedMaxWindowSamples,
-                                                       targetWindowSamples);
-    const auto windowA = juce::jlimit (inputSyncedMinWindowSamples, inputSyncedMaxWindowSamples, windowSamplesA);
-    const auto windowB = juce::jlimit (inputSyncedMinWindowSamples, inputSyncedMaxWindowSamples, windowSamplesB);
-    const auto windowAFloat = static_cast<float> (windowA);
-    const auto windowBFloat = static_cast<float> (windowB);
-    const auto phaseDeltaA = (1.0f - ratio) / windowAFloat;
-    const auto phaseDeltaB = (1.0f - ratio) / windowBFloat;
+    // 比と窓の長さは、LeadTuner とこのクラスの中ですでに範囲に収めてある
+    const auto windowAFloat = static_cast<float> (windowSamplesA);
+    const auto windowBFloat = static_cast<float> (windowSamplesB);
+    const auto phaseDeltaA = (1.0f - currentPitchRatio) / windowAFloat;
+    const auto phaseDeltaB = (1.0f - currentPitchRatio) / windowBFloat;
 
     // 2 つの窓の読み出しを Hann 窓の重みで混ぜる
     const auto baseDelay = static_cast<float> (minimumDelaySamples);
@@ -203,14 +191,10 @@ float WindowShifter::processSample (float ratioCoefficient, int targetWindowSamp
     phaseB = wrapPhase (phaseB + phaseDeltaB);
 
     if (didPhaseWrap (previousPhaseA, phaseA, phaseDeltaA))
-        windowSamplesA = getLimitedPitchWindowSamples (windowA, safeTargetWindowSamples);
-    else
-        windowSamplesA = windowA;
+        windowSamplesA = getLimitedPitchWindowSamples (windowSamplesA, targetWindowSamples);
 
     if (didPhaseWrap (previousPhaseB, phaseB, phaseDeltaB))
-        windowSamplesB = getLimitedPitchWindowSamples (windowB, safeTargetWindowSamples);
-    else
-        windowSamplesB = windowB;
+        windowSamplesB = getLimitedPitchWindowSamples (windowSamplesB, targetWindowSamples);
 
     return shifted;
 }
