@@ -93,8 +93,10 @@ class PitchDetector final
 public:
     void prepare (double sampleRate, const DetectorSettings& settings = {}); // メモリを確保するので noexcept にしない
     void reset() noexcept;
-    // 起動時の自己診断。サイン波を通して検出結果を DBG に出す
+#if JUCE_DEBUG
+    // 起動時の自己診断。サイン波を通して検出結果を DBG に出す。Debug ビルドだけ
     static void runSelfTest();
+#endif
     PitchState processBlock (const juce::AudioBuffer<float>& input) noexcept;
     // フレームの記録。テスト用の道具だけが使う
     void setProbeHz (float hz) noexcept { probeHz = hz; }

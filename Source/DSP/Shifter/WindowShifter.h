@@ -30,8 +30,10 @@ public:
     static constexpr float minPitchRatio = 0.25f;
     static constexpr float maxPitchRatio = 8.0f;
 
-    // 起動時の自己診断。比を固定してサイン波をずらし、出力の周波数を調べて DBG に出す
+#if JUCE_DEBUG
+    // 起動時の自己診断。比を固定してサイン波をずらし、出力の周波数を調べて DBG に出す。Debug ビルドだけ
     static void runSelfTest();
+#endif
 
 private:
     static int getFixedPitchWindowSamples (double sampleRate) noexcept;

@@ -6,6 +6,8 @@
 #include <vector>
 
 // 検出器と窓方式のシフターの自己テストと、その計測に使う関数。開発用で、オーディオの処理中には呼ばない
+// Debug ビルドだけでコンパイルする
+#if JUCE_DEBUG
 namespace voxchord
 {
 namespace
@@ -648,3 +650,4 @@ void WindowShifter::runSelfTest()
 }
 
 } // namespace voxchord
+#endif
