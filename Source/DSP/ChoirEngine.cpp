@@ -44,10 +44,10 @@ void ChoirEngine::reset() noexcept
 
 // 1 ブロック分の入力から、ハーモニー (wet) と音程を直したリード (lead) を作る
 void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
-                                juce::AudioBuffer<float>& wetOutput,
-                                juce::AudioBuffer<float>& leadOutput,
-                                const MidiVoiceState::NoteSnapshot& activeNotes,
-                                const RenderSettings& settings) noexcept
+                          juce::AudioBuffer<float>& wetOutput,
+                          juce::AudioBuffer<float>& leadOutput,
+                          const MidiVoiceState::NoteSnapshot& activeNotes,
+                          const RenderSettings& settings) noexcept
 {
     // 出力を消してから足し込む
     wetOutput.clear();
@@ -184,8 +184,8 @@ void ChoirEngine::applyPitchOverride() noexcept
 
 // ブロックの終わりに診断の値を pitchState に書く
 void ChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& activeNotes,
-                                                 const RenderSettings& settings,
-                                                 float inputFrequencyHz) noexcept
+                                           const RenderSettings& settings,
+                                           float inputFrequencyHz) noexcept
 {
     pitchState.characterAmountRaw = juce::jlimit (0.0f, 1.0f, settings.characterAmountRaw);
     pitchState.characterAmountSmoothed = juce::jlimit (0.0f, 1.0f, settings.characterAmountSmoothed);

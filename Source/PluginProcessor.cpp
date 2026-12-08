@@ -418,7 +418,7 @@ VoxChordAudioProcessor::InputSource VoxChordAudioProcessor::getInputSource() con
 // buffer の指定区間でハーモニーを作り入力を出力で上書きする
 // 戻り値はメーター用の入力の最大値
 float VoxChordAudioProcessor::processAudioRange (juce::AudioBuffer<float>& buffer,
-                                                int startSample, int numSamples) noexcept
+                                                 int startSample, int numSamples) noexcept
 {
     // 解放後に呼ばれたら無音を返す
     const int capacity = dryBuffer.getNumSamples();
@@ -558,9 +558,9 @@ void VoxChordAudioProcessor::copyInputToDryBuffer (const juce::AudioBuffer<float
 
 // dry と wet を混ぜ、出力ゲインと Mono Out をかけて chunk に書く
 void VoxChordAudioProcessor::mixDryWetToOutput (const juce::AudioBuffer<float>& dry,
-                                               const juce::AudioBuffer<float>& wet,
-                                               const juce::AudioBuffer<float>& lead,
-                                               juce::AudioBuffer<float>& chunk) noexcept
+                                                const juce::AudioBuffer<float>& wet,
+                                                const juce::AudioBuffer<float>& lead,
+                                                juce::AudioBuffer<float>& chunk) noexcept
 {
     const int samples = chunk.getNumSamples();
     const int outputChannels = juce::jmin (getTotalNumOutputChannels(), chunk.getNumChannels());

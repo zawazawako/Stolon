@@ -339,7 +339,7 @@ void PitchDetector::clearTracking() noexcept
 
 // values (d' か白色化した d') のうち、ラグ tau の ±3% の範囲で最も小さい値。範囲外なら -1
 float PitchDetector::lowestValueNear (const std::array<float, frameLength>& values,
-                                                               float tau, int maxLag) noexcept
+                                      float tau, int maxLag) noexcept
 {
     if (tau <= 0.0f)
         return -1.0f;
@@ -501,7 +501,7 @@ float PitchDetector::detectPitchYin() noexcept
 // テスト用の道具だけが使うフレーム診断を記録する
 // detectPitchYin() が計算した d' を読むだけで、検出器の判定は変えない
 void PitchDetector::recordFrameDiagnostics (int minLag, int maxLag, int bestTau, float interpolatedTau,
-                                                                     float selectedValue, bool fallbackUsed) noexcept
+                                            float selectedValue, bool fallbackUsed) noexcept
 {
     auto& record = frameDiagnostics;
     record.minLag = minLag;
@@ -566,7 +566,7 @@ void PitchDetector::recordFrameDiagnostics (int minLag, int maxLag, int bestTau,
 
 // 連続性の規則: 前のラグ L の近くの谷に留まるなら、そのラグを返す。留まらないなら currentTau を返す
 int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue,
-                                                                 int minLag, int maxLag) const noexcept
+                                        int minLag, int maxLag) const noexcept
 {
     // 谷は [minLag, maxLag] にある d' の極小で、ラグは放物線補間で求める。フレーム診断の谷と同じ
     // minLag は 2 以上で d' は maxLag + 1 まであるので、両隣が必ずある
