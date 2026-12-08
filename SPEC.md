@@ -204,6 +204,7 @@ Per-block flow:
 
 Buffer and lifecycle handling:
 
+- Supported host sample rates: 8 kHz to 768 kHz. Detector and shifter constants are tuned and checked at 44.1 to 192 kHz; 8 to 44.1 kHz runs (the detector checks pass at 8, 11.025, 16, 22.05 and 32 kHz) but is not tuned. `prepareToPlay` with a rate outside the range, or NaN, asserts in Debug and leaves the processor in the released state: no buffers, silent output. Inside the DSP the rate is used as given, without further clamps.
 - Scratch buffers are allocated only in `prepareToPlay`; a zero block-size hint provisions one sample.
 - `processAudioRange` uses non-owning mono/stereo `AudioBuffer` views of the actual interval length. Oversized callbacks are processed in capacity-sized chunks; short callbacks do not advance DSP through unused capacity.
 - Zero-sample callbacks can apply MIDI/Panic but do not advance audio history or smoothers.
@@ -746,7 +747,7 @@ When editing source code:
 
 `VoxChordProcessorTests` links the actual shared plugin processor. Run through CTest (`ctest --test-dir build -C Debug --output-on-failure`, and likewise Release).
 
-Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. Input routing is checked per format: with a signal on ch1 only, a VST3-type processor stays silent for Input 2 and Auto, a Standalone-type processor passes it for Input 2 and Auto, and `inputSource` is the only non-automatable parameter. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. The YIN kernels are checked against `reference` on six frames (noise, harmonic tones at 96/220/880 Hz, a quiet tone, silence) and three lag ranges: each kernel must match within 1e-4 of the mean difference and write nothing above `maxTau`. The default must be `fft`, and in MSVC Debug the `fft` kernel's audio callback must make no CRT heap operations.
+Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, out-of-range sample rates (0, NaN, 4 kHz, 1 MHz stay silent and recover on a valid prepare), NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. Input routing is checked per format: with a signal on ch1 only, a VST3-type processor stays silent for Input 2 and Auto, a Standalone-type processor passes it for Input 2 and Auto, and `inputSource` is the only non-automatable parameter. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. The YIN kernels are checked against `reference` on six frames (noise, harmonic tones at 96/220/880 Hz, a quiet tone, silence) and three lag ranges: each kernel must match within 1e-4 of the mean difference and write nothing above `maxTau`. The default must be `fft`, and in MSVC Debug the `fft` kernel's audio callback must make no CRT heap operations.
 
 PSOLA analysis marks are checked on synthetic voices, at 44.1 and 48 kHz:
 

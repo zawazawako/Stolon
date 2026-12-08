@@ -33,7 +33,7 @@ const char* getDetectorWhiteningName (DetectorWhitening mode) noexcept
 // 検出器の初期化。fft の YIN カーネルはここで確保する
 void PitchDetector::prepare (double sampleRate, const DetectorSettings& settings)
 {
-    sampleRateHz = juce::jmax (1.0, sampleRate);
+    sampleRateHz = sampleRate;
     holdSamples = juce::jmax (1, juce::roundToInt (sampleRateHz * holdTimeMs * 0.001));
 
     // 88.2 kHz 以上では 2 のべき乗で間引き、分析のレートを 80 kHz 未満にする

@@ -128,6 +128,14 @@ void VoxChordAudioProcessor::changeProgramName (int index, const juce::String& n
 // 再生開始前の初期化
 void VoxChordAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    // 対応するレートは 8 kHz〜768 kHz。範囲外や NaN はホストの誤りなので、確保せず解放後と同じ無音の状態にする
+    if (! (sampleRate >= 8000.0 && sampleRate <= 768000.0))
+    {
+        jassertfalse;
+        releaseResources();
+        return;
+    }
+
     // ブロック長は 1 以上にする
     samplesPerBlock = juce::jmax (1, samplesPerBlock);
 

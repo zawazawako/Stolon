@@ -33,7 +33,7 @@ void PsolaShifter::prepare (double sampleRate,
                             float rightHalfWidthFactor,
                             PsolaMarkRule markRuleToUse)
 {
-    sampleRateHz = std::max (1.0, sampleRate);
+    sampleRateHz = sampleRate;
 
     const auto safeMinF0 = std::max (20.0f, minInputF0Hz);
     const auto safeMinRatio = std::clamp (minPitchRatio, absoluteMinRatio, absoluteMaxRatio);

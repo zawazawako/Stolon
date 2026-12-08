@@ -1407,6 +1407,44 @@ void inputRouting()
 }
 }
 
+// A rate outside 8 kHz to 768 kHz (or NaN) leaves the processor released and silent.
+// A later prepare with a valid rate brings the sound back.
+void invalidSampleRate()
+{
+    const double badRates[] = { 0.0, std::numeric_limits<double>::quiet_NaN(), 4000.0, 1.0e6 };
+    for (const auto rate : badRates)
+    {
+        auto processor = makeProcessor (64);
+        processor->prepareToPlay (rate, 64);
+        juce::AudioBuffer<float> audio (2, 64);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        float peak = 0.0f;
+        for (int block = 0; block < 40; ++block)
+        {
+            fillSine (audio, block * 64);
+            processor->processBlock (audio, midi);
+            midi.clear();
+            peak = std::max (peak, audio.getMagnitude (0, 64));
+        }
+        const auto label = "sample rate " + juce::String (rate) + " leaves the processor silent";
+        check (peak == 0.0f, label.toRawUTF8());
+
+        processor->prepareToPlay (44100.0, 64);
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        peak = 0.0f;
+        for (int block = 0; block < 40; ++block)
+        {
+            fillSine (audio, block * 64);
+            processor->processBlock (audio, midi);
+            midi.clear();
+            peak = std::max (peak, audio.getMagnitude (0, 64));
+        }
+        const auto recoverLabel = "a valid prepare after sample rate " + juce::String (rate) + " makes sound again";
+        check (peak > 0.0f, recoverLabel.toRawUTF8());
+    }
+}
+
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI initialiseJuce;
@@ -1434,6 +1472,7 @@ int main (int argc, char* argv[])
     midiLifecycle();
     resetClearsAudioHistory();
     invalidAudioAndState();
+    invalidSampleRate();
     formatMatrix();
     inputRouting();
     midiAllocation();

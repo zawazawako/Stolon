@@ -9,7 +9,7 @@ namespace voxchord
 // 再生開始前の初期化。遅延線をここで確保する
 void WindowShifter::prepare (double sampleRate, int maxBlockSize)
 {
-    currentSampleRate = juce::jmax (1.0, sampleRate);
+    currentSampleRate = sampleRate;
     pitchWindowSamples = getFixedPitchWindowSamples (currentSampleRate);
     minimumDelaySamples = juce::jlimit (32, 1024, juce::roundToInt (currentSampleRate * 0.004));
     delayBufferSize = juce::jmax (minimumDelaySamples + inputSyncedMaxWindowSamples * 2 + maxBlockSize + 8,
@@ -58,13 +58,13 @@ int WindowShifter::getFixedPitchWindowSamples (double sampleRate) noexcept
 {
     return juce::jlimit (inputSyncedMinWindowSamples,
                          inputSyncedMaxWindowSamples,
-                         juce::roundToInt (juce::jmax (1.0, sampleRate) * fixedPitchWindowSeconds));
+                         juce::roundToInt (sampleRate * fixedPitchWindowSeconds));
 }
 
 // 入力のピッチに合わせた窓の長さ。周期の 6 倍を 256〜4096 サンプルに収める
 int WindowShifter::getInputSyncedPitchWindowSamples (float inputFrequencyHz, double sampleRate) noexcept
 {
-    if (inputFrequencyHz <= 0.0f || sampleRate <= 1.0)
+    if (inputFrequencyHz <= 0.0f)
         return getFixedPitchWindowSamples (sampleRate);
 
     const auto periodSamples = static_cast<float> (sampleRate) / inputFrequencyHz;
@@ -98,7 +98,7 @@ int WindowShifter::getLimitedPitchWindowSamples (int currentWindowSamples, int t
 // 窓の長さを決めるピッチの平滑化の係数 (ブロックごと)。時定数は 0.15 秒
 float WindowShifter::getWindowPitchSmoothingCoefficient (int samples, double sampleRate) noexcept
 {
-    if (samples <= 0 || sampleRate <= 1.0)
+    if (samples <= 0)
         return 1.0f;
 
     return 1.0f - std::exp (-static_cast<float> (samples)

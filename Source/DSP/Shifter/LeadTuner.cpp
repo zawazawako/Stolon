@@ -7,7 +7,7 @@ namespace voxchord
 // 再生開始前の初期化。シフターの遅延線をここで確保する
 void LeadTuner::prepare (double sampleRate, int maxBlockSize, float hysteresisCents)
 {
-    currentSampleRate = juce::jmax (1.0, sampleRate);
+    currentSampleRate = sampleRate;
     noteHysteresisCents = hysteresisCents;
     shifter.prepare (currentSampleRate, maxBlockSize);
     envelope.setTimes (attackSeconds, releaseSeconds, currentSampleRate);
@@ -117,9 +117,6 @@ LeadTuner::BlockInfo LeadTuner::process (const float* dryInput,
 // 時定数は settleMs / ln(10) になる
 float LeadTuner::getRetuneCoefficient (float tune, double sampleRate) noexcept
 {
-    if (sampleRate <= 1.0)
-        return 1.0f;
-
     const auto safeTune = juce::jlimit (0.0f, 1.0f, tune);
     const auto settleMs = 1.0f + 199.0f * (1.0f - safeTune) * (1.0f - safeTune);
     const auto tauSamples = juce::jmax (1.0f,

@@ -10,7 +10,9 @@ namespace voxchord
 // 再生開始前の初期化。render で使うメモリはここで確保する
 void ChoirEngine::prepare (double sampleRate, int maxBlockSize, const EngineTestSettings& settings)
 {
-    currentSampleRate = juce::jmax (1.0, sampleRate);
+    // レートの範囲はプロセッサの prepareToPlay で確かめている
+    jassert (sampleRate >= 8000.0 && sampleRate <= 768000.0);
+    currentSampleRate = sampleRate;
     testSettings = settings;
 
     // 検出器と Lead Tune
@@ -254,7 +256,7 @@ float ChoirEngine::getGlideCoefficient (float glide, double sampleRate) noexcept
 {
     const auto safeGlide = juce::jlimit (0.0f, 1.0f, glide);
 
-    if (safeGlide <= 0.001f || sampleRate <= 1.0)
+    if (safeGlide <= 0.001f)
         return 1.0f;
 
     const auto glideSeconds = 0.005f + safeGlide * safeGlide * 0.495f;

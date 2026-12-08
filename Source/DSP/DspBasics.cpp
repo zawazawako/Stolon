@@ -4,7 +4,7 @@ namespace voxchord
 {
 float getOnePoleCoefficient (float timeSeconds, double sampleRate) noexcept
 {
-    if (timeSeconds <= 0.0f || sampleRate <= 1.0)
+    if (timeSeconds <= 0.0f)
         return 1.0f;
 
     return 1.0f - std::exp (-1.0f / (timeSeconds * static_cast<float> (sampleRate)));
@@ -17,7 +17,7 @@ void setPeakingFilter (Biquad& filter,
                        float q,
                        double sampleRate) noexcept
 {
-    if (sampleRate <= 1.0 || std::abs (gainDb) < 0.001f)
+    if (std::abs (gainDb) < 0.001f)
     {
         filter.setIdentity();
         return;
@@ -53,7 +53,7 @@ void setHighShelfFilter (Biquad& filter,
                          float q,
                          double sampleRate) noexcept
 {
-    if (sampleRate <= 1.0 || std::abs (gainDb) < 0.001f)
+    if (std::abs (gainDb) < 0.001f)
     {
         filter.setIdentity();
         return;
@@ -91,12 +91,6 @@ void setHighPassFilter (Biquad& filter,
                         float q,
                         double sampleRate) noexcept
 {
-    if (sampleRate <= 1.0)
-    {
-        filter.setIdentity();
-        return;
-    }
-
     const auto safeFrequency = juce::jlimit (20.0f,
                                              static_cast<float> (sampleRate * 0.45),
                                              frequencyHz);
