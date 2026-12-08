@@ -4,23 +4,23 @@
 
 Date: 2026-12-08
 
-Branch: `refactor/readability`. Commits 51e00e6 to 83fbd3e, after 0.7.5. Mechanical refactors delegated to the agent; the version is raised once here, when the user ran the result.
+Branch: `refactor/readability`. Commits 7b84df1 to 14958fc, after 0.7.5. Mechanical refactors delegated to the agent; the version is raised once here, when the user ran the result.
 
 Changes (no intended change in behaviour):
 
-- `render()`: the voice limit is read once, `lastMidiNote` dropped (51e00e6); diagnostics and test hooks moved into three functions (e620146).
-- Removed: the D1 representative-voice diagnostics and their offline tool (772bafe), the Lead Tune fast pitch test setting (d024503), the unreachable Classic harmony path and the per-voice Character delay, which had no effect under PSOLA (2316c62). The `psolaEnabled` parameter ID stays and is ignored.
-- Split: `PitchDetector` (69cf0e1), shared `Biquad` and `Envelope` in `DspBasics` (dd2c321), `WindowShifter` and `LeadTuner` (2114a08), `HarmonyVoice` (80003cf). The process-wide test settings became `EngineTestSettings` (c1112cb). `SimpleChoirEngine` was renamed `ChoirEngine` (91f8781).
-- Source/ grouped into `DSP/`, `DSP/Detector/`, `DSP/Shifter/` and `Standalone/`; includes are written relative to Source/ (dcea79e, 83fbd3e).
-- `STOLON_LTO` option (default ON) so a separate `build-dev` folder can check refactors without link-time optimisation (7221c3c).
+- `render()`: the voice limit is read once, `lastMidiNote` dropped (7b84df1); diagnostics and test hooks moved into three functions (07bf7f4).
+- Removed: the D1 representative-voice diagnostics and their offline tool (e20f483), the Lead Tune fast pitch test setting (5821076), the unreachable Classic harmony path and the per-voice Character delay, which had no effect under PSOLA (c625817). The `psolaEnabled` parameter ID stays and is ignored.
+- Split: `PitchDetector` (58b0f8e), shared `Biquad` and `Envelope` in `DspBasics` (ec4a00c), `WindowShifter` and `LeadTuner` (d30a819), `HarmonyVoice` (590cb0f). The process-wide test settings became `EngineTestSettings` (d9b9255). `SimpleChoirEngine` was renamed `ChoirEngine` (f1b40ef).
+- Source/ grouped into `DSP/`, `DSP/Detector/`, `DSP/Shifter/` and `Standalone/`; includes are written relative to Source/ (b9216e4, 14958fc).
+- `STOLON_LTO` option (default ON) so a separate `build-dev` folder can check refactors without link-time optimisation (0ac8cd7).
 - Unchanged: parameter IDs, plugin codes, saved-state identifiers, latency.
 
 Build status:
 
 - Each commit: `build-dev` (Release, no LTO) built by the agent; `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0; replay outputs (109 files) byte-identical to the previous commit.
-- After dcea79e: full Debug build of Stolon.exe and Stolon.vst3 by the agent. 83fbd3e changes whitespace only.
+- After b9216e4: full Debug build of Stolon.exe and Stolon.vst3 by the agent. 14958fc changes whitespace only.
 
-User verification (2026-12-08, Debug Standalone built from dcea79e):
+User verification (2026-12-08, Debug Standalone built from b9216e4):
 
 - ASIO device and MIDI keyboard connect.
 - Knobs move; no clicks when moved while singing.
@@ -57,9 +57,9 @@ Replay (101 files) against the previous baseline:
 - Output waveforms differ to the end of every file with leading silence. The first mark lands a few samples elsewhere, and each later mark is searched from the previous one, so the whole mark train keeps a different phase within the period. Output RMS is within 0.3 dB; out_peak moves by up to about 2 dB (vib/clean 0.191 -> 0.234). The same dependence on the first mark already existed: it changes with when the singer starts.
 - The post-fix outputs are the new baseline.
 
-Earlier commits on this branch (13e7668 to 0f16de6, version unchanged): `RenderSettings` for `render()`, the copy and mix steps take buffer views, unused code and impossible guards removed, duplicated helpers merged.
+Earlier commits on this branch (5382df1 to 7fa6583, version unchanged): `RenderSettings` for `render()`, the copy and mix steps take buffer views, unused code and impossible guards removed, duplicated helpers merged.
 
-- Release built by the agent; tests Failures: 0; replay outputs identical to the baseline except the sign of zero in 18 samples of `matrix/bleed_m20db_15ms` and `bleed_m30db_15ms` (+0.0 became -0.0, equal under ==). 13e7668 mixes the lead as `dry * (1 - a) + lead * a` instead of `dry + (lead - dry) * a`; with dry and lead both -0 the new form gives -0. Only the bleed runs feed -0 back into the input. The baseline took the new files.
+- Release built by the agent; tests Failures: 0; replay outputs identical to the baseline except the sign of zero in 18 samples of `matrix/bleed_m20db_15ms` and `bleed_m30db_15ms` (+0.0 became -0.0, equal under ==). 5382df1 mixes the lead as `dry * (1 - a) + lead * a` instead of `dry + (lead - dry) * a`; with dry and lead both -0 the new form gives -0. Only the bleed runs feed -0 back into the input. The baseline took the new files.
 
 Build status:
 
@@ -78,18 +78,18 @@ Branch: `refactor/readability`. The user decided that mechanical refactors (comm
 
 Implementation status:
 
-- 98f44be, f3ec418, ba9abe1, 947493a: `processAudioRange()` split into headed blocks; integer-literal `auto` written as `int` (97 places); unused processor accessors removed; parameter getters on one line (range `jlimit` kept); guards for states that cannot occur removed from the processor; peaks read with `getMagnitude`.
-- 5acd118 diagnostics: one `MidiDiagnostics` struct; the engine's `PitchState` is handed to the UI whole under a `SpinLock` (try-lock on the audio thread) instead of 41 atomics; the ratio clamp count and the PSOLA mark counts are cleared only in `prepare()`, so Panic keeps them. User decisions: diagnostics are for development only (not shown in the Release UI), and Panic does not clear them. SPEC updated.
-- c50d2c8 to 678a865: Japanese comments in every file under Source/ (function heads, block headings, reasons not visible in the code). References to the design notes in directions/ and development codes were removed. Old comments that did not match the code were corrected (detector floor 80 Hz, PSOLA mark counts since `prepare()`, PSOLA voiced state, the keyboard's lowest note). SPEC: the first detector self-test pass covers 100-880 Hz.
+- fbf48e0, 8517b42, bdf9128, aecd45e: `processAudioRange()` split into headed blocks; integer-literal `auto` written as `int` (97 places); unused processor accessors removed; parameter getters on one line (range `jlimit` kept); guards for states that cannot occur removed from the processor; peaks read with `getMagnitude`.
+- 125a509 diagnostics: one `MidiDiagnostics` struct; the engine's `PitchState` is handed to the UI whole under a `SpinLock` (try-lock on the audio thread) instead of 41 atomics; the ratio clamp count and the PSOLA mark counts are cleared only in `prepare()`, so Panic keeps them. User decisions: diagnostics are for development only (not shown in the Release UI), and Panic does not clear them. SPEC updated.
+- 601c427 to 7d7022a: Japanese comments in every file under Source/ (function heads, block headings, reasons not visible in the code). References to the design notes in directions/ and development codes were removed. Old comments that did not match the code were corrected (detector floor 80 Hz, PSOLA mark counts since `prepare()`, PSOLA voiced state, the keyboard's lowest note). SPEC: the first detector self-test pass covers 100-880 Hz.
 - Comment-only commits were checked by comparing each file with its previous version once comments and whitespace are removed (identical tokens and preprocessor lines).
 - Unchanged: parameter IDs, plugin codes, DSP results, MIDI handling, latency, saved-state format.
 
 Build status:
 
-- 98f44be to 947493a: Release built by the agent; `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0; replay outputs (101 files) byte-identical to ebdb6e2.
-- 5acd118: Release built by the agent, tests Failures: 0, replay outputs byte-identical. The Debug build ran out of memory and the system stopped it; the Debug tests were not run.
-- 8156242 (2026-12-07 morning, at the user's request): Debug built by the agent with at most two projects at a time. Two zero-byte objects left by the stopped build were deleted first. `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0.
-- 2b0cc9b (same morning): Release built by the agent. Tests Failures: 0; replay outputs (101 files) byte-identical to ebdb6e2. Warnings: the known C4189/C4100 in SimpleChoirDiagnostics.cpp only.
+- fbf48e0 to aecd45e: Release built by the agent; `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0; replay outputs (101 files) byte-identical to 522c31f.
+- 125a509: Release built by the agent, tests Failures: 0, replay outputs byte-identical. The Debug build ran out of memory and the system stopped it; the Debug tests were not run.
+- ba5bf5e (2026-12-07 morning, at the user's request): Debug built by the agent with at most two projects at a time. Two zero-byte objects left by the stopped build were deleted first. `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0.
+- 90c4403 (same morning): Release built by the agent. Tests Failures: 0; replay outputs (101 files) byte-identical to 522c31f. Warnings: the known C4189/C4100 in SimpleChoirDiagnostics.cpp only.
 
 ## 0.7.4 Panic resets the whole processor; readability pass on PluginProcessor.cpp
 
