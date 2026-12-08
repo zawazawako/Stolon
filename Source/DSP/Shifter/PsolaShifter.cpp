@@ -1,6 +1,7 @@
 #include "PsolaShifter.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 
 namespace voxchord
@@ -35,22 +36,23 @@ void PsolaShifter::prepare (double sampleRate,
 {
     sampleRateHz = sampleRate;
 
-    const auto safeMinF0 = std::max (20.0f, minInputF0Hz);
-    const auto safeMinRatio = std::clamp (minPitchRatio, absoluteMinRatio, absoluteMaxRatio);
-    grainCapPeriods = std::clamp (grainCapInputPeriods, 1.0f, 16.0f);
-    rightFactor = std::clamp (rightHalfWidthFactor, 0.25f, 1.0f);
+    // 引数は HarmonyVoice の定数で、この範囲にある。JUCE を使わないファイルなので標準の assert で確かめる
+    assert (minInputF0Hz >= 20.0f);
+    assert (minPitchRatio >= absoluteMinRatio && minPitchRatio <= absoluteMaxRatio);
+    assert (grainCapInputPeriods >= 1.0f && grainCapInputPeriods <= 16.0f);
+    assert (rightHalfWidthFactor >= 0.25f && rightHalfWidthFactor <= 1.0f);
+    grainCapPeriods = grainCapInputPeriods;
+    rightFactor = rightHalfWidthFactor;
 
-    maxPeriodSamples = sampleRateHz / static_cast<double> (safeMinF0);
+    maxPeriodSamples = sampleRateHz / static_cast<double> (minInputF0Hz);
     minPeriodSamples = std::max (8.0, sampleRateHz / 1000.0);
 
-    const auto widestFromRatio = maxPeriodSamples / static_cast<double> (safeMinRatio);
+    const auto widestFromRatio = maxPeriodSamples / static_cast<double> (minPitchRatio);
     const auto widestFromCap = maxPeriodSamples * static_cast<double> (grainCapPeriods);
-    auto widest = std::max (maxPeriodSamples, std::min (widestFromRatio, widestFromCap));
+    const auto widest = std::max (maxPeriodSamples, std::min (widestFromRatio, widestFromCap));
 
-    // リングにはレイテンシの分と粒 1 つ分が入る必要がある。
-    // 極端な設定では粒の幅をここで抑える。その場合は粒の間に隙間ができる
-    const auto ringBudget = static_cast<double> (ringSize) * 0.45;
-    widest = std::min (widest, ringBudget / 4.0);
+    // リングにはレイテンシの分と粒 1 つ分が入る必要がある。プラグインの設定なら 768 kHz でも収まる
+    assert (widest <= static_cast<double> (ringSize) * 0.45 / 4.0);
 
     maxGrainHalfWidth = static_cast<int> (std::ceil (widest));
     searchHalfMax = static_cast<int> (std::ceil (maxPeriodSamples * 0.25));
@@ -99,12 +101,12 @@ void PsolaShifter::reset() noexcept
 
 void PsolaShifter::setTargetPitchRatio (float ratio) noexcept
 {
-    currentRatio = std::clamp (ratio, absoluteMinRatio, absoluteMaxRatio);
+    currentRatio = ratio;
 }
 
 void PsolaShifter::setVoicedAmount (float amount) noexcept
 {
-    voicedTargetAmount = std::clamp (amount, 0.0f, 1.0f);
+    voicedTargetAmount = amount;
 }
 
 void PsolaShifter::setInputPitchHz (float f0Hz) noexcept
@@ -130,7 +132,8 @@ int PsolaShifter::currentGrainHalfWidth() const noexcept
     const auto capped = std::min (periodOut, inputPeriodSamples * static_cast<double> (grainCapPeriods));
     const auto halfWidth = std::max (inputPeriodSamples, capped);
 
-    return std::clamp (static_cast<int> (std::lround (halfWidth)), 8, maxGrainHalfWidth);
+    // 周期は prepare で決めた範囲にあるので、幅は 8〜maxGrainHalfWidth に収まる
+    return static_cast<int> (std::lround (halfWidth));
 }
 
 int PsolaShifter::rightHalfWidthFor (int leftHalfWidth) const noexcept
@@ -317,9 +320,6 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
 // duty か比から補正する。係数は実測で合わせた
 float PsolaShifter::grainGainFor (int leftHalfWidth, int rightHalfWidth, double periodOut) const noexcept
 {
-    if (periodOut <= 1.0)
-        return 1.0f;
-
     const auto duty = static_cast<float> ((leftHalfWidth + rightHalfWidth) / periodOut);
     auto gain = 1.0f;
 

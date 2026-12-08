@@ -58,7 +58,7 @@ public:
                   PsolaMarkRule markRuleToUse = PsolaMarkRule::correlation);
     void reset() noexcept;
 
-    // 比が 1 より大きいと上げる。1/16〜8 に収める。次に置く粒から効く
+    // 比が 1 より大きいと上げる。比は 1/16〜8 (HarmonyVoice が収めている)。次に置く粒から効く
     void setTargetPitchRatio (float ratio) noexcept;
 
     // 検出した入力の基本周波数。0 以下なら前の値を保つ
