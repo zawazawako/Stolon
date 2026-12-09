@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 
@@ -107,10 +108,23 @@ private:
     static constexpr float markReanchorRatio = 1.25f;
     static constexpr double markSlipFraction = 0.1;
 
-    std::vector<float> inputRing;
-    std::vector<float> guideRing; // 入力に約 700 Hz の 1 次ローパスをかけたもの。山の探索に使う
-    std::vector<float> olaRing;
-    std::vector<float> windowSumRing;
+    // reset() からの通し番号で読み書きするリング。添字は通し番号の下位 ringSizePow2 ビット
+    struct Ring
+    {
+        std::vector<float> samples;
+
+        void allocate() { samples.assign (ringSize, 0.0f); }
+        void clear() noexcept { std::fill (samples.begin(), samples.end(), 0.0f); }
+        float& operator[] (std::int64_t position) noexcept { return samples[static_cast<size_t> (position & ringMask)]; }
+        float operator[] (std::int64_t position) const noexcept { return samples[static_cast<size_t> (position & ringMask)]; }
+    };
+
+    // 入力の側
+    Ring inputRing;
+    Ring guideRing; // 入力に約 700 Hz の 1 次ローパスをかけたもの。山の探索に使う
+    // 出力の側。粒を足していき、取り出すときに窓の和で割る
+    Ring outputRing;
+    Ring outputWindowSumRing;
     std::int64_t storedMarks[maxStoredMarks] = {};
     int storedMarkCount = 0;
 
