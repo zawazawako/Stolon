@@ -48,7 +48,7 @@ void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
     guideCoefficient = 1.0f - std::exp (static_cast<float> (-2.0 * kPi * 700.0 / sampleRateHz));
 
     // 有声と無声のクロスフェードは約 15 ms
-    voiced.coefficient = 1.0f - std::exp (static_cast<float> (-1.0 / (0.015 * sampleRateHz)));
+    voicedSmoothingCoefficient = 1.0f - std::exp (static_cast<float> (-1.0 / (0.015 * sampleRateHz)));
 
     markRule = markRuleToUse;
 
@@ -65,8 +65,11 @@ void PsolaShifter::reset() noexcept
     outputWindowSumRing.clear();
 
     guideState = 0.0f;
-    levelMatcher.reset();
-    voiced.reset();
+    agcInputEnergy = 0.0f;
+    agcOutputEnergy = 0.0f;
+    agcGain = 1.0f;
+    voicedTargetAmount = 1.0f;
+    voicedSmoothedAmount = 1.0f;
     storedMarkCount = 0;
     inputPeriodSamples = 0.0;
     writePos = 0;
@@ -81,7 +84,7 @@ void PsolaShifter::setTargetPitchRatio (float ratio) noexcept
 
 void PsolaShifter::setVoicedAmount (float amount) noexcept
 {
-    voiced.target = amount;
+    voicedTargetAmount = amount;
 }
 
 void PsolaShifter::setInputPitchHz (float f0Hz) noexcept
@@ -438,33 +441,27 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
         // 無声の間は、同じ遅れの dry にクロスフェードする。子音や息のピッチは変えない。
         // 音量の正規化のゲインはピッチを変えた側にだけかける
         const auto dryDelayed = inputRing[emitPosition];
-        const auto voicedAmount = voiced.next();
-        output[i] = shifted * levelMatcher.gain * voicedAmount
-                  + dryDelayed * (1.0f - voicedAmount);
+        voicedSmoothedAmount += voicedSmoothingCoefficient * (voicedTargetAmount - voicedSmoothedAmount);
+        output[i] = shifted * agcGain * voicedSmoothedAmount
+                  + dryDelayed * (1.0f - voicedSmoothedAmount);
     }
 
-    // 無声の間は音量の正規化を止める。子音の音量で有声のゲインを動かさないため
-    if (numSamples > 0 && voiced.target > 0.5f)
-        levelMatcher.update (blockInputEnergy, blockOutputEnergy, numSamples, sampleRateHz);
-}
-
-// ブロックのエネルギーを時定数約 250 ms で平滑化し、ゲインを入力と同じ RMS になる値に近づける。
-// 出力のエネルギーはゲインをかける前に測る開ループなので、ポンピングしない
-void PsolaShifter::LevelMatcher::update (float blockInputEnergy,
-                                         float blockOutputEnergy,
-                                         int numSamples,
-                                         double sampleRate) noexcept
-{
-    const auto n = static_cast<float> (numSamples);
-    const auto alpha = 1.0f - std::exp (-n / (0.25f * static_cast<float> (sampleRate)));
-
-    inputEnergy += alpha * (blockInputEnergy / n - inputEnergy);
-    outputEnergy += alpha * (blockOutputEnergy / n - outputEnergy);
-
-    if (inputEnergy > 1.0e-8f)
+    // 遅い音量の正規化。ブロックのエネルギーを時定数約 250 ms で平滑化し、ゲインを入力と同じ RMS になる値に近づける。
+    // 出力のエネルギーはゲインをかける前に測る開ループなので、ポンピングしない。
+    // 無声の間は止める。子音の音量で有声のゲインを動かさないため
+    if (numSamples > 0 && voicedTargetAmount > 0.5f)
     {
-        const auto target = std::clamp (std::sqrt (inputEnergy / std::max (outputEnergy, 1.0e-12f)), 0.5f, 2.8f);
-        gain += alpha * (target - gain);
+        const auto n = static_cast<float> (numSamples);
+        const auto alpha = 1.0f - std::exp (-n / (0.25f * static_cast<float> (sampleRateHz)));
+
+        agcInputEnergy += alpha * (blockInputEnergy / n - agcInputEnergy);
+        agcOutputEnergy += alpha * (blockOutputEnergy / n - agcOutputEnergy);
+
+        if (agcInputEnergy > 1.0e-8f)
+        {
+            const auto target = std::clamp (std::sqrt (agcInputEnergy / std::max (agcOutputEnergy, 1.0e-12f)), 0.5f, 2.8f);
+            agcGain += alpha * (target - agcGain);
+        }
     }
 }
 
