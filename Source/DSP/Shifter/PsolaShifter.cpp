@@ -254,48 +254,14 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
         || writePos - (previousMark - length) >= static_cast<std::int64_t> (ringSize) / 2)
         return -1;
 
-    // 候補: ガイドの極大のうち高いもの maxMarkCandidates 個を、高い順に並べて持つ
-    std::int64_t candidates[maxMarkCandidates] = {};
-    float heights[maxMarkCandidates] = {};
-    int count = 0;
+    const auto peaks = highestGuidePeaks (guess, searchHalf);
 
-    for (std::int64_t p = guess - searchHalf + 1; p < guess + searchHalf; ++p)
-    {
-        const auto value = guideRing[p];
-
-        if (! (value >= guideRing[p - 1] && value > guideRing[p + 1]))
-            continue;
-
-        if (count < maxMarkCandidates)
-            ++count;
-        else if (value <= heights[maxMarkCandidates - 1])
-            continue;
-
-        auto slot = count - 1;
-
-        while (slot > 0 && heights[slot - 1] < value)
-        {
-            heights[slot] = heights[slot - 1];
-            candidates[slot] = candidates[slot - 1];
-            --slot;
-        }
-
-        heights[slot] = value;
-        candidates[slot] = p;
-    }
-
-    if (count == 0)
+    if (peaks.count == 0)
         return -1;
 
-    // 基準: 前の印の直前 1 周期のエネルギー
+    // 基準: 前の印の直前 1 周期
     const auto referenceStart = previousMark - length;
-    auto referenceEnergy = 0.0;
-
-    for (int k = 0; k < length; ++k)
-    {
-        const auto a = static_cast<double> (inputRing[referenceStart + k]);
-        referenceEnergy += a * a;
-    }
+    const auto referenceEnergy = inputEnergy (referenceStart, length);
 
     if (referenceEnergy <= 1.0e-12)
         return -1;
@@ -305,30 +271,15 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     auto bestHeight = 0.0f;
     auto bestScore = -2.0;
 
-    for (int c = 0; c < count; ++c)
+    for (int c = 0; c < peaks.count; ++c)
     {
-        const auto candidateStart = candidates[c] - length;
-        auto cross = 0.0;
-        auto energy = 0.0;
-
-        for (int k = 0; k < length; ++k)
-        {
-            const auto a = static_cast<double> (inputRing[referenceStart + k]);
-            const auto b = static_cast<double> (inputRing[candidateStart + k]);
-            cross += a * b;
-            energy += b * b;
-        }
-
-        if (energy <= 1.0e-12)
-            continue;
-
-        const auto score = cross / std::sqrt (referenceEnergy * energy);
+        const auto score = normalizedCorrelation (referenceStart, referenceEnergy, peaks.positions[c] - length, length);
 
         if (score > bestScore)
         {
             bestScore = score;
-            best = candidates[c];
-            bestHeight = heights[c];
+            best = peaks.positions[c];
+            bestHeight = peaks.heights[c];
         }
     }
 
@@ -338,10 +289,82 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     // 相関だけでは、音の頭などで低い山に乗った印が音の終わりまでそこに残る。録音では安定した印の 8 % だった。
     // 最も高い山がはっきり高ければそちらに移る。高さが近ければ相関の高いほうを保つ。
     // 移った後は最も高い山が最も相関も高くなるので、元には戻らない
-    if (best != candidates[0] && heights[0] >= markReanchorRatio * bestHeight)
-        return candidates[0];
+    if (best != peaks.positions[0] && peaks.heights[0] >= markReanchorRatio * bestHeight)
+        return peaks.positions[0];
 
     return best;
+}
+
+// 探索の範囲にあるガイドの極大のうち高いもの maxMarkCandidates 個を、高い順に返す
+PsolaShifter::GuidePeaks PsolaShifter::highestGuidePeaks (std::int64_t guess, int searchHalf) const noexcept
+{
+    GuidePeaks peaks;
+
+    for (std::int64_t p = guess - searchHalf + 1; p < guess + searchHalf; ++p)
+    {
+        const auto value = guideRing[p];
+
+        if (! (value >= guideRing[p - 1] && value > guideRing[p + 1]))
+            continue;
+
+        if (peaks.count < maxMarkCandidates)
+            ++peaks.count;
+        else if (value <= peaks.heights[maxMarkCandidates - 1])
+            continue;
+
+        // 挿入ソート。低い山を 1 つずつ後ろにずらす
+        auto slot = peaks.count - 1;
+
+        while (slot > 0 && peaks.heights[slot - 1] < value)
+        {
+            peaks.heights[slot] = peaks.heights[slot - 1];
+            peaks.positions[slot] = peaks.positions[slot - 1];
+            --slot;
+        }
+
+        peaks.heights[slot] = value;
+        peaks.positions[slot] = p;
+    }
+
+    return peaks;
+}
+
+// 入力の start から length サンプルのエネルギー
+double PsolaShifter::inputEnergy (std::int64_t start, int length) const noexcept
+{
+    auto energy = 0.0;
+
+    for (int k = 0; k < length; ++k)
+    {
+        const auto a = static_cast<double> (inputRing[start + k]);
+        energy += a * a;
+    }
+
+    return energy;
+}
+
+// 入力の candidateStart からの length サンプルと基準との正規化相関。
+// 候補のエネルギーがほぼ 0 なら、どの相関 (-1〜1) にも負ける -2 を返す
+double PsolaShifter::normalizedCorrelation (std::int64_t referenceStart,
+                                            double referenceEnergy,
+                                            std::int64_t candidateStart,
+                                            int length) const noexcept
+{
+    auto cross = 0.0;
+    auto energy = 0.0;
+
+    for (int k = 0; k < length; ++k)
+    {
+        const auto a = static_cast<double> (inputRing[referenceStart + k]);
+        const auto b = static_cast<double> (inputRing[candidateStart + k]);
+        cross += a * b;
+        energy += b * b;
+    }
+
+    if (energy <= 1.0e-12)
+        return -2.0;
+
+    return cross / std::sqrt (referenceEnergy * energy);
 }
 
 // 粒ごとの音量の補正。下げたときの粒の隙間 (duty < 1) と、上げたときに倍音がまばらになることで wet の RMS が下がる。
