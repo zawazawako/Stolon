@@ -23,27 +23,14 @@ const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept
 }
 
 // 粒の最大幅とレイテンシを最悪の値から決め、リングを確保する
-void PsolaShifter::prepare (double sampleRate,
-                            float minInputF0Hz,
-                            float minPitchRatio,
-                            float grainCapInputPeriods,
-                            float rightHalfWidthFactor,
-                            PsolaMarkRule markRuleToUse)
+void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
 {
     sampleRateHz = sampleRate;
-
-    // 引数は HarmonyVoice の定数で、この範囲にある。JUCE を使わないファイルなので標準の assert で確かめる
-    assert (minInputF0Hz >= 20.0f);
-    assert (minPitchRatio >= absoluteMinRatio && minPitchRatio <= absoluteMaxRatio);
-    assert (grainCapInputPeriods >= 1.0f && grainCapInputPeriods <= 16.0f);
-    assert (rightHalfWidthFactor >= 0.25f && rightHalfWidthFactor <= 1.0f);
-    grainCapPeriods = grainCapInputPeriods;
-    rightFactor = rightHalfWidthFactor;
 
     maxPeriodSamples = sampleRateHz / static_cast<double> (minInputF0Hz);
     minPeriodSamples = std::max (8.0, sampleRateHz / 1000.0);
 
-    const auto widestFromRatio = maxPeriodSamples / static_cast<double> (minPitchRatio);
+    const auto widestFromRatio = maxPeriodSamples / static_cast<double> (absoluteMinRatio);
     const auto widestFromCap = maxPeriodSamples * static_cast<double> (grainCapPeriods);
     const auto widest = std::max (maxPeriodSamples, std::min (widestFromRatio, widestFromCap));
 
@@ -53,7 +40,7 @@ void PsolaShifter::prepare (double sampleRate,
     maxGrainHalfWidth = static_cast<int> (std::ceil (widest));
     searchHalfMax = static_cast<int> (std::ceil (maxPeriodSamples * 0.25));
     latencySamples = maxGrainHalfWidth
-                   + static_cast<int> (std::ceil (rightFactor * static_cast<float> (maxGrainHalfWidth)))
+                   + static_cast<int> (std::ceil (rightHalfWidthFactor * static_cast<float> (maxGrainHalfWidth)))
                    + static_cast<int> (std::ceil (maxPeriodSamples * 0.5)) + 64;
 
     inputRing.allocate();
@@ -419,7 +406,7 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
 void PsolaShifter::placeReadyGrains() noexcept
 {
     const auto leftHalfWidth = currentGrainHalfWidth();
-    const auto rightHalfWidth = std::max (8, static_cast<int> (std::lround (rightFactor * static_cast<float> (leftHalfWidth))));
+    const auto rightHalfWidth = std::max (8, static_cast<int> (std::lround (rightHalfWidthFactor * static_cast<float> (leftHalfWidth))));
 
     // 粒の全体が書き込み済みになった印だけが置ける。待つのは右半分だけ (mark + Hr < writePos)。
     // 合成の印は最も近い印が置けるようになるのを待たず、置ける印のうち最も近いものを使う。

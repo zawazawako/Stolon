@@ -73,13 +73,6 @@ private:
     static constexpr float silenceThreshold = 0.0001f; // エンベロープがこれ以下になった声部を止める
     static constexpr float baseGain = 0.45f;
 
-    // PSOLA の設定
-    // 入力の f0 の下限を 90 Hz として遅れを決める。44.1 kHz で wet の遅れは約 23.7 ms
-    // 窓の右半分 (未来側) を左半分の 0.5 倍にして遅れを短くする
-    static constexpr float psolaMinF0Hz = 90.0f;
-    static constexpr float psolaRightHalfFactor = 0.5f;
-    static constexpr float psolaGrainCapPeriods = 1.0f; // 粒の半幅の上限を入力の 1 周期にする低遅延のモード
-
     PsolaShifter shifter;
     float targetRatio = 1.0f;
     float currentRatio = 1.0f;

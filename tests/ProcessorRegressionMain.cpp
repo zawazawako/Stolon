@@ -1209,7 +1209,7 @@ std::vector<float> makeSyntheticVowel (double f0, const SyntheticVowel& v, doubl
 double markSlipPercent (const std::vector<float>& input, double f0, double rate, voxchord::PsolaMarkRule rule)
 {
     voxchord::PsolaShifter shifter;
-    shifter.prepare (rate, 90.0f, 1.0f / 16.0f, 1.0f, 0.5f, rule); // HarmonyVoice psolaMinF0Hz, minPitchRatio, psolaGrainCapPeriods, psolaRightHalfFactor
+    shifter.prepare (rate, rule);
     shifter.setTargetPitchRatio (1.5f);
     shifter.setVoicedAmount (1.0f);
 
@@ -1242,7 +1242,7 @@ void psolaLongSilenceOnset()
     constexpr double rate = 48000.0;
     constexpr int block = 512;
     voxchord::PsolaShifter shifter;
-    shifter.prepare (rate, 90.0f, 1.0f / 16.0f, 1.0f, 0.5f); // the plugin's PSOLA settings
+    shifter.prepare (rate);
     shifter.setTargetPitchRatio (1.5f);
     shifter.setVoicedAmount (1.0f);
 

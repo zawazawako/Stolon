@@ -50,13 +50,7 @@ struct PsolaMarkStats
 class PsolaShifter final
 {
 public:
-    // minInputF0Hz と minPitchRatio はレイテンシを決める最悪の値。grainCapInputPeriods は上の cap
-    void prepare (double sampleRate,
-                  float minInputF0Hz,
-                  float minPitchRatio,
-                  float grainCapInputPeriods,
-                  float rightHalfWidthFactor = 1.0f,
-                  PsolaMarkRule markRuleToUse = PsolaMarkRule::correlation);
+    void prepare (double sampleRate, PsolaMarkRule markRuleToUse = PsolaMarkRule::correlation);
     void reset() noexcept;
 
     // 比が 1 より大きいと上げる。比は 1/16〜8 (HarmonyVoice が収めている)。次に置く粒から効く
@@ -98,6 +92,14 @@ private:
     static constexpr int maxStoredMarks = 16;
     static constexpr float absoluteMinRatio = 1.0f / 16.0f;
     static constexpr float absoluteMaxRatio = 8.0f;
+
+    // 粒の幅とレイテンシの設定 (B50)。44.1 kHz で wet の遅れは約 23.7 ms
+    // - 入力の f0 の下限を 90 Hz として、最長の周期を決める
+    // - 粒の半幅の上限は入力の 1 周期 (cap)。1 より大きくすると、元の周期が出力に戻って音程が揺れた (0.3.2)
+    // - 窓の右半分 (未来側) を左半分の 0.5 倍にして遅れを短くする
+    static constexpr float minInputF0Hz = 90.0f;
+    static constexpr float grainCapPeriods = 1.0f;
+    static constexpr float rightHalfWidthFactor = 0.5f;
 
     // 分析の印を相関で選ぶときの定数。値は 2026-11-30 の録音 (テイクと音の組が 106) で決めた
     // - 候補 4 つ: 制限なしと同じ結果。2 つではずれが 2 % を超える組が 2 つ残った。
@@ -159,8 +161,6 @@ private:
     double minPeriodSamples = 32.0;
     double maxPeriodSamples = 512.0;
     float currentRatio = 1.0f;
-    float grainCapPeriods = 8.0f;
-    float rightFactor = 1.0f;
     float guideCoefficient = 0.1f;
     float guideState = 0.0f;
 

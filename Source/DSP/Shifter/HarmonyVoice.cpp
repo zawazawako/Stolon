@@ -11,7 +11,7 @@ void HarmonyVoice::prepare (int slotIndex, double sampleRate, PsolaMarkRule mark
     slot = slotIndex;
     currentSampleRate = sampleRate;
     envelope.setTimes (attackSeconds, releaseSeconds, sampleRate);
-    shifter.prepare (sampleRate, psolaMinF0Hz, minPitchRatio, psolaGrainCapPeriods, psolaRightHalfFactor, markRule);
+    shifter.prepare (sampleRate, markRule);
     reset();
 }
 
