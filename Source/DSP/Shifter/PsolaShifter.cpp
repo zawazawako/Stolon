@@ -3,17 +3,13 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
 
 namespace voxchord
 {
 namespace
 {
     constexpr double kPi = 3.14159265358979323846;
-
-    inline std::int64_t absDistance (std::int64_t a, std::int64_t b) noexcept
-    {
-        return a > b ? a - b : b - a;
-    }
 } // namespace
 
 const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept
@@ -164,7 +160,7 @@ void PsolaShifter::finalizeAnalysisMarksUpTo() noexcept
 
         ++markStats.marks;
 
-        if (static_cast<double> (absDistance (best, guess)) > markSlipFraction * inputPeriodSamples)
+        if (static_cast<double> (std::abs (best - guess)) > markSlipFraction * inputPeriodSamples)
             ++markStats.slips;
 
         // 新しい印を足す。いっぱいなら最も古い印を捨てる
@@ -407,11 +403,11 @@ void PsolaShifter::placeReadyGrains() noexcept
         const auto synthesisMark = static_cast<std::int64_t> (std::llround (nextSynthMark));
 
         auto nearest = storedMarks[0];
-        auto nearestDistance = absDistance (nearest, synthesisMark);
+        auto nearestDistance = std::abs (nearest - synthesisMark);
 
         for (int i = 1; i < placeableCount; ++i)
         {
-            const auto distance = absDistance (storedMarks[i], synthesisMark);
+            const auto distance = std::abs (storedMarks[i] - synthesisMark);
 
             if (distance < nearestDistance)
             {

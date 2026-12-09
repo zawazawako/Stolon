@@ -70,8 +70,6 @@ public:
 
     void processBlock (const float* input, float* output, int numSamples) noexcept;
 
-    int getLatencySamples() const noexcept { return latencySamples; }
-
     // 診断
     const PsolaMarkStats& getMarkStats() const noexcept { return markStats; }
     void resetMarkStats() noexcept { markStats = {}; }
