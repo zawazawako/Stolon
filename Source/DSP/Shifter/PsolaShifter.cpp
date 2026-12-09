@@ -341,6 +341,7 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
     const auto invRight = 1.0f / static_cast<float> (rightHalfWidth);
     const auto baseIndex = static_cast<std::int64_t> (std::floor (synthMark));
     const auto fraction = static_cast<float> (synthMark - static_cast<double> (baseIndex));
+    const auto sourceFraction = 1.0f - fraction; // (analysisMark + k) - sourceFloor
 
     for (int j = -leftHalfWidth; j <= rightHalfWidth + 1; ++j)
     {
@@ -358,7 +359,6 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
         const auto invHalfWidth = k <= 0.0f ? invLeft : invRight;
         const auto window = 0.5f + 0.5f * std::cos (static_cast<float> (kPi) * k * invHalfWidth);
 
-        const auto sourceFraction = 1.0f - fraction; // (analysisMark + k) - sourceFloor
         const auto s0 = inputRing[static_cast<size_t> (sourceFloor & ringMask)];
         const auto s1 = inputRing[static_cast<size_t> ((sourceFloor + 1) & ringMask)];
         const auto sample = s0 + (s1 - s0) * sourceFraction;
@@ -395,6 +395,7 @@ void PsolaShifter::placeReadyGrains() noexcept
         nextSynthMark = static_cast<double> (newestPlaceable);
 
     const auto periodOut = std::max (2.0, inputPeriodSamples / static_cast<double> (currentRatio));
+    const auto gain = grainGainFor (leftHalfWidth, rightHalfWidth, periodOut); // この呼び出しで置く粒はすべて同じ幅と比
 
     // P ではなく P/2 で止める。どの合成の印にも半周期以内に置ける印があり、粒の中身の遅れが平均 0 になる
     while (nextSynthMark <= static_cast<double> (newestPlaceable) + inputPeriodSamples * 0.5)
@@ -416,7 +417,6 @@ void PsolaShifter::placeReadyGrains() noexcept
             }
         }
 
-        const auto gain = grainGainFor (leftHalfWidth, rightHalfWidth, periodOut);
         placeGrain (nearest, nextSynthMark, leftHalfWidth, rightHalfWidth, gain);
         nextSynthMark += periodOut;
     }
