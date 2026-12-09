@@ -125,8 +125,21 @@ private:
     // 出力の側。粒を足していき、取り出すときに窓の和で割る
     Ring outputRing;
     Ring outputWindowSumRing;
-    std::int64_t storedMarks[maxStoredMarks] = {};
-    int storedMarkCount = 0;
+
+    // 確定した分析の印。古い順に最大 maxStoredMarks 個
+    struct MarkHistory
+    {
+        std::int64_t positions[maxStoredMarks] = {};
+        int count = 0;
+
+        void clear() noexcept { count = 0; }
+        void push (std::int64_t mark) noexcept; // いっぱいなら最も古い印を捨てる
+        std::int64_t latest() const noexcept { return count > 0 ? positions[count - 1] : -1; } // なければ -1
+        int countPlaceable (int rightHalfWidth, std::int64_t writePos) const noexcept;
+        std::int64_t nearestPlaceable (std::int64_t position, int placeableCount) const noexcept;
+    };
+
+    MarkHistory analysisMarks;
 
     double sampleRateHz = 44100.0;
     double inputPeriodSamples = 0.0;   // 最初に有声のピッチが来るまで 0
