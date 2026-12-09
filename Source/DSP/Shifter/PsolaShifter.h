@@ -163,14 +163,33 @@ private:
     float rightFactor = 1.0f;
     float guideCoefficient = 0.1f;
     float guideState = 0.0f;
+
     // 遅い音量の正規化 (約 250 ms)。wet の RMS を入力の RMS に合わせる。
     // 暗い声を高く上げたときのように、素材によって変わる音量の低下を補う。粒ごとの固定のゲインは別にかける
-    float agcInputEnergy = 0.0f;
-    float agcOutputEnergy = 0.0f;
-    float agcGain = 1.0f;
-    float voicedTargetAmount = 1.0f;
-    float voicedSmoothedAmount = 1.0f;
-    float voicedSmoothingCoefficient = 0.01f;
+    struct LevelMatcher
+    {
+        float inputEnergy = 0.0f;
+        float outputEnergy = 0.0f;
+        float gain = 1.0f;
+
+        void reset() noexcept { inputEnergy = 0.0f; outputEnergy = 0.0f; gain = 1.0f; }
+        void update (float blockInputEnergy, float blockOutputEnergy, int numSamples, double sampleRate) noexcept;
+    };
+
+    // 有声と無声のクロスフェードの量。1 で wet だけ、0 で同じ遅れの dry だけ
+    struct VoicedCrossfade
+    {
+        float target = 1.0f;
+        float smoothed = 1.0f;
+        float coefficient = 0.01f;
+
+        void reset() noexcept { target = 1.0f; smoothed = 1.0f; }
+        float next() noexcept { smoothed += coefficient * (target - smoothed); return smoothed; } // 1 サンプル進める
+    };
+
+    LevelMatcher levelMatcher;
+    VoicedCrossfade voiced;
+
     int maxGrainHalfWidth = 0;
     int searchHalfMax = 0;
     int latencySamples = 0;
