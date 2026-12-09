@@ -92,7 +92,6 @@ void PsolaShifter::reset() noexcept
     writePos = 0;
     nextMarkGuess = -1.0;
     nextSynthMark = -1.0;
-    lastAnalysisMark = -1;
 }
 
 void PsolaShifter::setTargetPitchRatio (float ratio) noexcept
@@ -176,7 +175,6 @@ void PsolaShifter::finalizeReadyMarks() noexcept
             storedMarks[maxStoredMarks - 1] = best;
         }
 
-        lastAnalysisMark = best;
         nextMarkGuess = static_cast<double> (best) + inputPeriodSamples;
     }
 }
@@ -213,12 +211,13 @@ std::int64_t PsolaShifter::strongestGuidePeak (std::int64_t guess, int searchHal
 std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept
 {
     const auto length = static_cast<int> (std::lround (inputPeriodSamples));
+    const auto previousMark = storedMarkCount > 0 ? storedMarks[storedMarkCount - 1] : std::int64_t { -1 };
 
     // 前の印がない、比べる過去が足りない、前の印がリングに残っていない
-    if (lastAnalysisMark < 0 || length < 2
-        || lastAnalysisMark - length < 0
+    if (previousMark < 0 || length < 2
+        || previousMark - length < 0
         || guess - searchHalf - length < 0
-        || writePos - (lastAnalysisMark - length) >= static_cast<std::int64_t> (ringSize) / 2)
+        || writePos - (previousMark - length) >= static_cast<std::int64_t> (ringSize) / 2)
         return -1;
 
     // 候補: ガイドの極大のうち高いもの maxMarkCandidates 個を、高い順に並べて持つ
@@ -256,7 +255,7 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
         return -1;
 
     // 基準: 前の印の直前 1 周期のエネルギー
-    const auto referenceStart = lastAnalysisMark - length;
+    const auto referenceStart = previousMark - length;
     auto referenceEnergy = 0.0;
 
     for (int k = 0; k < length; ++k)

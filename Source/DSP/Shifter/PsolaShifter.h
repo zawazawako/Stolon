@@ -139,7 +139,6 @@ private:
     std::int64_t writePos = 0;         // 書き込んだサンプルの数
     double nextMarkGuess = -1.0;       // 次の分析の印の予測位置
     double nextSynthMark = -1.0;       // 次の合成の印の位置
-    std::int64_t lastAnalysisMark = -1; // 直前に確定した分析の印。-1 はなし
     PsolaMarkRule markRule = PsolaMarkRule::correlation;
     PsolaMarkStats markStats;
 };
