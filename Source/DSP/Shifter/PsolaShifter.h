@@ -76,11 +76,11 @@ public:
 
 private:
     void onSampleWritten() noexcept;
-    void finalizeAnalysisMarksUpTo() noexcept;
+    void finalizeReadyMarks() noexcept;
     std::int64_t strongestGuidePeak (std::int64_t guess, int searchHalf) const noexcept;
     std::int64_t bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept;
     void placeReadyGrains() noexcept;
-    void placeGrain (std::int64_t analysisMark, double synthesisMark,
+    void placeGrain (std::int64_t analysisMark, double synthMark,
                      int leftHalfWidth, int rightHalfWidth, float gain) noexcept;
     int currentGrainHalfWidth() const noexcept;
     int rightHalfWidthFor (int leftHalfWidth) const noexcept;

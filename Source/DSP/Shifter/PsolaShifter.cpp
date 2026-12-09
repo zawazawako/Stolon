@@ -138,7 +138,7 @@ int PsolaShifter::rightHalfWidthFor (int leftHalfWidth) const noexcept
 }
 
 // 探索の範囲が書き込み済みになった分析の印を確定し、storedMarks に足す
-void PsolaShifter::finalizeAnalysisMarksUpTo() noexcept
+void PsolaShifter::finalizeReadyMarks() noexcept
 {
     const auto searchHalf = std::clamp (static_cast<int> (inputPeriodSamples * 0.25), 2, searchHalfMax);
 
@@ -328,7 +328,7 @@ float PsolaShifter::grainGainFor (int leftHalfWidth, int rightHalfWidth, double 
 }
 
 void PsolaShifter::placeGrain (std::int64_t analysisMark,
-                               double synthesisMark,
+                               double synthMark,
                                int leftHalfWidth,
                                int rightHalfWidth,
                                float gain) noexcept
@@ -339,8 +339,8 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
     // 窓と中身はどちらも小数のずれの位置で求め、中身は線形補間する
     const auto invLeft = 1.0f / static_cast<float> (leftHalfWidth);
     const auto invRight = 1.0f / static_cast<float> (rightHalfWidth);
-    const auto baseIndex = static_cast<std::int64_t> (std::floor (synthesisMark));
-    const auto fraction = static_cast<float> (synthesisMark - static_cast<double> (baseIndex));
+    const auto baseIndex = static_cast<std::int64_t> (std::floor (synthMark));
+    const auto fraction = static_cast<float> (synthMark - static_cast<double> (baseIndex));
 
     for (int j = -leftHalfWidth; j <= rightHalfWidth + 1; ++j)
     {
@@ -400,14 +400,14 @@ void PsolaShifter::placeReadyGrains() noexcept
     while (nextSynthMark <= static_cast<double> (newestPlaceable) + inputPeriodSamples * 0.5)
     {
         // 置ける印のうち合成の印に最も近いもの
-        const auto synthesisMark = static_cast<std::int64_t> (std::llround (nextSynthMark));
+        const auto roundedSynthMark = static_cast<std::int64_t> (std::llround (nextSynthMark));
 
         auto nearest = storedMarks[0];
-        auto nearestDistance = std::abs (nearest - synthesisMark);
+        auto nearestDistance = std::abs (nearest - roundedSynthMark);
 
         for (int i = 1; i < placeableCount; ++i)
         {
-            const auto distance = std::abs (storedMarks[i] - synthesisMark);
+            const auto distance = std::abs (storedMarks[i] - roundedSynthMark);
 
             if (distance < nearestDistance)
             {
@@ -436,7 +436,7 @@ void PsolaShifter::onSampleWritten() noexcept
         nextMarkGuess = static_cast<double> (std::max (earliest, writePos - (searchHalfMax + 2)));
     }
 
-    finalizeAnalysisMarksUpTo();
+    finalizeReadyMarks();
     placeReadyGrains();
 }
 
