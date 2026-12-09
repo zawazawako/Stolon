@@ -67,7 +67,7 @@ void PsolaShifter::reset() noexcept
     guideState = 0.0f;
     levelMatcher.reset();
     voiced.reset();
-    analysisMarks.clear();
+    storedMarkCount = 0;
     inputPeriodSamples = 0.0;
     writePos = 0;
     nextMarkGuess = -1.0;
@@ -100,7 +100,7 @@ void PsolaShifter::setInputPitchHz (float f0Hz) noexcept
     inputPeriodSamples = period;
 }
 
-// 探索の範囲が書き込み済みになった分析の印を確定し、analysisMarks に足す
+// 探索の範囲が書き込み済みになった分析の印を確定し、storedMarks に足す
 void PsolaShifter::finalizeReadyMarks() noexcept
 {
     // P は prepare で決めた最長の周期以下なので、searchHalfMax を超えない
@@ -127,54 +127,21 @@ void PsolaShifter::finalizeReadyMarks() noexcept
         if (static_cast<double> (std::abs (best - guess)) > markSlipFraction * inputPeriodSamples)
             ++markStats.slips;
 
-        analysisMarks.push (best);
+        // 新しい印を足す。いっぱいなら最も古い印を捨てる
+        if (storedMarkCount < maxStoredMarks)
+        {
+            storedMarks[storedMarkCount++] = best;
+        }
+        else
+        {
+            for (int i = 1; i < maxStoredMarks; ++i)
+                storedMarks[i - 1] = storedMarks[i];
+
+            storedMarks[maxStoredMarks - 1] = best;
+        }
+
         nextMarkGuess = static_cast<double> (best) + inputPeriodSamples;
     }
-}
-
-void PsolaShifter::MarkHistory::push (std::int64_t mark) noexcept
-{
-    if (count < maxStoredMarks)
-    {
-        positions[count++] = mark;
-        return;
-    }
-
-    for (int i = 1; i < maxStoredMarks; ++i)
-        positions[i - 1] = positions[i];
-
-    positions[maxStoredMarks - 1] = mark;
-}
-
-// 右半分まで書き込み済みの印の数。印は古い順に並ぶので、新しい側から除いていく
-int PsolaShifter::MarkHistory::countPlaceable (int rightHalfWidth, std::int64_t writePos) const noexcept
-{
-    auto placeable = count;
-
-    while (placeable > 0 && positions[placeable - 1] + rightHalfWidth >= writePos)
-        --placeable;
-
-    return placeable;
-}
-
-// 置ける印 (古いほうから placeableCount 個) のうち position に最も近いもの。距離が同じなら古いほう
-std::int64_t PsolaShifter::MarkHistory::nearestPlaceable (std::int64_t position, int placeableCount) const noexcept
-{
-    auto nearest = positions[0];
-    auto nearestDistance = std::abs (nearest - position);
-
-    for (int i = 1; i < placeableCount; ++i)
-    {
-        const auto distance = std::abs (positions[i] - position);
-
-        if (distance < nearestDistance)
-        {
-            nearestDistance = distance;
-            nearest = positions[i];
-        }
-    }
-
-    return nearest;
 }
 
 // 探索の範囲でガイドが最大になる位置。0.6.9 より前の規則で、相関が使えないときに使う
@@ -209,7 +176,7 @@ std::int64_t PsolaShifter::strongestGuidePeak (std::int64_t guess, int searchHal
 std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept
 {
     const auto length = static_cast<int> (std::lround (inputPeriodSamples));
-    const auto previousMark = analysisMarks.latest();
+    const auto previousMark = storedMarkCount > 0 ? storedMarks[storedMarkCount - 1] : std::int64_t { -1 };
 
     // 前の印がない、比べる過去が足りない、前の印がリングに残っていない
     if (previousMark < 0 || length < 2
@@ -397,12 +364,15 @@ void PsolaShifter::placeReadyGrains() noexcept
     // 粒の全体が書き込み済みになった印だけが置ける。待つのは右半分だけ (mark + Hr < writePos)。
     // 合成の印は最も近い印が置けるようになるのを待たず、置ける印のうち最も近いものを使う。
     // 下のループを P/2 で止めるので、その印は合成の印から半周期以内にある
-    const auto placeableCount = analysisMarks.countPlaceable (rightHalfWidth, writePos);
+    auto placeableCount = storedMarkCount;
+
+    while (placeableCount > 0 && storedMarks[placeableCount - 1] + rightHalfWidth >= writePos)
+        --placeableCount;
 
     if (placeableCount == 0)
         return;
 
-    const auto newestPlaceable = analysisMarks.positions[placeableCount - 1];
+    const auto newestPlaceable = storedMarks[placeableCount - 1];
 
     if (nextSynthMark < 0.0)
         nextSynthMark = static_cast<double> (newestPlaceable);
@@ -413,8 +383,23 @@ void PsolaShifter::placeReadyGrains() noexcept
     // P ではなく P/2 で止める。どの合成の印にも半周期以内に置ける印があり、粒の中身の遅れが平均 0 になる
     while (nextSynthMark <= static_cast<double> (newestPlaceable) + inputPeriodSamples * 0.5)
     {
+        // 置ける印のうち合成の印に最も近いもの
         const auto roundedSynthMark = static_cast<std::int64_t> (std::llround (nextSynthMark));
-        const auto nearest = analysisMarks.nearestPlaceable (roundedSynthMark, placeableCount);
+
+        auto nearest = storedMarks[0];
+        auto nearestDistance = std::abs (nearest - roundedSynthMark);
+
+        for (int i = 1; i < placeableCount; ++i)
+        {
+            const auto distance = std::abs (storedMarks[i] - roundedSynthMark);
+
+            if (distance < nearestDistance)
+            {
+                nearestDistance = distance;
+                nearest = storedMarks[i];
+            }
+        }
+
         placeGrain (nearest, nextSynthMark, leftHalfWidth, rightHalfWidth, gain);
         nextSynthMark += periodOut;
     }
