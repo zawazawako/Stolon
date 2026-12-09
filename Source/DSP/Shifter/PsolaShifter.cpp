@@ -128,11 +128,6 @@ int PsolaShifter::currentGrainHalfWidth() const noexcept
     return static_cast<int> (std::lround (halfWidth));
 }
 
-int PsolaShifter::rightHalfWidthFor (int leftHalfWidth) const noexcept
-{
-    return std::max (8, static_cast<int> (std::lround (rightFactor * static_cast<float> (leftHalfWidth))));
-}
-
 // 探索の範囲が書き込み済みになった分析の印を確定し、analysisMarks に足す
 void PsolaShifter::finalizeReadyMarks() noexcept
 {
@@ -424,7 +419,7 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
 void PsolaShifter::placeReadyGrains() noexcept
 {
     const auto leftHalfWidth = currentGrainHalfWidth();
-    const auto rightHalfWidth = rightHalfWidthFor (leftHalfWidth);
+    const auto rightHalfWidth = std::max (8, static_cast<int> (std::lround (rightFactor * static_cast<float> (leftHalfWidth))));
 
     // 粒の全体が書き込み済みになった印だけが置ける。待つのは右半分だけ (mark + Hr < writePos)。
     // 合成の印は最も近い印が置けるようになるのを待たず、置ける印のうち最も近いものを使う。
@@ -452,22 +447,25 @@ void PsolaShifter::placeReadyGrains() noexcept
     }
 }
 
-// 1 サンプル書くごとに、印の確定と粒の配置を進める
-void PsolaShifter::onSampleWritten() noexcept
+// 1 サンプル書くごとに、印の確定と粒の配置を進める。周期がわかるまでは何もしない
+void PsolaShifter::advanceMarksAndGrains() noexcept
 {
     if (inputPeriodSamples <= 0.0)
         return;
 
-    // 最初の印は書き込んだばかりの位置の近くから探す。周期がわかるまでの無音の間も writePos は進むため。
-    // 起動の直後は、粒の左半分と探索の範囲が 0 より後ろに収まる位置から探す
     if (nextMarkGuess < 0.0)
-    {
-        const auto earliest = static_cast<std::int64_t> (maxGrainHalfWidth + searchHalfMax + 2);
-        nextMarkGuess = static_cast<double> (std::max (earliest, writePos - (searchHalfMax + 2)));
-    }
+        seedFirstMarkGuess();
 
     finalizeReadyMarks();
     placeReadyGrains();
+}
+
+// 最初の印は書き込んだばかりの位置の近くから探す。周期がわかるまでの無音の間も writePos は進むため。
+// 起動の直後は、粒の左半分と探索の範囲が 0 より後ろに収まる位置から探す
+void PsolaShifter::seedFirstMarkGuess() noexcept
+{
+    const auto earliest = static_cast<std::int64_t> (maxGrainHalfWidth + searchHalfMax + 2);
+    nextMarkGuess = static_cast<double> (std::max (earliest, writePos - (searchHalfMax + 2)));
 }
 
 // 入力を書き込み、レイテンシの分だけ前の位置から出力を取り出す
@@ -485,7 +483,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
         ++writePos;
         blockInputEnergy += input[i] * input[i];
 
-        onSampleWritten();
+        advanceMarksAndGrains();
 
         const auto emitPosition = writePos - static_cast<std::int64_t> (latencySamples);
 

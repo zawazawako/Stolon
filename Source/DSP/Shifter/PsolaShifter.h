@@ -76,7 +76,8 @@ public:
     void resetMarkStats() noexcept { markStats = {}; }
 
 private:
-    void onSampleWritten() noexcept;
+    void advanceMarksAndGrains() noexcept;
+    void seedFirstMarkGuess() noexcept;
     void finalizeReadyMarks() noexcept;
     std::int64_t strongestGuidePeak (std::int64_t guess, int searchHalf) const noexcept;
     std::int64_t bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept;
@@ -89,7 +90,6 @@ private:
     void placeGrain (std::int64_t analysisMark, double synthMark,
                      int leftHalfWidth, int rightHalfWidth, float gain) noexcept;
     int currentGrainHalfWidth() const noexcept;
-    int rightHalfWidthFor (int leftHalfWidth) const noexcept;
     float grainGainFor (int leftHalfWidth, int rightHalfWidth, double periodOut) const noexcept;
 
     static constexpr int ringSizePow2 = 17; // 131072 サンプル。44.1 kHz で約 3 秒
