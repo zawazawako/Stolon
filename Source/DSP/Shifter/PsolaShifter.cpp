@@ -139,7 +139,8 @@ int PsolaShifter::rightHalfWidthFor (int leftHalfWidth) const noexcept
 // 探索の範囲が書き込み済みになった分析の印を確定し、storedMarks に足す
 void PsolaShifter::finalizeReadyMarks() noexcept
 {
-    const auto searchHalf = std::clamp (static_cast<int> (inputPeriodSamples * 0.25), 2, searchHalfMax);
+    // P は prepare で決めた最長の周期以下なので、searchHalfMax を超えない
+    const auto searchHalf = std::max (2, static_cast<int> (inputPeriodSamples * 0.25));
 
     // 確定に要るのは山の探索の範囲だけ。粒の範囲が書き込み済みかは置くときに確かめる
     while (writePos > static_cast<std::int64_t> (std::llround (nextMarkGuess)) + searchHalf + 1)
