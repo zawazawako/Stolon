@@ -190,9 +190,15 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
     if (peaks.count == 0)
         return -1;
 
-    // 基準: 前の印の直前 1 周期
+    // 基準: 前の印の直前 1 周期のエネルギー
     const auto referenceStart = previousMark - length;
-    const auto referenceEnergy = inputEnergy (referenceStart, length);
+    auto referenceEnergy = 0.0;
+
+    for (int k = 0; k < length; ++k)
+    {
+        const auto a = static_cast<double> (inputRing[referenceStart + k]);
+        referenceEnergy += a * a;
+    }
 
     if (referenceEnergy <= 1.0e-12)
         return -1;
@@ -204,7 +210,22 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
 
     for (int c = 0; c < peaks.count; ++c)
     {
-        const auto score = normalizedCorrelation (referenceStart, referenceEnergy, peaks.positions[c] - length, length);
+        const auto candidateStart = peaks.positions[c] - length;
+        auto cross = 0.0;
+        auto energy = 0.0;
+
+        for (int k = 0; k < length; ++k)
+        {
+            const auto a = static_cast<double> (inputRing[referenceStart + k]);
+            const auto b = static_cast<double> (inputRing[candidateStart + k]);
+            cross += a * b;
+            energy += b * b;
+        }
+
+        if (energy <= 1.0e-12)
+            continue;
+
+        const auto score = cross / std::sqrt (referenceEnergy * energy);
 
         if (score > bestScore)
         {
@@ -258,44 +279,6 @@ PsolaShifter::GuidePeaks PsolaShifter::highestGuidePeaks (std::int64_t guess, in
     }
 
     return peaks;
-}
-
-// 入力の start から length サンプルのエネルギー
-double PsolaShifter::inputEnergy (std::int64_t start, int length) const noexcept
-{
-    auto energy = 0.0;
-
-    for (int k = 0; k < length; ++k)
-    {
-        const auto a = static_cast<double> (inputRing[start + k]);
-        energy += a * a;
-    }
-
-    return energy;
-}
-
-// 入力の candidateStart からの length サンプルと基準との正規化相関。
-// 候補のエネルギーがほぼ 0 なら、どの相関 (-1〜1) にも負ける -2 を返す
-double PsolaShifter::normalizedCorrelation (std::int64_t referenceStart,
-                                            double referenceEnergy,
-                                            std::int64_t candidateStart,
-                                            int length) const noexcept
-{
-    auto cross = 0.0;
-    auto energy = 0.0;
-
-    for (int k = 0; k < length; ++k)
-    {
-        const auto a = static_cast<double> (inputRing[referenceStart + k]);
-        const auto b = static_cast<double> (inputRing[candidateStart + k]);
-        cross += a * b;
-        energy += b * b;
-    }
-
-    if (energy <= 1.0e-12)
-        return -2.0;
-
-    return cross / std::sqrt (referenceEnergy * energy);
 }
 
 // 粒ごとの音量の補正。下げたときの粒の隙間 (duty < 1) と、上げたときに倍音がまばらになることで wet の RMS が下がる。

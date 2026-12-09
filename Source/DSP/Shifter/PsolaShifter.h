@@ -74,9 +74,6 @@ private:
     std::int64_t bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept;
     struct GuidePeaks;
     GuidePeaks highestGuidePeaks (std::int64_t guess, int searchHalf) const noexcept;
-    double inputEnergy (std::int64_t start, int length) const noexcept;
-    double normalizedCorrelation (std::int64_t referenceStart, double referenceEnergy,
-                                  std::int64_t candidateStart, int length) const noexcept;
     void placeReadyGrains() noexcept;
     void placeGrain (std::int64_t analysisMark, double synthMark,
                      int leftHalfWidth, int rightHalfWidth, float gain) noexcept;
