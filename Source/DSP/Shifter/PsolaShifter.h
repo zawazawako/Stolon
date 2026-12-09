@@ -1,6 +1,6 @@
 #pragma once
 
-#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -114,23 +114,15 @@ private:
         int count = 0;
     };
 
-    // reset() からの通し番号で読み書きするリング。添字は通し番号の下位 ringSizePow2 ビット
-    struct Ring
-    {
-        std::vector<float> samples;
-
-        void allocate() { samples.assign (ringSize, 0.0f); }
-        void clear() noexcept { std::fill (samples.begin(), samples.end(), 0.0f); }
-        float& operator[] (std::int64_t position) noexcept { return samples[static_cast<size_t> (position & ringMask)]; }
-        float operator[] (std::int64_t position) const noexcept { return samples[static_cast<size_t> (position & ringMask)]; }
-    };
+    // リングは reset() からの通し番号で読み書きする。添字は ringIndex で通し番号の下位 ringSizePow2 ビットにする
+    static size_t ringIndex (std::int64_t position) noexcept { return static_cast<size_t> (position & ringMask); }
 
     // 入力の側
-    Ring inputRing;
-    Ring guideRing; // 入力に約 700 Hz の 1 次ローパスをかけたもの。山の探索に使う
+    std::vector<float> inputRing;
+    std::vector<float> guideRing; // 入力に約 700 Hz の 1 次ローパスをかけたもの。山の探索に使う
     // 出力の側。粒を足していき、取り出すときに窓の和で割る
-    Ring outputRing;
-    Ring outputWindowSumRing;
+    std::vector<float> outputRing;
+    std::vector<float> outputWindowSumRing;
 
     // 確定した分析の印。古い順に最大 maxStoredMarks 個
     std::int64_t storedMarks[maxStoredMarks] = {};

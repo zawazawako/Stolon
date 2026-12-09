@@ -39,10 +39,10 @@ void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
                    + static_cast<int> (std::ceil (rightHalfWidthFactor * static_cast<float> (maxGrainHalfWidth)))
                    + static_cast<int> (std::ceil (maxPeriodSamples * 0.5)) + 64;
 
-    inputRing.allocate();
-    guideRing.allocate();
-    outputRing.allocate();
-    outputWindowSumRing.allocate();
+    inputRing.assign (ringSize, 0.0f);
+    guideRing.assign (ringSize, 0.0f);
+    outputRing.assign (ringSize, 0.0f);
+    outputWindowSumRing.assign (ringSize, 0.0f);
 
     // 山の探索は約 700 Hz の 1 次ローパスを通した信号で行う。実際の声ではフォルマントの山で印が声門の周期からずれるため
     guideCoefficient = 1.0f - std::exp (static_cast<float> (-2.0 * kPi * 700.0 / sampleRateHz));
@@ -59,10 +59,10 @@ void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
 // リングと状態を消す。印の統計は残す
 void PsolaShifter::reset() noexcept
 {
-    inputRing.clear();
-    guideRing.clear();
-    outputRing.clear();
-    outputWindowSumRing.clear();
+    std::fill (inputRing.begin(), inputRing.end(), 0.0f);
+    std::fill (guideRing.begin(), guideRing.end(), 0.0f);
+    std::fill (outputRing.begin(), outputRing.end(), 0.0f);
+    std::fill (outputWindowSumRing.begin(), outputWindowSumRing.end(), 0.0f);
 
     guideState = 0.0f;
     agcInputEnergy = 0.0f;
@@ -158,7 +158,7 @@ std::int64_t PsolaShifter::strongestGuidePeak (std::int64_t guess, int searchHal
         if (p < 0)
             continue;
 
-        const auto value = guideRing[p];
+        const auto value = guideRing[ringIndex (p)];
 
         if (value > bestValue)
         {
@@ -199,7 +199,7 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
 
     for (int k = 0; k < length; ++k)
     {
-        const auto a = static_cast<double> (inputRing[referenceStart + k]);
+        const auto a = static_cast<double> (inputRing[ringIndex (referenceStart + k)]);
         referenceEnergy += a * a;
     }
 
@@ -219,8 +219,8 @@ std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHal
 
         for (int k = 0; k < length; ++k)
         {
-            const auto a = static_cast<double> (inputRing[referenceStart + k]);
-            const auto b = static_cast<double> (inputRing[candidateStart + k]);
+            const auto a = static_cast<double> (inputRing[ringIndex (referenceStart + k)]);
+            const auto b = static_cast<double> (inputRing[ringIndex (candidateStart + k)]);
             cross += a * b;
             energy += b * b;
         }
@@ -257,9 +257,9 @@ PsolaShifter::GuidePeaks PsolaShifter::highestGuidePeaks (std::int64_t guess, in
 
     for (std::int64_t p = guess - searchHalf + 1; p < guess + searchHalf; ++p)
     {
-        const auto value = guideRing[p];
+        const auto value = guideRing[ringIndex (p)];
 
-        if (! (value >= guideRing[p - 1] && value > guideRing[p + 1]))
+        if (! (value >= guideRing[ringIndex (p - 1)] && value > guideRing[ringIndex (p + 1)]))
             continue;
 
         if (peaks.count < maxMarkCandidates)
@@ -331,12 +331,13 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
         const auto invHalfWidth = k <= 0.0f ? invLeft : invRight;
         const auto window = 0.5f + 0.5f * std::cos (static_cast<float> (kPi) * k * invHalfWidth);
 
-        const auto s0 = inputRing[sourceFloor];
-        const auto s1 = inputRing[sourceFloor + 1];
+        const auto s0 = inputRing[ringIndex (sourceFloor)];
+        const auto s1 = inputRing[ringIndex (sourceFloor + 1)];
         const auto sample = s0 + (s1 - s0) * sourceFraction;
 
-        outputRing[destinationIndex] += window * sample * gain;
-        outputWindowSumRing[destinationIndex] += window;
+        const auto cell = ringIndex (destinationIndex);
+        outputRing[cell] += window * sample * gain;
+        outputWindowSumRing[cell] += window;
     }
 }
 
@@ -400,9 +401,9 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
     for (int i = 0; i < numSamples; ++i)
     {
         // 入力とガイドをリングに書く
-        inputRing[writePos] = input[i];
+        inputRing[ringIndex (writePos)] = input[i];
         guideState += guideCoefficient * (input[i] - guideState);
-        guideRing[writePos] = guideState;
+        guideRing[ringIndex (writePos)] = guideState;
         ++writePos;
         blockInputEnergy += input[i] * input[i];
 
@@ -430,17 +431,18 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
         }
 
         // 足した窓の和で割って取り出し、そのセルを空ける
-        const auto windowSum = outputWindowSumRing[emitPosition];
+        const auto cell = ringIndex (emitPosition);
+        const auto windowSum = outputWindowSumRing[cell];
 
-        const auto shifted = outputRing[emitPosition] / std::max (windowSum, 0.5f);
+        const auto shifted = outputRing[cell] / std::max (windowSum, 0.5f);
         blockOutputEnergy += shifted * shifted;
 
-        outputRing[emitPosition] = 0.0f;
-        outputWindowSumRing[emitPosition] = 0.0f;
+        outputRing[cell] = 0.0f;
+        outputWindowSumRing[cell] = 0.0f;
 
         // 無声の間は、同じ遅れの dry にクロスフェードする。子音や息のピッチは変えない。
         // 音量の正規化のゲインはピッチを変えた側にだけかける
-        const auto dryDelayed = inputRing[emitPosition];
+        const auto dryDelayed = inputRing[cell];
         voicedSmoothedAmount += voicedSmoothingCoefficient * (voicedTargetAmount - voicedSmoothedAmount);
         output[i] = shifted * agcGain * voicedSmoothedAmount
                   + dryDelayed * (1.0f - voicedSmoothedAmount);
