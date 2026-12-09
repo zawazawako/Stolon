@@ -69,8 +69,6 @@ public:
     void resetMarkStats() noexcept { markStats = {}; }
 
 private:
-    void advanceMarksAndGrains() noexcept;
-    void seedFirstMarkGuess() noexcept;
     void finalizeReadyMarks() noexcept;
     std::int64_t strongestGuidePeak (std::int64_t guess, int searchHalf) const noexcept;
     std::int64_t bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept;

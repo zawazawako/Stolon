@@ -420,27 +420,6 @@ void PsolaShifter::placeReadyGrains() noexcept
     }
 }
 
-// 1 サンプル書くごとに、印の確定と粒の配置を進める。周期がわかるまでは何もしない
-void PsolaShifter::advanceMarksAndGrains() noexcept
-{
-    if (inputPeriodSamples <= 0.0)
-        return;
-
-    if (nextMarkGuess < 0.0)
-        seedFirstMarkGuess();
-
-    finalizeReadyMarks();
-    placeReadyGrains();
-}
-
-// 最初の印は書き込んだばかりの位置の近くから探す。周期がわかるまでの無音の間も writePos は進むため。
-// 起動の直後は、粒の左半分と探索の範囲が 0 より後ろに収まる位置から探す
-void PsolaShifter::seedFirstMarkGuess() noexcept
-{
-    const auto earliest = static_cast<std::int64_t> (maxGrainHalfWidth + searchHalfMax + 2);
-    nextMarkGuess = static_cast<double> (std::max (earliest, writePos - (searchHalfMax + 2)));
-}
-
 // 入力を書き込み、レイテンシの分だけ前の位置から出力を取り出す
 void PsolaShifter::processBlock (const float* input, float* output, int numSamples) noexcept
 {
@@ -456,7 +435,20 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
         ++writePos;
         blockInputEnergy += input[i] * input[i];
 
-        advanceMarksAndGrains();
+        // 書き込んだ位置まで、分析の印の確定と粒の配置を進める。周期がわかるまでは何もしない
+        if (inputPeriodSamples > 0.0)
+        {
+            // 最初の印は書き込んだばかりの位置の近くから探す。周期がわかるまでの無音の間も writePos は進むため。
+            // 起動の直後は、粒の左半分と探索の範囲が 0 より後ろに収まる位置から探す
+            if (nextMarkGuess < 0.0)
+            {
+                const auto earliest = static_cast<std::int64_t> (maxGrainHalfWidth + searchHalfMax + 2);
+                nextMarkGuess = static_cast<double> (std::max (earliest, writePos - (searchHalfMax + 2)));
+            }
+
+            finalizeReadyMarks();
+            placeReadyGrains();
+        }
 
         const auto emitPosition = writePos - static_cast<std::int64_t> (latencySamples);
 
