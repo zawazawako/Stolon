@@ -30,14 +30,10 @@ void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
     maxPeriodSamples = sampleRateHz / static_cast<double> (minInputF0Hz);
     minPeriodSamples = std::max (8.0, sampleRateHz / 1000.0);
 
-    const auto widestFromRatio = maxPeriodSamples / static_cast<double> (absoluteMinRatio);
-    const auto widestFromCap = maxPeriodSamples * static_cast<double> (grainCapPeriods);
-    const auto widest = std::max (maxPeriodSamples, std::min (widestFromRatio, widestFromCap));
+    // リングにはレイテンシの分と粒 1 つ分が入る必要がある。768 kHz でも収まる
+    assert (maxPeriodSamples <= static_cast<double> (ringSize) * 0.45 / 4.0);
 
-    // リングにはレイテンシの分と粒 1 つ分が入る必要がある。プラグインの設定なら 768 kHz でも収まる
-    assert (widest <= static_cast<double> (ringSize) * 0.45 / 4.0);
-
-    maxGrainHalfWidth = static_cast<int> (std::ceil (widest));
+    maxGrainHalfWidth = static_cast<int> (std::ceil (maxPeriodSamples)); // 左半分の幅は周期
     searchHalfMax = static_cast<int> (std::ceil (maxPeriodSamples * 0.25));
     latencySamples = maxGrainHalfWidth
                    + static_cast<int> (std::ceil (rightHalfWidthFactor * static_cast<float> (maxGrainHalfWidth)))
@@ -102,17 +98,6 @@ void PsolaShifter::setInputPitchHz (float f0Hz) noexcept
         period = std::clamp (period, inputPeriodSamples * 0.92, inputPeriodSamples * 1.08);
 
     inputPeriodSamples = period;
-}
-
-// 粒の左半分の幅 H = max(P, min(出力の周期, cap × P))
-int PsolaShifter::currentGrainHalfWidth() const noexcept
-{
-    const auto periodOut = inputPeriodSamples / static_cast<double> (currentRatio);
-    const auto capped = std::min (periodOut, inputPeriodSamples * static_cast<double> (grainCapPeriods));
-    const auto halfWidth = std::max (inputPeriodSamples, capped);
-
-    // 周期は prepare で決めた範囲にあるので、幅は 8〜maxGrainHalfWidth に収まる
-    return static_cast<int> (std::lround (halfWidth));
 }
 
 // 探索の範囲が書き込み済みになった分析の印を確定し、analysisMarks に足す
@@ -405,7 +390,8 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
 // 置ける分析の印がある所まで合成の印を進め、粒を出力のリングに足す
 void PsolaShifter::placeReadyGrains() noexcept
 {
-    const auto leftHalfWidth = currentGrainHalfWidth();
+    // 左半分は入力の周期。周期は prepare で決めた範囲にあるので、8〜maxGrainHalfWidth に収まる
+    const auto leftHalfWidth = static_cast<int> (std::lround (inputPeriodSamples));
     const auto rightHalfWidth = std::max (8, static_cast<int> (std::lround (rightHalfWidthFactor * static_cast<float> (leftHalfWidth))));
 
     // 粒の全体が書き込み済みになった印だけが置ける。待つのは右半分だけ (mark + Hr < writePos)。

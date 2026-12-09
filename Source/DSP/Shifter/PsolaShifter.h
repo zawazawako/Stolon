@@ -16,13 +16,12 @@
 //  - 合成の印: 同じ時間軸に、出力の周期 P / 比 ごとに置く。
 //  - 合成の印ごとに、最も近い分析の印のまわりを Hann 窓で切り出し、窓と一緒に出力のリングに足す。
 //    出力は足した窓の和で割って正規化する。
-//  - 粒の左半分の幅 H = max(P, min(出力の周期, cap × P))。右半分の幅は rightHalfWidthFactor × H。
-//    cap = 1 は低レイテンシで、比が 1 / (1 + rightHalfWidthFactor) より下だと粒の間に隙間ができる。
-//    cap >= 1 / minRatio なら隙間はできないが、レイテンシとにじみが増える。
+//  - 粒の左半分の幅は入力の周期 P、右半分の幅は rightHalfWidthFactor × P。
+//    比が 1 / (1 + rightHalfWidthFactor) より下だと粒の間に隙間ができ、grainGainFor が音量を補う。
 //
-// レイテンシは prepare() の設定ごとに一定:
+// レイテンシはサンプルレートごとに一定:
 //    latency = 左半分の最大 + 右半分の最大 + 最長の周期 / 2 + 64
-// 最悪の値は minInputF0Hz と minPitchRatio で前もって決める。
+// 左半分の最大は最長の周期で、入力の f0 の下限 minInputF0Hz から決まる。
 // 山の探索に要る先読みは、粒の右半分を待つ間に済む。
 // 最長の周期 / 2 の分があるので、どの合成の印も半周期以内にある分析の印を使える。粒の中身の遅れは平均 0 になる。
 // 右半分を短くすると、スペクトルの鋭さと引き換えにレイテンシが減る。
@@ -83,22 +82,19 @@ private:
     void placeReadyGrains() noexcept;
     void placeGrain (std::int64_t analysisMark, double synthMark,
                      int leftHalfWidth, int rightHalfWidth, float gain) noexcept;
-    int currentGrainHalfWidth() const noexcept;
     float grainGainFor (int leftHalfWidth, int rightHalfWidth, double periodOut) const noexcept;
 
     static constexpr int ringSizePow2 = 17; // 131072 サンプル。44.1 kHz で約 3 秒
     static constexpr int ringSize = 1 << ringSizePow2;
     static constexpr int ringMask = ringSize - 1;
     static constexpr int maxStoredMarks = 16;
-    static constexpr float absoluteMinRatio = 1.0f / 16.0f;
-    static constexpr float absoluteMaxRatio = 8.0f;
 
     // 粒の幅とレイテンシの設定 (B50)。44.1 kHz で wet の遅れは約 23.7 ms
     // - 入力の f0 の下限を 90 Hz として、最長の周期を決める
-    // - 粒の半幅の上限は入力の 1 周期 (cap)。1 より大きくすると、元の周期が出力に戻って音程が揺れた (0.3.2)
+    // - 粒の左半分は入力の 1 周期に固定する。下げるときに出力の周期まで広げると、
+    //   元の周期が粒の中に残り、比 0.5 付近では入力の音程がそのまま出た (0.3.2)
     // - 窓の右半分 (未来側) を左半分の 0.5 倍にして遅れを短くする
     static constexpr float minInputF0Hz = 90.0f;
-    static constexpr float grainCapPeriods = 1.0f;
     static constexpr float rightHalfWidthFactor = 0.5f;
 
     // 分析の印を相関で選ぶときの定数。値は 2026-11-30 の録音 (テイクと音の組が 106) で決めた
