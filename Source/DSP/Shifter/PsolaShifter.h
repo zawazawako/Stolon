@@ -90,7 +90,7 @@ private:
     //   元の周期が粒の中に残り、比 0.5 付近では入力の音程がそのまま出た (0.3.2)
     // - 窓の右半分 (未来側) を左半分の 0.5 倍にして遅れを短くする
     static constexpr float minInputF0Hz = 90.0f;
-    static constexpr float rightHalfWidthFactor = 0.5f;
+    static constexpr double rightHalfWidthFactor = 0.5;
 
     // 分析の印を相関で選ぶときの定数。値は 2026-11-30 の録音 (テイクと音の組が 106) で決めた
     // - 候補 4 つ: 制限なしと同じ結果。2 つではずれが 2 % を超える組が 2 つ残った。

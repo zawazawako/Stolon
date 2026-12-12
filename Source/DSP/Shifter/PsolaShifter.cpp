@@ -10,6 +10,11 @@ namespace voxchord
 namespace
 {
     constexpr double kPi = 3.14159265358979323846;
+
+    int roundToInt (double value) noexcept
+    {
+        return static_cast<int> (std::lround (value));
+    }
 } // namespace
 
 const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept
@@ -36,7 +41,7 @@ void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
     maxGrainHalfWidth = static_cast<int> (std::ceil (maxPeriodSamples)); // 左半分の幅は周期
     searchHalfMax = static_cast<int> (std::ceil (maxPeriodSamples * 0.25));
     latencySamples = maxGrainHalfWidth
-                   + static_cast<int> (std::ceil (rightHalfWidthFactor * static_cast<float> (maxGrainHalfWidth)))
+                   + static_cast<int> (std::ceil (rightHalfWidthFactor * maxGrainHalfWidth))
                    + static_cast<int> (std::ceil (maxPeriodSamples * 0.5)) + 64;
 
     inputRing.assign (ringSize, 0.0f);
@@ -189,7 +194,7 @@ std::int64_t PsolaShifter::strongestGuidePeak (std::int64_t guess, int searchHal
 // 相関が使えなければ -1 を返す
 std::int64_t PsolaShifter::bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept
 {
-    const auto length = static_cast<int> (std::lround (inputPeriodSamples));
+    const auto length = roundToInt (inputPeriodSamples);
     const auto previousMark = storedMarkCount > 0 ? storedMarks[storedMarkCount - 1] : std::int64_t { -1 };
 
     // 前の印がない、比べる過去が足りない、前の印がリングに残っていない
@@ -356,8 +361,8 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
 void PsolaShifter::placeReadyGrains() noexcept
 {
     // 左半分は入力の周期。周期は prepare で決めた範囲にあるので、8〜maxGrainHalfWidth に収まる
-    const auto leftHalfWidth = static_cast<int> (std::lround (inputPeriodSamples));
-    const auto rightHalfWidth = std::max (8, static_cast<int> (std::lround (rightHalfWidthFactor * static_cast<float> (leftHalfWidth))));
+    const auto leftHalfWidth = roundToInt (inputPeriodSamples);
+    const auto rightHalfWidth = std::max (8, roundToInt (rightHalfWidthFactor * leftHalfWidth));
 
     // 粒の全体が書き込み済みになった印だけが置ける。待つのは右半分だけ (mark + Hr < writePos)。
     // 合成の印は最も近い印が置けるようになるのを待たず、置ける印のうち最も近いものを使う。
