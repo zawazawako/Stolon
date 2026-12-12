@@ -339,7 +339,7 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
 
     for (int j = -leftHalfWidth; j <= rightHalfWidth + 1; ++j)
     {
-        const auto k = static_cast<float> (j) - fraction; // 小数の位置の印からのずれ
+        const auto k = static_cast<float> (j) - fraction; // 合成の印(小数位置)からの相対位置
 
         if (k < static_cast<float> (-leftHalfWidth) || k > static_cast<float> (rightHalfWidth))
             continue;
@@ -379,7 +379,7 @@ void PsolaShifter::placeReadyGrains() noexcept
     if (placeableCount == 0)
         return;
 
-    // 合成の印の開始位置を決める。まだ停止ラインを超えていれば粒は置かない
+    // 合成の印の開始位置を決める
     const auto newestPlaceable = storedMarks[placeableCount - 1];
 
     if (nextSynthMark < 0.0)
@@ -388,6 +388,7 @@ void PsolaShifter::placeReadyGrains() noexcept
     // P ではなく P/2 で止める。どの合成の印にも半周期以内に置ける印があり、粒の中身の遅れが平均 0 になる
     const auto synthStopPosition = static_cast<double> (newestPlaceable) + inputPeriodSamples * 0.5;
 
+    // 粒を置かないサンプルでは下のゲイン計算を省く
     if (nextSynthMark > synthStopPosition)
         return;
 
