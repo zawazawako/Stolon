@@ -15,6 +15,11 @@ namespace
     {
         return static_cast<int> (std::lround (value));
     }
+
+    std::int64_t roundToInt64 (double value) noexcept
+    {
+        return static_cast<std::int64_t> (std::llround (value));
+    }
 } // namespace
 
 const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept
@@ -116,10 +121,10 @@ void PsolaShifter::finalizeReadyMarks() noexcept
     const auto searchHalf = std::max (2, static_cast<int> (inputPeriodSamples * 0.25));
 
     // 確定に要るのは山の探索の範囲だけ。粒の範囲が書き込み済みかは置くときに確かめる
-    while (writePos > static_cast<std::int64_t> (std::llround (nextMarkGuess)) + searchHalf + 1)
+    while (writePos > roundToInt64 (nextMarkGuess) + searchHalf + 1)
     {
         // 印の位置を決める
-        const auto guess = static_cast<std::int64_t> (std::llround (nextMarkGuess));
+        const auto guess = roundToInt64 (nextMarkGuess);
         auto best = std::int64_t { -1 };
         auto fellBack = false;
 
@@ -388,7 +393,7 @@ void PsolaShifter::placeReadyGrains() noexcept
     while (nextSynthMark <= static_cast<double> (newestPlaceable) + inputPeriodSamples * 0.5)
     {
         // 置ける印のうち合成の印に最も近いもの
-        const auto roundedSynthMark = static_cast<std::int64_t> (std::llround (nextSynthMark));
+        const auto roundedSynthMark = roundToInt64 (nextSynthMark);
 
         auto nearest = storedMarks[0];
         auto nearestDistance = std::abs (nearest - roundedSynthMark);
