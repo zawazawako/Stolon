@@ -112,23 +112,25 @@ void PsolaShifter::finalizeReadyMarks() noexcept
     // 確定に要るのは山の探索の範囲だけ。粒の範囲が書き込み済みかは置くときに確かめる
     while (writePos > static_cast<std::int64_t> (std::llround (nextMarkGuess)) + searchHalf + 1)
     {
-        // 印の位置を決める。相関で決まらなければガイドの最大値
+        // 印の位置を決める
         const auto guess = static_cast<std::int64_t> (std::llround (nextMarkGuess));
-        auto best = markRule == PsolaMarkRule::correlation ? bestCorrelatedPeak (guess, searchHalf)
-                                                           : std::int64_t { -1 };
+        auto best = std::int64_t { -1 };
+        auto fellBack = false;
 
-        if (best < 0)
+        switch (markRule)
         {
-            best = strongestGuidePeak (guess, searchHalf);
-
-            if (markRule == PsolaMarkRule::correlation)
-                ++markStats.fallbacks;
+            case PsolaMarkRule::correlation:
+                best = bestCorrelatedPeak (guess, searchHalf);
+                if (best < 0)
+                {
+                    best = strongestGuidePeak (guess, searchHalf);
+                    fellBack = true;
+                }
+                break;
+            case PsolaMarkRule::highestPeak:
+                best = strongestGuidePeak (guess, searchHalf);
+                break;
         }
-
-        ++markStats.marks;
-
-        if (static_cast<double> (std::abs (best - guess)) > markSlipFraction * inputPeriodSamples)
-            ++markStats.slips;
 
         // 新しい印を足す。いっぱいなら最も古い印を捨てる
         if (storedMarkCount < maxStoredMarks)
@@ -144,6 +146,15 @@ void PsolaShifter::finalizeReadyMarks() noexcept
         }
 
         nextMarkGuess = static_cast<double> (best) + inputPeriodSamples;
+
+        // 診断: 確定数・フォールバック数・予想からのずれを記録する（音声処理には使わない）
+        ++markStats.marks;
+
+        if (fellBack)
+            ++markStats.fallbacks;
+
+        if (static_cast<double> (std::abs (best - guess)) > markSlipFraction * inputPeriodSamples)
+            ++markStats.slips;
     }
 }
 
