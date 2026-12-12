@@ -370,9 +370,7 @@ void PsolaShifter::placeReadyGrains() noexcept
     const auto leftHalfWidth = roundToInt (inputPeriodSamples);
     const auto rightHalfWidth = std::max (8, roundToInt (rightHalfWidthFactor * leftHalfWidth));
 
-    // 粒の全体が書き込み済みになった印だけが置ける。待つのは右半分だけ (mark + Hr < writePos)。
-    // 合成の印は最も近い印が置けるようになるのを待たず、置ける印のうち最も近いものを使う。
-    // 下のループを P/2 で止めるので、その印は合成の印から半周期以内にある
+    // 右半分まで書き込み済みの印だけを配置対象にする
     auto placeableCount = storedMarkCount;
 
     while (placeableCount > 0 && storedMarks[placeableCount - 1] + rightHalfWidth >= writePos)
@@ -381,6 +379,7 @@ void PsolaShifter::placeReadyGrains() noexcept
     if (placeableCount == 0)
         return;
 
+    // 合成の印の開始位置と、今回の出力周期・粒のゲインを決める
     const auto newestPlaceable = storedMarks[placeableCount - 1];
 
     if (nextSynthMark < 0.0)
