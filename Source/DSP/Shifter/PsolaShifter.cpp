@@ -30,10 +30,11 @@ const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept
 // 粒の最大幅とレイテンシを最悪の値から決め、リングを確保する
 void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
 {
+    assert (sampleRate >= 8000.0); // レートの下限は ChoirEngine::prepare の約束 (minPeriodSamples >= 8)
     sampleRateHz = sampleRate;
 
     maxPeriodSamples = sampleRateHz / static_cast<double> (minInputF0Hz);
-    minPeriodSamples = std::max (8.0, sampleRateHz / 1000.0);
+    minPeriodSamples = sampleRateHz / 1000.0;
 
     // リングにはレイテンシの分と粒 1 つ分が入る必要がある。768 kHz でも収まる
     assert (maxPeriodSamples <= static_cast<double> (ringSize) * 0.45 / 4.0);
