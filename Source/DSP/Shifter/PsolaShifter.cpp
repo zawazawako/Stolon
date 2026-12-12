@@ -379,17 +379,22 @@ void PsolaShifter::placeReadyGrains() noexcept
     if (placeableCount == 0)
         return;
 
-    // 合成の印の開始位置と、今回の出力周期・粒のゲインを決める
+    // 合成の印の開始位置を決める。まだ停止ラインを超えていれば粒は置かない
     const auto newestPlaceable = storedMarks[placeableCount - 1];
 
     if (nextSynthMark < 0.0)
         nextSynthMark = static_cast<double> (newestPlaceable);
 
+    // P ではなく P/2 で止める。どの合成の印にも半周期以内に置ける印があり、粒の中身の遅れが平均 0 になる
+    const auto synthStopPosition = static_cast<double> (newestPlaceable) + inputPeriodSamples * 0.5;
+
+    if (nextSynthMark > synthStopPosition)
+        return;
+
     const auto periodOut = std::max (2.0, inputPeriodSamples / static_cast<double> (currentRatio));
     const auto gain = grainGainFor (leftHalfWidth, rightHalfWidth, periodOut); // この呼び出しで置く粒はすべて同じ幅と比
 
-    // P ではなく P/2 で止める。どの合成の印にも半周期以内に置ける印があり、粒の中身の遅れが平均 0 になる
-    while (nextSynthMark <= static_cast<double> (newestPlaceable) + inputPeriodSamples * 0.5)
+    while (nextSynthMark <= synthStopPosition)
     {
         // 置ける印のうち合成の印に最も近いもの
         const auto roundedSynthMark = roundToInt64 (nextSynthMark);
