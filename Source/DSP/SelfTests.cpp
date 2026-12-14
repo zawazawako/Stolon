@@ -317,7 +317,7 @@ void PitchDetector::runSelfTest()
         DBG (juce::String ("SelfTest ") + juce::String (frequencyHz, 2) + " Hz -> Raw: "
              + formatSelfTestPitch (result.rawPitchHz)
              + ", Corrected: " + formatSelfTestPitch (result.correctedPitchHz)
-             + ", Stable: " + formatSelfTestPitch (result.displayStablePitchHz)
+             + ", Confirmed: " + formatSelfTestPitch (result.correctionInputPitchHz)
              + ", Confidence: " + juce::String (result.confidence, 2));
     }
 
@@ -337,7 +337,7 @@ void PitchDetector::runSelfTest()
         DBG (juce::String ("SelfTest(low) ") + juce::String (frequencyHz, 2) + " Hz -> Raw: "
              + formatSelfTestPitch (result.rawPitchHz)
              + ", Corrected: " + formatSelfTestPitch (result.correctedPitchHz)
-             + ", Stable: " + formatSelfTestPitch (result.displayStablePitchHz)
+             + ", Confirmed: " + formatSelfTestPitch (result.correctionInputPitchHz)
              + ", Confidence: " + juce::String (result.confidence, 2)
              + ", HarmonicCorrection: " + describeHarmonicCorrectionMode (result.harmonicCorrectionMode));
     }

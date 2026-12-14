@@ -294,8 +294,6 @@ void PitchDetector::acceptObservation (float candidatePitchHz) noexcept
     else
         state.correctionInputPitchHz = candidatePitchHz;
 
-    // 表示用のピッチ
-    state.displayStablePitchHz = smoothFrequencyLog (state.displayStablePitchHz, state.correctionInputPitchHz, smoothingAlpha);
     trackState = TrackState::tracking;
     samplesSinceAccepted = 0;
 }
@@ -329,7 +327,6 @@ void PitchDetector::clearTracking() noexcept
     clearHarmonicCorrectionHistory();
     continuityLag = 0.0f;
     state.correctionInputPitchHz = 0.0f;
-    state.displayStablePitchHz = 0.0f;
 }
 
 // values (d' か白色化した d') のうち、ラグ tau の ±3% の範囲で最も小さい値。範囲外なら -1

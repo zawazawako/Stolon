@@ -23,7 +23,6 @@ struct PitchState
     float inputRmsDb = -100.0f; // 高域通過フィルタをかける前の入力の RMS (dBFS)
     float rawPitchHz = 0.0f; // YIN のピッチ。RMS ゲートにかかったときや谷がないときは 0
     float correctedPitchHz = 0.0f; // 倍音の補正をかけたピッチ。有効な観測でなければ 0
-    float displayStablePitchHz = 0.0f; // correctionInputPitchHz をさらに平滑化した表示用のピッチ
 
     // 診断: Character の Amount。範囲に収めた値と、平滑化した値
     float characterAmountRaw = 0.0f;

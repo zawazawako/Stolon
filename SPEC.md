@@ -490,7 +490,6 @@ Primary fields:
 - `inputRmsDb`: frame RMS in dBFS.
 - `rawPitchHz`: direct pitch detector result.
 - `correctedPitchHz`: the candidate of the current valid frame (harmonic-corrected when correction applies); `0` on frames that are not valid observations.
-- `displayStablePitchHz`: GUI/debug pitch only; follows `correctionInputPitchHz` with log smoothing `0.2`, `0` when the tracker is idle. No decision reads it.
 - `correctionInputPitchHz`: the confirmed pitch from the tracker, used for the harmony ratio, the PSOLA period and the Lead Tune window length. Set directly on the first valid frame of a run, then log-smoothed `0.7` per valid frame. There is no median.
 - `tunePitchHz`: the candidate of the current valid frame with no smoothing, used only by the Lead Tune (Retune) path so the tuner snaps directly; `0` otherwise.
 - `confidence`: `1 - min d'` over the search range.

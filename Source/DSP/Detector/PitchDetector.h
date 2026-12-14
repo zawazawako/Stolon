@@ -128,7 +128,6 @@ private:
     // 有効な観測: RMS ゲートを通り、ピッチが範囲内で、confidence がこの値以上
     static constexpr float confidenceThreshold = 0.75f;
     static constexpr float veryHighConfidenceThreshold = 0.9f;
-    static constexpr float smoothingAlpha = 0.2f; // 表示用のピッチだけに使う
     static constexpr float correctionFastAttackAlpha = 0.7f; // correctionInputPitchHz のフレームごとの平滑化
     static constexpr float holdTimeMs = 100.0f; // 有効な観測がこの時間ないと追跡を idle に戻す
     // 有声の判定と周期の選択は別に行う

@@ -30,7 +30,7 @@ namespace
     }
 
     // 診断: Lead Tune の状態を 1 行にする。
-    // 追従時間、平滑化していない tunePitchHz と表示用ピッチとの差、tunePitchHz に最も近い半音
+    // 追従時間、平滑化していない tunePitchHz と確定ピッチとの差、tunePitchHz に最も近い半音
     juce::String formatLeadRetuneDiagnostics (const voxchord::PitchState& state, float tune)
     {
         // 追従時間の式はエンジンの getLeadRetuneCoefficient と同じ
@@ -43,13 +43,13 @@ namespace
             const auto midiFloat = 69.0f + 12.0f * std::log2 (state.tunePitchHz / 440.0f);
             targetNote = juce::MidiMessage::getMidiNoteName (juce::roundToInt (midiFloat), true, true, 3);
 
-            if (state.displayStablePitchHz > 0.0f)
-                divergence = juce::String (1200.0f * std::log2 (state.tunePitchHz / state.displayStablePitchHz), 0) + "c";
+            if (state.correctionInputPitchHz > 0.0f)
+                divergence = juce::String (1200.0f * std::log2 (state.tunePitchHz / state.correctionInputPitchHz), 0) + "c";
         }
 
         return "Retune " + juce::String (settleMs, 0) + "ms  Tune "
              + (state.tunePitchHz > 0.0f ? juce::String (state.tunePitchHz, 1) + "Hz" : juce::String ("--"))
-             + " (" + divergence + " vs disp)  Lead" + juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x92")) + targetNote;
+             + " (" + divergence + " vs corr)  Lead" + juce::String (juce::CharPointer_UTF8 ("\xe2\x86\x92")) + targetNote;
     }
 
     // 診断のラベルの書式
