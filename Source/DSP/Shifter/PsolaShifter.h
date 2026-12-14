@@ -92,6 +92,9 @@ private:
     // - 窓の右半分 (未来側) を左半分の 0.5 倍にして遅れを短くする
     static constexpr float minInputF0Hz = 90.0f;
     static constexpr double rightHalfWidthFactor = 0.5;
+    static constexpr double guideLowpassHz = 700.0;
+    static constexpr double voicedCrossfadeSeconds = 0.015;
+    static constexpr float agcTimeConstantSeconds = 0.25f;
 
     // 分析の印を相関で選ぶときの定数。値は 2026-11-30 の録音 (テイクと音の組が 106) で決めた
     // - 候補 4 つ: 制限なしと同じ結果。2 つではずれが 2 % を超える組が 2 つ残った。

@@ -55,10 +55,10 @@ void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
     outputWindowSumRing.assign (ringSize, 0.0f);
 
     // 山の探索は約 700 Hz の 1 次ローパスを通した信号で行う。実際の声ではフォルマントの山で印が声門の周期からずれるため
-    guideCoefficient = 1.0f - std::exp (static_cast<float> (-2.0 * kPi * 700.0 / sampleRateHz));
+    guideCoefficient = 1.0f - std::exp (static_cast<float> (-2.0 * kPi * guideLowpassHz / sampleRateHz));
 
     // 有声と無声のクロスフェードは約 15 ms
-    voicedSmoothingCoefficient = 1.0f - std::exp (static_cast<float> (-1.0 / (0.015 * sampleRateHz)));
+    voicedSmoothingCoefficient = 1.0f - std::exp (static_cast<float> (-1.0 / (voicedCrossfadeSeconds * sampleRateHz)));
 
     markRule = markRuleToUse;
 
@@ -487,7 +487,7 @@ void PsolaShifter::updateAgc (float blockInputEnergy, float blockOutputEnergy, i
         return;
 
     const auto sampleCount = static_cast<float> (numSamples);
-    const auto smoothingCoefficient = 1.0f - std::exp (-sampleCount / (0.25f * static_cast<float> (sampleRateHz)));
+    const auto smoothingCoefficient = 1.0f - std::exp (-sampleCount / (agcTimeConstantSeconds * static_cast<float> (sampleRateHz)));
 
     agcInputEnergy += smoothingCoefficient * (blockInputEnergy / sampleCount - agcInputEnergy);
     agcOutputEnergy += smoothingCoefficient * (blockOutputEnergy / sampleCount - agcOutputEnergy);
