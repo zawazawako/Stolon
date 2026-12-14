@@ -78,6 +78,7 @@ private:
     void placeGrain (std::int64_t analysisMark, double synthMark,
                      int leftHalfWidth, int rightHalfWidth, float gain) noexcept;
     float grainGainFor (int leftHalfWidth, int rightHalfWidth, double periodOut) const noexcept;
+    void updateAgc (float blockInputEnergy, float blockOutputEnergy, int numSamples) noexcept;
 
     static constexpr int ringSizePow2 = 17; // 131072 サンプル。44.1 kHz で約 3 秒
     static constexpr int ringSize = 1 << ringSizePow2;

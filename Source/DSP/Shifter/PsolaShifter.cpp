@@ -463,7 +463,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
         const auto windowSum = outputWindowSumRing[cell];
 
         const auto shifted = outputRing[cell] / std::max (windowSum, 0.5f);
-        blockOutputEnergy += shifted * shifted;
+        blockOutputEnergy += shifted * shifted; // ゲイン適用前で測る (開ループ)
 
         outputRing[cell] = 0.0f;
         outputWindowSumRing[cell] = 0.0f;
@@ -476,22 +476,25 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
                   + dryDelayed * (1.0f - voicedSmoothedAmount);
     }
 
-    // 遅い音量の正規化。ブロックのエネルギーを時定数約 250 ms で平滑化し、ゲインを入力と同じ RMS になる値に近づける。
-    // 出力のエネルギーはゲインをかける前に測る開ループなので、ポンピングしない。
-    // 無声の間は止める。子音の音量で有声のゲインを動かさないため
-    if (numSamples > 0 && isVoiced)
+    updateAgc (blockInputEnergy, blockOutputEnergy, numSamples);
+}
+
+// 250 ms の開ループ AGC。子音でゲインが動かないよう有声のときだけ更新する
+void PsolaShifter::updateAgc (float blockInputEnergy, float blockOutputEnergy, int numSamples) noexcept
+{
+    if (numSamples <= 0 || ! isVoiced)
+        return;
+
+    const auto sampleCount = static_cast<float> (numSamples);
+    const auto smoothingCoefficient = 1.0f - std::exp (-sampleCount / (0.25f * static_cast<float> (sampleRateHz)));
+
+    agcInputEnergy += smoothingCoefficient * (blockInputEnergy / sampleCount - agcInputEnergy);
+    agcOutputEnergy += smoothingCoefficient * (blockOutputEnergy / sampleCount - agcOutputEnergy);
+
+    if (agcInputEnergy > 1.0e-8f)
     {
-        const auto n = static_cast<float> (numSamples);
-        const auto alpha = 1.0f - std::exp (-n / (0.25f * static_cast<float> (sampleRateHz)));
-
-        agcInputEnergy += alpha * (blockInputEnergy / n - agcInputEnergy);
-        agcOutputEnergy += alpha * (blockOutputEnergy / n - agcOutputEnergy);
-
-        if (agcInputEnergy > 1.0e-8f)
-        {
-            const auto target = std::clamp (std::sqrt (agcInputEnergy / std::max (agcOutputEnergy, 1.0e-12f)), 0.5f, 2.8f);
-            agcGain += alpha * (target - agcGain);
-        }
+        const auto target = std::clamp (std::sqrt (agcInputEnergy / std::max (agcOutputEnergy, 1.0e-12f)), 0.5f, 2.8f);
+        agcGain += smoothingCoefficient * (target - agcGain);
     }
 }
 
