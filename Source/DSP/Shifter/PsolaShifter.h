@@ -104,10 +104,11 @@ private:
     // - 1.25: 最も高い山が、最も相関の高い山よりこれだけ高ければ最も高い山に移る。
     //   最大値の規則が安定していた所で、その印から 0.15 周期より離れた印が 7.9 % から 2.4 % に減った。
     //   ずれが 2 % を超える組はなかった。1.5 では 3.6 % 残った
-    // - markSlipFraction: 診断で slips と数える距離。周期に対する割合
     static constexpr int maxMarkCandidates = 4;
     static constexpr double minMarkCorrelation = 0.5;
     static constexpr float markReanchorRatio = 1.25f;
+
+    // 診断: 予想から周期のこの割合より離れた印を slips と数える（音声処理には使わない）
     static constexpr double markSlipFraction = 0.1;
 
     // 印の候補にするガイドの山。高い順
