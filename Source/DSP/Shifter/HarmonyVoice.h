@@ -23,9 +23,9 @@ public:
     bool release() noexcept;
 
     // PSOLA で音程を変えて output に書く。鳴っていない声部も PSOLA の状態を保つために毎ブロック呼ぶ
-    // ratioAlpha はブロック単位の比の追従の係数。voicedAmount が 0 なら子音や息として dry を遅らせて通す
+    // ratioAlpha はブロック単位の比の追従の係数。voiced が false なら子音や息として dry を遅らせて通す
     void processBlock (const float* monoInput, float* output, int samples,
-                       float inputFrequencyHz, float ratioAlpha, float voicedAmount) noexcept;
+                       float inputFrequencyHz, float ratioAlpha, bool voiced) noexcept;
     // processBlock の出力にエンベロープと音色とパンをかけて足す。right が nullptr ならモノ
     void mixInto (const float* shifted, float* left, float* right, int samples,
                   int characterMode, float characterAmount) noexcept;

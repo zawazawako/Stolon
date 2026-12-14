@@ -79,7 +79,7 @@ void PsolaShifter::reset() noexcept
     agcInputEnergy = 0.0f;
     agcOutputEnergy = 0.0f;
     agcGain = 1.0f;
-    voicedTargetAmount = 1.0f;
+    isVoiced = true;
     voicedSmoothedAmount = 1.0f;
     storedMarkCount = 0;
     inputPeriodSamples = 0.0;
@@ -93,9 +93,9 @@ void PsolaShifter::setTargetPitchRatio (float ratio) noexcept
     currentRatio = ratio;
 }
 
-void PsolaShifter::setVoicedAmount (float amount) noexcept
+void PsolaShifter::setVoiced (bool voiced) noexcept
 {
-    voicedTargetAmount = amount;
+    isVoiced = voiced;
 }
 
 void PsolaShifter::setInputPitchHz (float f0Hz) noexcept
@@ -424,6 +424,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
 {
     auto blockInputEnergy = 0.0f;
     auto blockOutputEnergy = 0.0f;
+    const auto voicedTarget = isVoiced ? 1.0f : 0.0f;
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -470,7 +471,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
         // 無声の間は、同じ遅れの dry にクロスフェードする。子音や息のピッチは変えない。
         // 音量の正規化のゲインはピッチを変えた側にだけかける
         const auto dryDelayed = inputRing[cell];
-        voicedSmoothedAmount += voicedSmoothingCoefficient * (voicedTargetAmount - voicedSmoothedAmount);
+        voicedSmoothedAmount += voicedSmoothingCoefficient * (voicedTarget - voicedSmoothedAmount);
         output[i] = shifted * agcGain * voicedSmoothedAmount
                   + dryDelayed * (1.0f - voicedSmoothedAmount);
     }
@@ -478,7 +479,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
     // 遅い音量の正規化。ブロックのエネルギーを時定数約 250 ms で平滑化し、ゲインを入力と同じ RMS になる値に近づける。
     // 出力のエネルギーはゲインをかける前に測る開ループなので、ポンピングしない。
     // 無声の間は止める。子音の音量で有声のゲインを動かさないため
-    if (numSamples > 0 && voicedTargetAmount > 0.5f)
+    if (numSamples > 0 && isVoiced)
     {
         const auto n = static_cast<float> (numSamples);
         const auto alpha = 1.0f - std::exp (-n / (0.25f * static_cast<float> (sampleRateHz)));

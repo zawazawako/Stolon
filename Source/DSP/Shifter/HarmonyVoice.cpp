@@ -83,14 +83,14 @@ bool HarmonyVoice::release() noexcept
 }
 
 void HarmonyVoice::processBlock (const float* monoInput, float* output, int samples,
-                                 float inputFrequencyHz, float ratioAlpha, float voicedAmount) noexcept
+                                 float inputFrequencyHz, float ratioAlpha, bool voiced) noexcept
 {
     currentRatio = ratioAlpha >= 1.0f ? targetRatio
                                       : smoothFrequencyLog (currentRatio, targetRatio, ratioAlpha);
 
     shifter.setInputPitchHz (inputFrequencyHz);
     shifter.setTargetPitchRatio (currentRatio);
-    shifter.setVoicedAmount (voicedAmount);
+    shifter.setVoiced (voiced);
     shifter.processBlock (monoInput, output, samples);
 
     // 目標の音より十分低い成分を落とす

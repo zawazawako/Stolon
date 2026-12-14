@@ -93,9 +93,6 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
                                      : 1.0f - std::pow (1.0f - ratioSmoothingCoefficient,
                                                         static_cast<float> (samples));
 
-    // 有声と無声の切り替え。子音や息はシフターの遅れに合わせた dry のまま通す
-    const float voicedAmount = pitchState.voiced ? 1.0f : 0.0f;
-
     auto* left = wetOutput.getWritePointer (0);
     auto* right = outputChannels > 1 ? wetOutput.getWritePointer (1) : nullptr;
     int activeIndex = 0;
@@ -119,7 +116,8 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             voice.play (midiNote, inputFrequencyHz, pan, settings.characterMode, settings.characterAmountSmoothed);
         }
 
-        voice.processBlock (dry, voiceOutput, samples, inputFrequencyHz, ratioBlockAlpha, voicedAmount);
+        // 無声（子音や息）はシフターの遅れに合わせた dry のまま通す
+        voice.processBlock (dry, voiceOutput, samples, inputFrequencyHz, ratioBlockAlpha, pitchState.voiced);
 
         if (audible)
             voice.mixInto (voiceOutput, left, right, samples, settings.characterMode, settings.characterAmountSmoothed);

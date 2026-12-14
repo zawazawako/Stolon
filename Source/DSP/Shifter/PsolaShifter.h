@@ -58,9 +58,9 @@ public:
     // 検出した入力の基本周波数。0 以下なら前の値を保つ
     void setInputPitchHz (float f0Hz) noexcept;
 
-    // 有声と無声の切り替え。1 はピッチを変えた音、0 はレイテンシを合わせた dry をそのまま出す。
+    // 有声と無声の切り替え。true はピッチを変えた音、false はレイテンシを合わせた dry をそのまま出す。
     // 子音や息のピッチは変えない。約 15 ms でクロスフェードする
-    void setVoicedAmount (float amount) noexcept;
+    void setVoiced (bool voiced) noexcept;
 
     void processBlock (const float* input, float* output, int numSamples) noexcept;
 
@@ -140,8 +140,8 @@ private:
     float agcInputEnergy = 0.0f;
     float agcOutputEnergy = 0.0f;
     float agcGain = 1.0f;
-    // 有声と無声のクロスフェードの量。1 で wet だけ、0 で同じ遅れの dry だけ
-    float voicedTargetAmount = 1.0f;
+    // 有声と無声のクロスフェード。isVoiced が true なら wet (1.0)、false なら同じ遅れの dry (0.0) へ寄せる
+    bool isVoiced = true;
     float voicedSmoothedAmount = 1.0f;
     float voicedSmoothingCoefficient = 0.01f;
     int maxGrainHalfWidth = 0;
