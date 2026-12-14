@@ -26,7 +26,7 @@
 
 namespace
 {
-constexpr double sampleRate = 48000.0; // Live default on the reported rig
+constexpr double rigSampleRate = 48000.0; // Live default on the reported rig
 constexpr int hostBlockSize = 512;
 
 void setParameter (VoxChordAudioProcessor& processor, const char* id, float value)
@@ -41,7 +41,7 @@ std::unique_ptr<VoxChordAudioProcessor> makeProcessor (float dryWet = 1.0f)
     setParameter (*processor, voxchord::ParameterIDs::dryWet, dryWet);
     setParameter (*processor, voxchord::ParameterIDs::psolaEnabled, 1.0f);
     setParameter (*processor, voxchord::ParameterIDs::voiceCount, 4.0f);
-    processor->prepareToPlay (sampleRate, hostBlockSize);
+    processor->prepareToPlay (rigSampleRate, hostBlockSize);
     return processor;
 }
 
@@ -57,8 +57,8 @@ struct VoiceSource
     {
         const auto vibrato = std::sin (vibratoPhase) * 0.012; // +/- ~20 cents
         const auto f0 = baseHz * (1.0 + vibrato);
-        phase += 2.0 * juce::MathConstants<double>::pi * f0 / sampleRate;
-        vibratoPhase += 2.0 * juce::MathConstants<double>::pi * 5.0 / sampleRate;
+        phase += 2.0 * juce::MathConstants<double>::pi * f0 / rigSampleRate;
+        vibratoPhase += 2.0 * juce::MathConstants<double>::pi * 5.0 / rigSampleRate;
 
         auto value = 0.0;
         for (auto harmonic = 1; harmonic <= 8; ++harmonic)
@@ -220,7 +220,7 @@ void experimentBlockSplitting (int characterMode, const char* characterName)
 
         const auto elapsed = std::chrono::duration<double, std::milli> (
                                  std::chrono::steady_clock::now() - start).count();
-        const auto msPerSecondAudio = elapsed / (90.0 * hostBlockSize / sampleRate);
+        const auto msPerSecondAudio = elapsed / (90.0 * hostBlockSize / rigSampleRate);
 
         auto maxDiff = 0.0f;
         auto diffSum = 0.0;
@@ -268,7 +268,7 @@ void experimentBlockSplitting (int characterMode, const char* characterName)
 // ---------------------------------------------------------------------------
 void experimentCostBreakdown()
 {
-    std::printf ("\n=== E4  cost breakdown (Release, %.0f Hz, block %d) ===\n", sampleRate, hostBlockSize);
+    std::printf ("\n=== E4  cost breakdown (Release, %.0f Hz, block %d) ===\n", rigSampleRate, hostBlockSize);
     std::printf ("%-8s %-10s %-10s %16s %14s\n", "voices", "engine", "character", "ms per s audio", "% of one core");
 
     const int voiceCounts[] = { 1, 2, 4, 8 };
@@ -331,9 +331,9 @@ void experimentCostBreakdown()
                     worstBlockMs = juce::jmax (worstBlockMs, blockMs);
                 }
 
-                const auto audioSeconds = timedBlocks * hostBlockSize / sampleRate;
+                const auto audioSeconds = timedBlocks * hostBlockSize / rigSampleRate;
                 const auto msPerSecond = totalMs / audioSeconds;
-                const auto blockBudgetMs = 1000.0 * hostBlockSize / sampleRate;
+                const auto blockBudgetMs = 1000.0 * hostBlockSize / rigSampleRate;
 
                 std::printf ("%-8d %-10s %-10s %16.2f %13.1f%%   worst block %.2f ms = %.0f%% of %.2f ms budget\n",
                              voices, highQuality ? "HQ/PSOLA" : "Classic",
@@ -427,7 +427,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI initialiseJuce;
 
     std::printf ("Stolon field diagnostics - %.0f Hz, host block %d, VST3 code path\n",
-                 sampleRate, hostBlockSize);
+                 rigSampleRate, hostBlockSize);
 
     experimentInputRouting();
     experimentBlockSplitting (0, "Warm");
