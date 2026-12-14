@@ -223,7 +223,11 @@ void PitchDetector::analyseFrame() noexcept
         state.harmonicCorrectionMode = 0;
 
         if (trackState == TrackState::tracking)
-            enterHolding();
+        {
+            // 保持に移る。シフターのためにピッチは残し、倍音補正の履歴は消す
+            trackState = TrackState::holding;
+            clearHarmonicCorrectionHistory();
+        }
 
         return;
     }
@@ -294,13 +298,6 @@ void PitchDetector::acceptObservation (float candidatePitchHz) noexcept
     state.displayStablePitchHz = smoothFrequencyLog (state.displayStablePitchHz, state.correctionInputPitchHz, smoothingAlpha);
     trackState = TrackState::tracking;
     samplesSinceAccepted = 0;
-}
-
-// 保持に移る。シフターのためにピッチは残し、倍音補正の履歴は消す
-void PitchDetector::enterHolding() noexcept
-{
-    trackState = TrackState::holding;
-    clearHarmonicCorrectionHistory();
 }
 
 // 倍音補正の基準とカウンタを消す。連続性の規則のラグ (continuityLag) は残す

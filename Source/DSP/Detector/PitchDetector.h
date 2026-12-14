@@ -108,7 +108,6 @@ private:
     float correctHarmonicPitch (float rawPitchHz) noexcept;
     void updatePeriodicState (bool validObservation, float confidence, bool rmsGated) noexcept;
     void acceptObservation (float candidatePitchHz) noexcept;
-    void enterHolding() noexcept;
     void clearTracking() noexcept;
     void clearHarmonicCorrectionHistory() noexcept;
     void clearDipResult() noexcept;
