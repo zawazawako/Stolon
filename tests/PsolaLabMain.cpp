@@ -14,7 +14,8 @@
 //   nsPerSample  time inside processBlock per input sample (one voice)
 //
 // With --wav <dir> it skips the metrics and writes listening files instead: the input and the
-// -7 / -12 semitone outputs of vowel a (steady and with vibrato) at 147 and 220 Hz, per factor.
+// -7 / -12 semitone outputs of vowel a (steady and with vibrato) at 147 and 220 Hz, per factor,
+// plus the same vowels synthesized directly at 73.5 and 110 Hz as the exact octave-down reference.
 //
 // usage: VoxChordPsolaLab [--csv <file>] [--factors 0.5,0.75,1.0] [--wav <dir>]
 
@@ -343,7 +344,9 @@ bool writeWav (const std::string& path, const std::vector<float>& samples)
 int writeListeningFiles (const std::string& dir, const std::vector<double>& factors)
 {
     std::vector<Input> inputs;
-    for (const auto f0 : { 147.0, 220.0 })
+    // 73.5 and 110 Hz are only written as the input: what an exact octave down of 147 / 220 Hz would be,
+    // with the same formants (a reference, not shifted)
+    for (const auto f0 : { 73.5, 110.0, 147.0, 220.0 })
     {
         inputs.push_back (makeSteadyVowel ("a", f0, ts::vowelA));
         inputs.push_back (makeVibratoVowel ("a_vib", f0, ts::vowelA, 30.0));
@@ -358,6 +361,9 @@ int writeListeningFiles (const std::string& dir, const std::vector<double>& fact
             std::fprintf (stderr, "cannot write %s\n", name);
             return 1;
         }
+
+        if (input.f0 < 147.0)
+            continue;
 
         for (const auto st : { -7, -12 })
             for (const auto factor : factors)
