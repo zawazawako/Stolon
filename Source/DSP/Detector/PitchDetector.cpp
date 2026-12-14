@@ -372,6 +372,7 @@ PitchDetector::YinResult PitchDetector::detectPitchYin() noexcept
             yinFft.compute (analysisFrame.data(), frameLength, maxTau, difference.data());
             break;
         case YinKernel::simd:
+        default:
             computeYinDifferenceSimd (analysisFrame.data(), frameLength, maxTau, difference.data());
             break;
     }

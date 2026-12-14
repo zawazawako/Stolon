@@ -299,7 +299,7 @@ void PitchDetector::runSelfTest()
                     phase -= juce::MathConstants<double>::twoPi;
             }
 
-            result = detector.processBlock (block.getReadPointer (0), block.getNumSamples());
+            result = detector.processBlock (block.getReadPointer (0), samplesThisBlock);
         }
 
         return result;

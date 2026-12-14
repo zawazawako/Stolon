@@ -41,13 +41,14 @@ void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
     maxPeriodSamples = sampleRateHz / static_cast<double> (minInputF0Hz);
     minPeriodSamples = sampleRateHz / 1000.0;
 
-    // リングにはレイテンシの分と粒 1 つ分が入る必要がある。768 kHz でも収まる
-    assert (maxPeriodSamples <= static_cast<double> (ringSize) * 0.45 / 4.0);
-
     const auto maxGrainLeftHalfWidth = static_cast<int> (std::ceil (maxPeriodSamples)); // 左半分の幅は周期
+    const auto maxGrainRightHalfWidth = static_cast<int> (std::ceil (rightHalfWidthFactor * maxGrainLeftHalfWidth));
     latencySamples = maxGrainLeftHalfWidth
-                   + static_cast<int> (std::ceil (rightHalfWidthFactor * maxGrainLeftHalfWidth))
+                   + maxGrainRightHalfWidth
                    + static_cast<int> (std::ceil (maxPeriodSamples * 0.5)) + 64;
+
+    // リングにはレイテンシの分と粒 1 つ分が入る必要がある。768 kHz でも収まる
+    assert (latencySamples + maxGrainLeftHalfWidth + maxGrainRightHalfWidth < ringSize);
 
     inputRing.assign (ringSize, 0.0f);
     guideRing.assign (ringSize, 0.0f);
