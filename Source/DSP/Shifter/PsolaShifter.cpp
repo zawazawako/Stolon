@@ -114,7 +114,7 @@ void PsolaShifter::setInputPitchHz (float f0Hz) noexcept
 }
 
 // 探索の範囲が書き込み済みになった分析の印を確定し、storedMarks に足す
-void PsolaShifter::finalizeReadyMarks() noexcept
+void PsolaShifter::finalizeAnalysisMarks() noexcept
 {
     // P は prepare で決めた最長の周期以下なので、探索半幅も最大値を超えない
     const auto searchHalf = std::max (2, static_cast<int> (inputPeriodSamples * 0.25));
@@ -447,7 +447,7 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
                 nextMarkGuess = static_cast<double> (std::max (earliest, writePos - (searchHalfMax + 2)));
             }
 
-            finalizeReadyMarks();
+            finalizeAnalysisMarks();
             placeReadyGrains();
         }
 

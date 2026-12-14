@@ -69,7 +69,7 @@ public:
     void resetMarkStats() noexcept { markStats = {}; }
 
 private:
-    void finalizeReadyMarks() noexcept;
+    void finalizeAnalysisMarks() noexcept;
     std::int64_t strongestGuidePeak (std::int64_t guess, int searchHalf) const noexcept;
     std::int64_t bestCorrelatedPeak (std::int64_t guess, int searchHalf) const noexcept;
     struct GuidePeaks;
