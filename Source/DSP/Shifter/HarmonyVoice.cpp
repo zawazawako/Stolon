@@ -18,7 +18,7 @@ void HarmonyVoice::prepare (int slotIndex, double sampleRate, PsolaMarkRule mark
 void HarmonyVoice::reset() noexcept
 {
     stopSounding();
-    character.lfoPhase = 0.0f;
+    character.resetLfo();
     shifter.reset();
     targetRatio = 1.0f;
     currentRatio = 1.0f;
@@ -32,22 +32,12 @@ void HarmonyVoice::stopSounding() noexcept
     envelope.reset();
     leftGain = 0.0f;
     rightGain = 0.0f;
-    monoGain = 0.0f;
     character.reset();
 }
 
 void HarmonyVoice::advanceCharacterLfo (int samples) noexcept
 {
-    static constexpr std::array<float, MidiVoiceState::maxVoices> lfoRatesHz {{
-        0.11f, 0.17f, 0.08f, 0.22f, 0.13f, 0.19f, 0.10f, 0.15f
-    }};
-
-    auto& phase = character.lfoPhase;
-    phase += juce::MathConstants<float>::twoPi * lfoRatesHz[static_cast<size_t> (slot)]
-           * static_cast<float> (samples) / static_cast<float> (currentSampleRate);
-
-    if (phase > juce::MathConstants<float>::twoPi)
-        phase -= juce::MathConstants<float>::twoPi;
+    character.advanceLfo (slot, samples, currentSampleRate);
 }
 
 void HarmonyVoice::play (int midiNote, float inputFrequencyHz, float pan, int characterMode, float characterAmount) noexcept
@@ -67,7 +57,6 @@ void HarmonyVoice::play (int midiNote, float inputFrequencyHz, float pan, int ch
     envelope.target = 1.0f;
     leftGain = baseGain * (pan <= 0.0f ? 1.0f : 1.0f - pan);
     rightGain = baseGain * (pan >= 0.0f ? 1.0f : 1.0f + pan);
-    monoGain = baseGain;
     character.configure (slot, characterMode, characterAmount, currentSampleRate);
 }
 
@@ -107,13 +96,15 @@ void HarmonyVoice::processBlock (const float* monoInput, float* output, int samp
 void HarmonyVoice::mixInto (const float* shifted, float* left, float* right, int samples,
                             int characterMode, float characterAmount) noexcept
 {
+    const auto outputLeftGain = right != nullptr ? leftGain : baseGain;
+
     for (int sample = 0; sample < samples; ++sample)
     {
         const auto envelopeGain = envelope.next();
         const auto charactered = character.process (shifted[sample], characterMode, characterAmount);
         const auto enveloped = charactered * envelopeGain;
 
-        left[sample] += enveloped * (right != nullptr ? leftGain : monoGain);
+        left[sample] += enveloped * outputLeftGain;
 
         if (right != nullptr)
             right[sample] += enveloped * rightGain;
@@ -139,10 +130,23 @@ float HarmonyVoice::CharacterState::getPitchRatio (int slot, int mode, float amo
     }};
 
     // ずらす量は Vowel で最大、Warm で 4 割。Bright と Digital はずらさない
-    const auto multiplier = mode == 3 ? 1.0f : (mode == 1 ? 0.4f : 0.0f);
+    const auto multiplier = mode == modeVowel ? 1.0f : (mode == modeWarm ? 0.4f : 0.0f);
     const auto cents = centsBySlot[static_cast<size_t> (slot)] * multiplier * amount;
 
     return std::exp2 (cents / 1200.0f);
+}
+
+void HarmonyVoice::CharacterState::advanceLfo (int slot, int samples, double sampleRate) noexcept
+{
+    static constexpr std::array<float, MidiVoiceState::maxVoices> lfoRatesHz {{
+        0.11f, 0.17f, 0.08f, 0.22f, 0.13f, 0.19f, 0.10f, 0.15f
+    }};
+
+    lfoPhase += juce::MathConstants<float>::twoPi * lfoRatesHz[static_cast<size_t> (slot)]
+              * static_cast<float> (samples) / static_cast<float> (sampleRate);
+
+    if (lfoPhase > juce::MathConstants<float>::twoPi)
+        lfoPhase -= juce::MathConstants<float>::twoPi;
 }
 
 void HarmonyVoice::CharacterState::configure (int slot, int mode, float amount, double sampleRate) noexcept
@@ -170,18 +174,18 @@ void HarmonyVoice::CharacterState::configure (int slot, int mode, float amount, 
 
     switch (mode)
     {
-        case 1: // Warm: 高域を削り、低い中域を持ち上げる。厚く暗い音
+        case modeWarm: // Warm: 高域を削り、低い中域を持ち上げる。厚く暗い音
             setHighShelfFilter (filter1, 3500.0f, -9.0f * amount, 0.7f, sampleRate);
             setPeakingFilter (filter2, 300.0f, 4.5f * amount, 0.9f, sampleRate);
             break;
 
-        case 2: // Bright: 高域とプレゼンスを持ち上げ、低い中域を削る
+        case modeBright: // Bright: 高域とプレゼンスを持ち上げ、低い中域を削る
             setHighShelfFilter (filter1, 6000.0f, 7.0f * amount, 0.7f, sampleRate);
             setPeakingFilter (filter2, 3200.0f, 4.5f * amount, 1.4f, sampleRate);
             setPeakingFilter (filter3, 280.0f, -4.0f * amount, 0.9f, sampleRate);
             break;
 
-        case 3: // Vowel: 声部ごとのフォルマントを LFO でゆっくり動かす
+        case modeVowel: // Vowel: 声部ごとのフォルマントを LFO でゆっくり動かす
         {
             const auto sweep = 1.0f + 0.18f * amount * std::sin (lfoPhase);
             setPeakingFilter (filter1,
@@ -192,7 +196,7 @@ void HarmonyVoice::CharacterState::configure (int slot, int mode, float amount, 
             break;
         }
 
-        case 4: // Digital: 高域とプレゼンスを持ち上げる。サンプルホールドは process でかける
+        case modeDigital: // Digital: 高域とプレゼンスを持ち上げる。サンプルホールドは process でかける
             setHighShelfFilter (filter1, 4500.0f, 6.0f * amount, 0.7f, sampleRate);
             setPeakingFilter (filter2, 2400.0f, 3.0f * amount, 1.2f, sampleRate);
             break;
@@ -211,11 +215,11 @@ float HarmonyVoice::CharacterState::process (float sample, int mode, float amoun
     coloured = filter2.process (coloured);
     coloured = filter3.process (coloured);
 
-    if (mode == 1)
+    if (mode == modeWarm)
     {
         coloured = applySoftSaturation (coloured, 1.0f + 0.6f * amount, 0.5f * amount);
     }
-    else if (mode == 4)
+    else if (mode == modeDigital)
     {
         // サンプルホールドで粗くしてから歪ませる。Amount が 1 なら 10 サンプル保持する (44.1 kHz で約 4.4 kHz 相当)
         const auto holdLength = 1 + juce::roundToInt (9.0f * amount);

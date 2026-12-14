@@ -63,12 +63,10 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     const auto activeCount = countActiveVoices (activeNotes);
 
-    // 比が目標に追いつく速さ
+    // 比が目標に追いつく速さ (Glide が 0 でも最短 8 ms で追従する)
     const auto glideCoefficient = getGlideCoefficient (settings.glide, currentSampleRate);
-    const auto transitionRatioCoefficient = getNoteTransitionRatioCoefficient (currentSampleRate);
-    const auto ratioSmoothingCoefficient = settings.glide <= 0.001f
-                                               ? transitionRatioCoefficient
-                                               : juce::jmin (transitionRatioCoefficient, glideCoefficient);
+    const auto transitionRatioCoefficient = getOnePoleCoefficient (noteTransitionRatioSmoothingSeconds, currentSampleRate);
+    const auto ratioSmoothingCoefficient = juce::jmin (transitionRatioCoefficient, glideCoefficient);
 
     // 入力のピッチを検出する。テスト用の道具の入口はプラグインでは何もしない
     setDetectorProbeForBlock();
@@ -192,8 +190,7 @@ void ChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& a
         if (note < 0)
             continue;
 
-        const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (note));
-        const auto rawRatio = inputFrequencyHz > 0.0f ? targetHz / inputFrequencyHz : 1.0f;
+        const auto rawRatio = HarmonyVoice::getPitchRatioForNote (note, inputFrequencyHz);
 
         if (rawRatio < HarmonyVoice::minPitchRatio || rawRatio > HarmonyVoice::maxPitchRatio)
             ++ratioClampHitCount;
@@ -246,13 +243,7 @@ float ChoirEngine::getGlideCoefficient (float glide, double sampleRate) noexcept
         return 1.0f;
 
     const auto glideSeconds = 0.005f + glide * glide * 0.495f;
-    return 1.0f - std::exp (-1.0f / (glideSeconds * static_cast<float> (sampleRate)));
-}
-
-// 比が目標に追いつく最も速い係数。時定数は 8 ms で、Glide が 0 でも比は跳ばない
-float ChoirEngine::getNoteTransitionRatioCoefficient (double sampleRate) noexcept
-{
-    return getOnePoleCoefficient (noteTransitionRatioSmoothingSeconds, sampleRate);
+    return getOnePoleCoefficient (glideSeconds, sampleRate);
 }
 
 } // namespace voxchord

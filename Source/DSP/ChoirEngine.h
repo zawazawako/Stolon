@@ -74,7 +74,6 @@ private:
     static int countActiveVoices (const MidiVoiceState::NoteSnapshot& activeNotes) noexcept;
     static float getPanForVoice (int activeIndex, int activeCount, float spread) noexcept;
     static float getGlideCoefficient (float glide, double sampleRate) noexcept;
-    static float getNoteTransitionRatioCoefficient (double sampleRate) noexcept;
 
     // 診断とテスト用の道具の入口。render から呼ぶ
     void setDetectorProbeForBlock() noexcept;

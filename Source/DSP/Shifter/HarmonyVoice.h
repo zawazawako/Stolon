@@ -32,6 +32,7 @@ public:
 
     float getTargetRatio() const noexcept { return targetRatio; }
     const PsolaMarkStats& getMarkStats() const noexcept { return shifter.getMarkStats(); }
+    static float getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept;
 
     // 比の範囲。0.25 未満の深い下げも届くように広く取る
     static constexpr float minPitchRatio = 1.0f / 16.0f;
@@ -42,10 +43,17 @@ private:
     // mode は 1 Warm、2 Bright、3 Vowel、4 Digital。amount は 0〜1
     struct CharacterState
     {
+        static constexpr int modeWarm = 1;
+        static constexpr int modeBright = 2;
+        static constexpr int modeVowel = 3;
+        static constexpr int modeDigital = 4;
+
         // 種類と Amount から 3 つのフィルタの係数を決める
         void configure (int slot, int mode, float amount, double sampleRate) noexcept;
         // 1 サンプルに音色をかける。Amount で元の音と混ぜる
         float process (float sample, int mode, float amount) noexcept;
+        void advanceLfo (int slot, int samples, double sampleRate) noexcept;
+        void resetLfo() noexcept { lfoPhase = 0.0f; }
         void reset() noexcept;
 
         // 声部ごとに音程を少しずらす比
@@ -66,8 +74,6 @@ private:
     // 鳴りの状態を消す。PSOLA と比と高域通過フィルタと LFO は残す
     void stopSounding() noexcept;
 
-    static float getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept;
-
     static constexpr float attackSeconds = 0.008f;
     static constexpr float releaseSeconds = 0.012f;
     static constexpr float silenceThreshold = 0.0001f; // エンベロープがこれ以下になった声部を止める
@@ -84,7 +90,6 @@ private:
     Envelope envelope;
     float leftGain = 0.0f;
     float rightGain = 0.0f;
-    float monoGain = 0.0f; // 出力がモノのときのゲイン
     CharacterState character;
 
     int slot = 0;
