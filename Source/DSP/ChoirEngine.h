@@ -19,6 +19,8 @@ struct EngineTestSettings
 {
     DetectorSettings detector;
     PsolaMarkRule psolaMarkRule = PsolaMarkRule::correlation;
+    // PSOLA の窓の右半分の幅 / 左半分の幅 (0.25〜1)。広げると隙間のできる比が下がり、遅れが増える
+    double psolaRightHalfWidthFactor = PsolaShifter::defaultRightHalfWidthFactor;
 
     // Lead Tune の音のヒステリシス (セント)。0〜50
     // 直したリードは、ピッチが今の半音から 50 + H セント離れるまでその半音を保つ

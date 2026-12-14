@@ -21,7 +21,7 @@ void ChoirEngine::prepare (double sampleRate, int maxBlockSize, const EngineTest
 
     // ハーモニーの声部
     for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
-        harmonyVoices[static_cast<size_t> (slot)].prepare (slot, currentSampleRate, testSettings.psolaMarkRule);
+        harmonyVoices[static_cast<size_t> (slot)].prepare (slot, currentSampleRate, testSettings.psolaMarkRule, testSettings.psolaRightHalfWidthFactor);
 
     voiceScratch.setSize (1, maxBlockSize, false, false, true);
     ratioClampHitCount = 0; // 診断。reset() では消さない

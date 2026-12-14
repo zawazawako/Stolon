@@ -52,8 +52,13 @@ public:
     // 比の範囲。0.25 未満の深い下げも届くように広く取る
     static constexpr float minPitchRatio = 1.0f / 16.0f;
     static constexpr float maxPitchRatio = 8.0f;
+    // 窓の右半分の幅 / 左半分の幅の既定 (B50)。理由は下の「粒の幅とレイテンシの設定」
+    static constexpr double defaultRightHalfWidthFactor = 0.5;
 
-    void prepare (double sampleRate, PsolaMarkRule markRuleToUse = PsolaMarkRule::correlation);
+    // rightHalfWidthFactorToUse はテスト用の設定 (0.25〜1)。プラグインは既定の defaultRightHalfWidthFactor を使う
+    void prepare (double sampleRate,
+                  PsolaMarkRule markRuleToUse = PsolaMarkRule::correlation,
+                  double rightHalfWidthFactorToUse = defaultRightHalfWidthFactor);
     void reset() noexcept;
 
     // 比が 1 より大きいと上げる。呼び出し側が minPitchRatio〜maxPitchRatio に収めた比を渡す。次に置く粒から効く
@@ -95,7 +100,6 @@ private:
     //   元の周期が粒の中に残り、比 0.5 付近では入力の音程がそのまま出た (0.3.2)
     // - 窓の右半分 (未来側) を左半分の 0.5 倍にして遅れを短くする
     static constexpr float minInputF0Hz = 90.0f;
-    static constexpr double rightHalfWidthFactor = 0.5;
     static constexpr double guideLowpassHz = 700.0;
     static constexpr double voicedCrossfadeSeconds = 0.015;
     static constexpr float agcTimeConstantSeconds = 0.25f;
@@ -154,6 +158,7 @@ private:
     float voicedSmoothedAmount = 1.0f;
     float voicedSmoothingCoefficient = 0.01f;
     int latencySamples = 0;
+    double rightHalfWidthFactor = defaultRightHalfWidthFactor; // prepare で決める。窓の右半分の幅 / 左半分の幅
 
     // 位置はすべて reset() から数えたサンプルの通し番号
     std::int64_t writePos = 0;         // 書き込んだサンプルの数

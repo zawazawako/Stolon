@@ -33,10 +33,12 @@ const char* getPsolaMarkRuleName (PsolaMarkRule rule) noexcept
 }
 
 // 粒の最大幅とレイテンシを最悪の値から決め、リングを確保する
-void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
+void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse, double rightHalfWidthFactorToUse)
 {
     assert (sampleRate >= 8000.0); // レートの下限は ChoirEngine::prepare の約束 (minPeriodSamples >= 8)
+    assert (rightHalfWidthFactorToUse >= 0.25 && rightHalfWidthFactorToUse <= 1.0);
     sampleRateHz = sampleRate;
+    rightHalfWidthFactor = rightHalfWidthFactorToUse;
 
     maxPeriodSamples = sampleRateHz / static_cast<double> (minInputF0Hz);
     minPeriodSamples = sampleRateHz / 1000.0;

@@ -1272,6 +1272,8 @@ void psolaMarkChecks()
 {
     using voxchord::PsolaMarkRule;
     check (voxchord::EngineTestSettings{}.psolaMarkRule == PsolaMarkRule::correlation, "psola marks: default is correlation");
+    check (voxchord::EngineTestSettings{}.psolaRightHalfWidthFactor == voxchord::PsolaShifter::defaultRightHalfWidthFactor,
+           "psola right half: default is the plugin's");
 
     std::vector<std::pair<std::string, SyntheticVowel>> standard {
         { "a", { { { { 730, 90 }, { 1090, 110 }, { 2440, 170 } } } } },

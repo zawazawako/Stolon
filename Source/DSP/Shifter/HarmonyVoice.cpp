@@ -5,13 +5,13 @@
 
 namespace voxchord
 {
-void HarmonyVoice::prepare (int slotIndex, double sampleRate, PsolaMarkRule markRule)
+void HarmonyVoice::prepare (int slotIndex, double sampleRate, PsolaMarkRule markRule, double psolaRightHalfWidthFactor)
 {
     jassert (slotIndex >= 0 && slotIndex < MidiVoiceState::maxVoices);
     slot = slotIndex;
     currentSampleRate = sampleRate;
     envelope.setTimes (attackSeconds, releaseSeconds, sampleRate);
-    shifter.prepare (sampleRate, markRule);
+    shifter.prepare (sampleRate, markRule, psolaRightHalfWidthFactor);
     reset();
 }
 

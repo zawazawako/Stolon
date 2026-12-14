@@ -138,6 +138,7 @@ struct Options
     std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (continuity)
     std::optional<voxchord::DetectorWhitening> whitening;   // empty = off (the plugin never whitens)
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
+    std::optional<double> psolaRight;                   // empty = the plugin default
     bool benchYin = false;
     juce::String pitchTrackPath; // oracle pitch, one Hz value per host block (empty = detector)
 
@@ -227,7 +228,8 @@ void printUsage()
         "  --bass-ratio <2|3>         follow-bass an octave (2, default) or a twelfth (3) below\n"
         "\n"
         "pitch shifter\n"
-        "  --psola-marks <peak|correlation>     PSOLA analysis-mark rule (default: the plugin's, correlation)\n");
+        "  --psola-marks <peak|correlation>     PSOLA analysis-mark rule (default: the plugin's, correlation)\n"
+        "  --psola-right <0.25..1>              PSOLA window right half / left half (default: the plugin's, 0.5)\n");
 }
 
 bool parseNumber (const juce::String& text, double& value)
@@ -430,6 +432,7 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             else if (value == "fft")    options.yinKernel = voxchord::YinKernel::fft;
             else                        return bad();
         }
+        else if (key == "--psola-right")      { if (! parseRanged (value, 0.25, 1.0, number)) return bad(); options.psolaRight = number; }
         else if (key == "--psola-marks")
         {
             if (value == "peak")              options.psolaMarks = voxchord::PsolaMarkRule::highestPeak;
@@ -2597,6 +2600,8 @@ int main (int argc, char* argv[])
         engineTestSettings.detector.whitening = *options.whitening;
     if (options.psolaMarks.has_value())
         engineTestSettings.psolaMarkRule = *options.psolaMarks;
+    if (options.psolaRight.has_value())
+        engineTestSettings.psolaRightHalfWidthFactor = *options.psolaRight;
 
     // Oracle pitch track; kept alive until main() returns.
     static std::vector<float> pitchTrack;
@@ -2871,6 +2876,8 @@ int main (int argc, char* argv[])
                  periodRuleDescription().c_str(), whiteningDescription().c_str());
     std::printf ("psolaMarks : %s%s\n", voxchord::getPsolaMarkRuleName (engineTestSettings.psolaMarkRule),
                  options.psolaMarks.has_value() ? "" : " (plugin default)");
+    if (options.psolaRight.has_value())
+        std::printf ("psolaRight : %.3f (right half / left half)\n", *options.psolaRight);
     std::printf ("voice level: active RMS %.1f dBFS (50 ms windows within %.0f dB of the loudest)\n",
                  20.0 * std::log10 (std::max (level.rms, 1.0e-10)), activeRangeDb);
     std::printf ("gate       : D4 voiced gate re-derived in the harness from the pitch state after each block "
