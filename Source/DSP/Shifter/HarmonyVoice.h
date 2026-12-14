@@ -34,9 +34,9 @@ public:
     const PsolaMarkStats& getMarkStats() const noexcept { return shifter.getMarkStats(); }
     static float getPitchRatioForNote (int midiNote, float inputFrequencyHz) noexcept;
 
-    // 比の範囲。0.25 未満の深い下げも届くように広く取る
-    static constexpr float minPitchRatio = 1.0f / 16.0f;
-    static constexpr float maxPitchRatio = 8.0f;
+    // 比の範囲は PsolaShifter にそろえる
+    static constexpr float minPitchRatio = PsolaShifter::minPitchRatio;
+    static constexpr float maxPitchRatio = PsolaShifter::maxPitchRatio;
 
 private:
     // Character の音色。声部ごとに少しずつ違う設定にする

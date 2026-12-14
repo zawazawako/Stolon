@@ -88,7 +88,7 @@ void PsolaShifter::reset() noexcept
     nextSynthMark = -1.0;
 }
 
-void PsolaShifter::setTargetPitchRatio (float ratio) noexcept
+void PsolaShifter::setPitchRatio (float ratio) noexcept
 {
     currentRatio = ratio;
 }

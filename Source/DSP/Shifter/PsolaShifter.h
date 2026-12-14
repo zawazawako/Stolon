@@ -49,11 +49,15 @@ struct PsolaMarkStats
 class PsolaShifter final
 {
 public:
+    // 比の範囲。0.25 未満の深い下げも届くように広く取る
+    static constexpr float minPitchRatio = 1.0f / 16.0f;
+    static constexpr float maxPitchRatio = 8.0f;
+
     void prepare (double sampleRate, PsolaMarkRule markRuleToUse = PsolaMarkRule::correlation);
     void reset() noexcept;
 
-    // 比が 1 より大きいと上げる。比は 1/16〜8 (HarmonyVoice が収めている)。次に置く粒から効く
-    void setTargetPitchRatio (float ratio) noexcept;
+    // 比が 1 より大きいと上げる。呼び出し側が minPitchRatio〜maxPitchRatio に収めた比を渡す。次に置く粒から効く
+    void setPitchRatio (float ratio) noexcept;
 
     // 検出した入力の基本周波数。0 以下なら前の値を保つ
     void setInputPitchHz (float f0Hz) noexcept;

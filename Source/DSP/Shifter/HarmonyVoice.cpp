@@ -78,7 +78,7 @@ void HarmonyVoice::processBlock (const float* monoInput, float* output, int samp
                                       : smoothFrequencyLog (currentRatio, targetRatio, ratioAlpha);
 
     shifter.setInputPitchHz (inputFrequencyHz);
-    shifter.setTargetPitchRatio (currentRatio);
+    shifter.setPitchRatio (currentRatio);
     shifter.setVoiced (voiced);
     shifter.processBlock (monoInput, output, samples);
 

@@ -1210,7 +1210,7 @@ double markSlipPercent (const std::vector<float>& input, double f0, double rate,
 {
     voxchord::PsolaShifter shifter;
     shifter.prepare (rate, rule);
-    shifter.setTargetPitchRatio (1.5f);
+    shifter.setPitchRatio (1.5f);
     shifter.setVoiced (true);
 
     constexpr int block = 128;
@@ -1243,7 +1243,7 @@ void psolaLongSilenceOnset()
     constexpr int block = 512;
     voxchord::PsolaShifter shifter;
     shifter.prepare (rate);
-    shifter.setTargetPitchRatio (1.5f);
+    shifter.setPitchRatio (1.5f);
     shifter.setVoiced (true);
 
     std::vector<float> silence (block, 0.0f), tone (block), output (block);
