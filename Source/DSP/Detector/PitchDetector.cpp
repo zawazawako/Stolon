@@ -178,9 +178,9 @@ void PitchDetector::analyseFrame() noexcept
         analysisFrame[static_cast<size_t> (index)] = ringBuffer[static_cast<size_t> ((writeIndex + index) % frameLength)];
 
     // RMS のゲートはフィルタを通す前の入力で判定する。RMS はサンプルの順序によらないので並べ直さない
-    state.inputRmsDb = computeRmsDb (rawRingBuffer);
+    state.diagnostics.inputRmsDb = computeRmsDb (rawRingBuffer);
 
-    const auto rmsGated = state.inputRmsDb < rmsGateDb;
+    const auto rmsGated = state.diagnostics.inputRmsDb < rmsGateDb;
     auto rawPitch = 0.0f;
 
     // テスト用の道具だけが使う: このフレームの記録を始める。YIN の部分は detectPitchYin() が埋める
@@ -190,7 +190,7 @@ void PitchDetector::analyseFrame() noexcept
         frameDiagnostics = {};
         frameDiagnostics.frameIndex = nextIndex;
         frameDiagnostics.analysisRateHz = static_cast<float> (analysisRateHz);
-        frameDiagnostics.rmsDb = state.inputRmsDb;
+        frameDiagnostics.rmsDb = state.diagnostics.inputRmsDb;
         frameDiagnostics.rmsGated = rmsGated;
         frameDiagnostics.probeHz = probeHz;
         frameDiagnostics.probe.fill (-1.0f);
@@ -204,12 +204,12 @@ void PitchDetector::analyseFrame() noexcept
     else
         rawPitch = detectPitchYin();
 
-    state.rawPitchHz = rawPitch;
+    state.diagnostics.rawPitchHz = rawPitch;
 
     // 有効な観測だけがピッチを更新する。周期性の状態は RMS と confidence だけで決める
     const auto inRange = rawPitch >= minFrequencyHz && rawPitch <= maxFrequencyHz;
-    const auto valid = ! rmsGated && inRange && state.confidence >= confidenceThreshold;
-    updatePeriodicState (valid, state.confidence, rmsGated);
+    const auto valid = ! rmsGated && inRange && state.diagnostics.confidence >= confidenceThreshold;
+    updatePeriodicState (valid, state.diagnostics.confidence, rmsGated);
 
     // 連続性の規則が使う、最後の有効なフレームのラグ。無効なフレームでは変えない
     if (valid)
@@ -218,9 +218,9 @@ void PitchDetector::analyseFrame() noexcept
     // 無効なフレームはピッチを更新しない。追跡中なら保持に移る
     if (! valid)
     {
-        state.correctedPitchHz = 0.0f;
+        state.diagnostics.correctedPitchHz = 0.0f;
         state.tunePitchHz = 0.0f;
-        state.harmonicCorrectionMode = 0;
+        state.diagnostics.harmonicCorrectionMode = 0;
 
         if (trackState == TrackState::tracking)
         {
@@ -235,19 +235,19 @@ void PitchDetector::analyseFrame() noexcept
     // 倍音補正を止める条件のカウンタ。confidence の高いフレームが近いピッチで続いた数
     if (previousRawPitchHz > 0.0f
         && centsBetween (rawPitch, previousRawPitchHz) <= repeatedRawCents
-        && state.confidence >= veryHighConfidenceThreshold)
+        && state.diagnostics.confidence >= veryHighConfidenceThreshold)
     {
         highConfidenceRawFrames = juce::jmin (highConfidenceRawFrames + 1, highConfidenceRawFramesForUnlock);
     }
     else
     {
-        highConfidenceRawFrames = state.confidence >= veryHighConfidenceThreshold ? 1 : 0;
+        highConfidenceRawFrames = state.diagnostics.confidence >= veryHighConfidenceThreshold ? 1 : 0;
     }
 
     previousRawPitchHz = rawPitch;
 
     const auto candidate = correctHarmonicPitch (rawPitch);
-    state.correctedPitchHz = candidate;
+    state.diagnostics.correctedPitchHz = candidate;
 
     // 倍音補正の基準を更新する
     // 基準にできるのは補正の候補が出なかったフレームだけ。確定待ちのフレームで基準を動かすと、
@@ -282,7 +282,7 @@ void PitchDetector::updatePeriodicState (bool validObservation, float confidence
         periodicOn = validObservation;
     }
 
-    state.periodic = periodicOn;
+    state.diagnostics.periodic = periodicOn;
 }
 
 // 有効な観測で確定ピッチを更新し、追跡中にする
@@ -312,12 +312,12 @@ void PitchDetector::clearHarmonicCorrectionHistory() noexcept
 // 周期を選べなかったフレームの confidence と谷の値を消す
 void PitchDetector::clearDipResult() noexcept
 {
-    state.confidence = 0.0f;
-    state.selectedDipValue = -1.0f;
-    state.dPrimeAtHalf = -1.0f;
-    state.dPrimeAtDouble = -1.0f;
-    state.dPrimeAtTriple = -1.0f;
-    state.dPrimeAtPrevious = -1.0f;
+    state.diagnostics.confidence = 0.0f;
+    state.diagnostics.selectedDipValue = -1.0f;
+    state.diagnostics.dPrimeAtHalf = -1.0f;
+    state.diagnostics.dPrimeAtDouble = -1.0f;
+    state.diagnostics.dPrimeAtTriple = -1.0f;
+    state.diagnostics.dPrimeAtPrevious = -1.0f;
 }
 
 // idle に戻り、確定ピッチと履歴をすべて消す
@@ -462,16 +462,16 @@ float PitchDetector::detectPitchYin() noexcept
     const auto next = cmndf[static_cast<size_t> (bestTau + 1)];
     const auto interpolatedTau = static_cast<float> (bestTau) + getParabolicOffset (previous, current, next);
 
-    state.confidence = juce::jlimit (0.0f, 1.0f, 1.0f - deepestValue);
+    state.diagnostics.confidence = juce::jlimit (0.0f, 1.0f, 1.0f - deepestValue);
 
     // 診断: 選んだ周期の 1/2・2・3 倍と、確定ピッチの周期の近くの d'
-    state.selectedDipValue = current;
-    state.dPrimeAtHalf = lowestValueNear (cmndf, interpolatedTau * 0.5f, maxLag);
-    state.dPrimeAtDouble = lowestValueNear (cmndf, interpolatedTau * 2.0f, maxLag);
-    state.dPrimeAtTriple = lowestValueNear (cmndf, interpolatedTau * 3.0f, maxLag);
-    state.dPrimeAtPrevious = state.correctionInputPitchHz > 0.0f
-                                 ? lowestValueNear (cmndf, static_cast<float> (analysisRateHz) / state.correctionInputPitchHz, maxLag)
-                                 : -1.0f;
+    state.diagnostics.selectedDipValue = current;
+    state.diagnostics.dPrimeAtHalf = lowestValueNear (cmndf, interpolatedTau * 0.5f, maxLag);
+    state.diagnostics.dPrimeAtDouble = lowestValueNear (cmndf, interpolatedTau * 2.0f, maxLag);
+    state.diagnostics.dPrimeAtTriple = lowestValueNear (cmndf, interpolatedTau * 3.0f, maxLag);
+    state.diagnostics.dPrimeAtPrevious = state.correctionInputPitchHz > 0.0f
+                                             ? lowestValueNear (cmndf, static_cast<float> (analysisRateHz) / state.correctionInputPitchHz, maxLag)
+                                             : -1.0f;
 
     if (frameLoggingEnabled)
         recordFrameDiagnostics (bestTau, interpolatedTau, current, thresholdTau < minLag);
@@ -637,7 +637,7 @@ float PitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept
     // 基準がない、補正が無効、または同じピッチが高い confidence で続いたときは補正しない
     if (correctionReferenceHz <= 0.0f)
     {
-        state.harmonicCorrectionMode = 0;
+        state.diagnostics.harmonicCorrectionMode = 0;
         correctionCandidateMode = 0;
         correctionCandidateFrames = 0;
         return rawPitchHz;
@@ -645,7 +645,7 @@ float PitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept
 
     if (! harmonicCorrectionEnabled || highConfidenceRawFrames >= highConfidenceRawFramesForUnlock)
     {
-        state.harmonicCorrectionMode = 0;
+        state.diagnostics.harmonicCorrectionMode = 0;
         correctionCandidateMode = 0;
         correctionCandidateFrames = 0;
         return rawPitchHz;
@@ -690,7 +690,7 @@ float PitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept
     {
         const auto rawDistance = centsBetween (rawPitchHz, correctionReferenceHz);
         const auto rawIsLikelyNewPitch = rawDistance > newNoteCents
-                                      && state.confidence >= veryHighConfidenceThreshold;
+                                      && state.diagnostics.confidence >= veryHighConfidenceThreshold;
 
         if (bestDistance > correctionNearCents || rawIsLikelyNewPitch)
             bestMode = 0;
@@ -719,7 +719,7 @@ float PitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept
     if (bestMode == 0)
         bestCandidate = rawPitchHz;
 
-    state.harmonicCorrectionMode = bestMode;
+    state.diagnostics.harmonicCorrectionMode = bestMode;
     return bestCandidate;
 }
 

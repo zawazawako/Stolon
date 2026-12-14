@@ -79,8 +79,8 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
 
     // Lead Tune
     const auto lead = leadTuner.process (dry, leadOutput.getWritePointer (0), pitchState, settings.leadTuneEnabled, settings.tune, samples);
-    pitchState.leadPitchHz = lead.pitchHz;
-    pitchState.leadTargetHz = lead.targetHz;
+    pitchState.diagnostics.leadPitchHz = lead.pitchHz;
+    pitchState.diagnostics.leadTargetHz = lead.targetHz;
 
     const auto inputFrequencyHz = pitchState.correctionInputPitchHz;
 
@@ -178,14 +178,15 @@ void ChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& a
                                            const RenderSettings& settings,
                                            float inputFrequencyHz) noexcept
 {
-    pitchState.characterAmountRaw = settings.characterAmountRaw;
-    pitchState.characterAmountSmoothed = settings.characterAmountSmoothed;
+    auto& diagnostics = pitchState.diagnostics;
+    diagnostics.characterAmountRaw = settings.characterAmountRaw;
+    diagnostics.characterAmountSmoothed = settings.characterAmountSmoothed;
 
     // 比が PSOLA の範囲を外れた声部を数え、最も低い音の声部 (代表) の比を書く
     // 比は Character でずらす前の値。鳴っている声部がなければ代表の比は 0
     int representativeNote = -1;
-    pitchState.representativePitchRatioRaw = 0.0f;
-    pitchState.representativePitchRatioClamped = 0.0f;
+    diagnostics.representativePitchRatioRaw = 0.0f;
+    diagnostics.representativePitchRatioClamped = 0.0f;
 
     for (int slot = 0; slot < MidiVoiceState::maxVoices; ++slot)
     {
@@ -203,18 +204,18 @@ void ChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& a
         if (representativeNote < 0 || note < representativeNote)
         {
             representativeNote = note;
-            pitchState.representativePitchRatioRaw = rawRatio;
-            pitchState.representativePitchRatioClamped = harmonyVoices[static_cast<size_t> (slot)].getTargetRatio();
+            diagnostics.representativePitchRatioRaw = rawRatio;
+            diagnostics.representativePitchRatioClamped = harmonyVoices[static_cast<size_t> (slot)].getTargetRatio();
         }
     }
 
-    pitchState.ratioClampHitCount = ratioClampHitCount;
+    diagnostics.ratioClampHitCount = ratioClampHitCount;
 
     // 声部 0 の PSOLA の印の数
     const auto& markStats = harmonyVoices[0].getMarkStats();
-    pitchState.psolaMarkCount = markStats.marks;
-    pitchState.psolaMarkFallbackCount = markStats.fallbacks;
-    pitchState.psolaMarkSlipCount = markStats.slips;
+    diagnostics.psolaMarkCount = markStats.marks;
+    diagnostics.psolaMarkFallbackCount = markStats.fallbacks;
+    diagnostics.psolaMarkSlipCount = markStats.slips;
 }
 
 // 押鍵のある声部の数

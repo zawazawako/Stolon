@@ -315,10 +315,10 @@ void PitchDetector::runSelfTest()
         const auto result = runSine (frequencyHz);
 
         DBG (juce::String ("SelfTest ") + juce::String (frequencyHz, 2) + " Hz -> Raw: "
-             + formatSelfTestPitch (result.rawPitchHz)
-             + ", Corrected: " + formatSelfTestPitch (result.correctedPitchHz)
+             + formatSelfTestPitch (result.diagnostics.rawPitchHz)
+             + ", Corrected: " + formatSelfTestPitch (result.diagnostics.correctedPitchHz)
              + ", Confirmed: " + formatSelfTestPitch (result.correctionInputPitchHz)
-             + ", Confidence: " + juce::String (result.confidence, 2));
+             + ", Confidence: " + juce::String (result.diagnostics.confidence, 2));
     }
 
     // 2 回目: 検出範囲の下限 80 Hz の前後。倍音補正を有効にし、補正が働くかをログに出す
@@ -335,11 +335,11 @@ void PitchDetector::runSelfTest()
         const auto result = runSine (frequencyHz);
 
         DBG (juce::String ("SelfTest(low) ") + juce::String (frequencyHz, 2) + " Hz -> Raw: "
-             + formatSelfTestPitch (result.rawPitchHz)
-             + ", Corrected: " + formatSelfTestPitch (result.correctedPitchHz)
+             + formatSelfTestPitch (result.diagnostics.rawPitchHz)
+             + ", Corrected: " + formatSelfTestPitch (result.diagnostics.correctedPitchHz)
              + ", Confirmed: " + formatSelfTestPitch (result.correctionInputPitchHz)
-             + ", Confidence: " + juce::String (result.confidence, 2)
-             + ", HarmonicCorrection: " + describeHarmonicCorrectionMode (result.harmonicCorrectionMode));
+             + ", Confidence: " + juce::String (result.diagnostics.confidence, 2)
+             + ", HarmonicCorrection: " + describeHarmonicCorrectionMode (result.diagnostics.harmonicCorrectionMode));
     }
 }
 

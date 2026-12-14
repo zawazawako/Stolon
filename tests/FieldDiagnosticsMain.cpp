@@ -133,7 +133,7 @@ void experimentInputRouting()
 
                 const auto state = processor->getPitchState();
                 lastPitch = state.correctionInputPitchHz;
-                lastEngineRms = state.inputRmsDb;
+                lastEngineRms = state.diagnostics.inputRmsDb;
                 outRms = rmsDb (buffer, 0, hostBlockSize);
             }
 
@@ -394,7 +394,7 @@ void experimentPitchRobustness()
                 continue;
 
             const auto state = processor->getPitchState();
-            lastClampHits = state.ratioClampHitCount;
+            lastClampHits = state.diagnostics.ratioClampHitCount;
 
             if (! state.voiced || state.correctionInputPitchHz <= 0.0f)
             {
@@ -404,7 +404,7 @@ void experimentPitchRobustness()
 
             pitches.push_back (state.correctionInputPitchHz);
 
-            if (state.harmonicCorrectionMode != 0)
+            if (state.diagnostics.harmonicCorrectionMode != 0)
                 ++octaveFrames;
         }
 

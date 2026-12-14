@@ -1220,7 +1220,7 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
                 entry.block = blockIndex;
                 entry.timeSeconds = record.timeSeconds;
                 entry.category = ! analysed ? BlockCategory::plain
-                               : record.state.inputRmsDb >= detectorRmsGateDb ? BlockCategory::yin
+                               : record.state.diagnostics.inputRmsDb >= detectorRmsGateDb ? BlockCategory::yin
                                                                               : BlockCategory::gated;
                 entry.us = std::chrono::duration<double, std::micro> (callEnd - callStart).count();
                 timing->sink->push_back (entry);
@@ -1247,7 +1247,7 @@ constexpr float oracleMaxHz = 900.0f;
 
 bool isValidOracleBlock (const voxchord::PitchState& state)
 {
-    return state.confidence >= oracleMinConfidence && state.rawPitchHz >= oracleMinHz && state.rawPitchHz <= oracleMaxHz;
+    return state.diagnostics.confidence >= oracleMinConfidence && state.diagnostics.rawPitchHz >= oracleMinHz && state.diagnostics.rawPitchHz <= oracleMaxHz;
 }
 
 struct FollowBassInfo
@@ -1281,7 +1281,7 @@ std::vector<float> makeFollowBass (size_t length, double sampleRate, int block, 
         {
             if (! isValidOracleBlock (b.state))
                 continue;
-            const auto cents = 1200.0 * std::log2 (static_cast<double> (b.state.rawPitchHz) / 440.0);
+            const auto cents = 1200.0 * std::log2 (static_cast<double> (b.state.diagnostics.rawPitchHz) / 440.0);
             deviations.push_back (cents - 100.0 * std::round (cents / 100.0));
         }
 
@@ -1303,7 +1303,7 @@ std::vector<float> makeFollowBass (size_t length, double sampleRate, int block, 
 
             if (isValidOracleBlock (state))
             {
-                const auto note = static_cast<int> (std::lround (12.0 * std::log2 (static_cast<double> (state.rawPitchHz) / referenceHz)));
+                const auto note = static_cast<int> (std::lround (12.0 * std::log2 (static_cast<double> (state.diagnostics.rawPitchHz) / referenceHz)));
 
                 if (currentNote == std::numeric_limits<int>::min())
                 {
@@ -1563,11 +1563,11 @@ Metrics computeMetrics (const RunOutput& run, const RunOutput* clean, int blockS
 
         const auto& p = blocks[i - 1];
         gateToggles += b.gate != p.gate ? 1 : 0;
-        hcChanges += b.state.harmonicCorrectionMode != p.state.harmonicCorrectionMode ? 1 : 0;
+        hcChanges += b.state.diagnostics.harmonicCorrectionMode != p.state.diagnostics.harmonicCorrectionMode ? 1 : 0;
 
-        if (b.state.voiced && p.state.voiced && b.state.correctedPitchHz > 0.0f && p.state.correctedPitchHz > 0.0f)
+        if (b.state.voiced && p.state.voiced && b.state.diagnostics.correctedPitchHz > 0.0f && p.state.diagnostics.correctedPitchHz > 0.0f)
         {
-            const auto jump = std::abs (cents (b.state.correctedPitchHz, p.state.correctedPitchHz));
+            const auto jump = std::abs (cents (b.state.diagnostics.correctedPitchHz, p.state.diagnostics.correctedPitchHz));
             rawJumps += jump > 100.0 ? 1 : 0;
             octaveFlips += jump > 900.0 ? 1 : 0;
         }
@@ -1599,8 +1599,8 @@ Metrics computeMetrics (const RunOutput& run, const RunOutput* clean, int blockS
         {
             const auto& b = blocks[i].state;
             const auto& c = clean->blocks[i].state;
-            if (blocks[i].voiceActive && b.voiced && c.voiced && b.correctedPitchHz > 0.0f && c.correctedPitchHz > 0.0f)
-                deviations.push_back (std::abs (cents (b.correctedPitchHz, c.correctedPitchHz)));
+            if (blocks[i].voiceActive && b.voiced && c.voiced && b.diagnostics.correctedPitchHz > 0.0f && c.diagnostics.correctedPitchHz > 0.0f)
+                deviations.push_back (std::abs (cents (b.diagnostics.correctedPitchHz, c.diagnostics.correctedPitchHz)));
         }
 
         if (! deviations.empty())
@@ -1616,10 +1616,10 @@ Metrics computeMetrics (const RunOutput& run, const RunOutput* clean, int blockS
 
     if (! blocks.empty())
     {
-        m.clampHits = blocks.back().state.ratioClampHitCount;
-        m.psolaMarks = blocks.back().state.psolaMarkCount;
-        m.psolaMarkFallbacks = blocks.back().state.psolaMarkFallbackCount;
-        m.psolaMarkSlips = blocks.back().state.psolaMarkSlipCount;
+        m.clampHits = blocks.back().state.diagnostics.ratioClampHitCount;
+        m.psolaMarks = blocks.back().state.diagnostics.psolaMarkCount;
+        m.psolaMarkFallbacks = blocks.back().state.diagnostics.psolaMarkFallbackCount;
+        m.psolaMarkSlips = blocks.back().state.diagnostics.psolaMarkSlipCount;
     }
 
     for (const auto s : run.input)
@@ -1683,21 +1683,22 @@ std::string traceCsv (const RunOutput& run)
     {
         const auto& b = run.blocks[i];
         const auto& s = b.state;
+        const auto& sd = s.diagnostics;
         std::snprintf (line, sizeof (line),
                        "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%u,%u,%.2f\n",
                        i, b.timeSeconds, static_cast<double> (b.inRmsDb), b.voiceActive ? 1 : 0,
-                       static_cast<double> (s.inputRmsDb), static_cast<double> (s.rawPitchHz),
-                       static_cast<double> (s.correctedPitchHz), static_cast<double> (s.correctionInputPitchHz),
-                       static_cast<double> (s.confidence), s.voiced ? 1 : 0, s.harmonicCorrectionMode,
-                       b.gate ? 1 : 0, static_cast<double> (s.representativePitchRatioRaw),
-                       static_cast<double> (s.representativePitchRatioClamped),
-                       static_cast<unsigned> (s.ratioClampHitCount), static_cast<double> (b.outPeak),
-                       s.periodic ? 1 : 0, static_cast<int> (s.trackState), static_cast<double> (s.selectedDipValue),
-                       static_cast<double> (s.dPrimeAtHalf), static_cast<double> (s.dPrimeAtDouble),
-                       static_cast<double> (s.dPrimeAtTriple), static_cast<double> (s.dPrimeAtPrevious),
-                       static_cast<unsigned> (s.psolaMarkCount), static_cast<unsigned> (s.psolaMarkFallbackCount),
-                       static_cast<unsigned> (s.psolaMarkSlipCount),
-                       static_cast<double> (s.leadPitchHz));
+                       static_cast<double> (sd.inputRmsDb), static_cast<double> (sd.rawPitchHz),
+                       static_cast<double> (sd.correctedPitchHz), static_cast<double> (s.correctionInputPitchHz),
+                       static_cast<double> (sd.confidence), s.voiced ? 1 : 0, sd.harmonicCorrectionMode,
+                       b.gate ? 1 : 0, static_cast<double> (sd.representativePitchRatioRaw),
+                       static_cast<double> (sd.representativePitchRatioClamped),
+                       static_cast<unsigned> (sd.ratioClampHitCount), static_cast<double> (b.outPeak),
+                       sd.periodic ? 1 : 0, static_cast<int> (s.trackState), static_cast<double> (sd.selectedDipValue),
+                       static_cast<double> (sd.dPrimeAtHalf), static_cast<double> (sd.dPrimeAtDouble),
+                       static_cast<double> (sd.dPrimeAtTriple), static_cast<double> (sd.dPrimeAtPrevious),
+                       static_cast<unsigned> (sd.psolaMarkCount), static_cast<unsigned> (sd.psolaMarkFallbackCount),
+                       static_cast<unsigned> (sd.psolaMarkSlipCount),
+                       static_cast<double> (sd.leadPitchHz));
         text += line;
     }
 
@@ -1731,14 +1732,15 @@ std::string framesCsv (const RunOutput& run)
     {
         const auto& d = frame.diagnostics;
         const auto& s = frame.state;
+        const auto& sd = s.diagnostics;
         std::snprintf (line, sizeof (line),
                        "%u,%zu,%.4f,%.0f,%.2f,%d,%d,%.3f,%.5f,%.2f,%.4f,%d,%d,%d,%.2f,%d,%.5f,%.2f,"
                        "%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%d",
                        d.frameIndex, frame.block, frame.timeSeconds, static_cast<double> (d.analysisRateHz),
                        static_cast<double> (d.rmsDb), d.rmsGated ? 1 : 0, d.fallbackUsed ? 1 : 0,
                        static_cast<double> (d.selectedLag), static_cast<double> (d.selectedValue),
-                       static_cast<double> (s.rawPitchHz), static_cast<double> (s.confidence), s.periodic ? 1 : 0,
-                       s.voiced ? 1 : 0, s.harmonicCorrectionMode, static_cast<double> (s.correctedPitchHz),
+                       static_cast<double> (sd.rawPitchHz), static_cast<double> (sd.confidence), sd.periodic ? 1 : 0,
+                       s.voiced ? 1 : 0, sd.harmonicCorrectionMode, static_cast<double> (sd.correctedPitchHz),
                        d.deepestLag, static_cast<double> (d.deepestValue), static_cast<double> (d.probeHz),
                        static_cast<double> (d.probe[0]), static_cast<double> (d.probe[1]), static_cast<double> (d.probe[2]),
                        static_cast<double> (d.probe[3]), static_cast<double> (d.probe[4]), static_cast<double> (d.probe[5]),
@@ -2937,7 +2939,7 @@ int main (int argc, char* argv[])
                 probeTrack.assign (cleanRun->blocks.size(), 0.0f);
                 for (size_t b = 0; b < cleanRun->blocks.size(); ++b)
                     if (isValidOracleBlock (cleanRun->blocks[b].state))
-                        probeTrack[b] = cleanRun->blocks[b].state.rawPitchHz;
+                        probeTrack[b] = cleanRun->blocks[b].state.diagnostics.rawPitchHz;
                 setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), block);
             }
         }

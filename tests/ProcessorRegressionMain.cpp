@@ -551,7 +551,7 @@ void detectorChecksAtRate (double rate)
     {
         const auto state = runDetector (makeVowel (f0, *vowel, length, rate, 0.1), rate);
         const auto label = std::string ("detector: low male vowel ") + name + " detected, voiced" + rateTag;
-        check (state.voiced && pitchWithin (state.rawPitchHz, f0, 50.0), label.c_str());
+        check (state.voiced && pitchWithin (state.diagnostics.rawPitchHz, f0, 50.0), label.c_str());
     }
 
     // A bass one octave below at the voice's RMS makes the mixture truly periodic at 2T.
@@ -565,7 +565,7 @@ void detectorChecksAtRate (double rate)
             mix[i] += bass[i];
         const auto state = runDetector (mix, rate);
         const auto label = "detector: voice " + std::to_string (static_cast<int> (voiceHz)) + " Hz over a bass an octave below is the voice" + rateTag;
-        check (pitchWithin (state.rawPitchHz, voiceHz, 50.0), label.c_str());
+        check (pitchWithin (state.diagnostics.rawPitchHz, voiceHz, 50.0), label.c_str());
     }
 
     // A fundamental that fades after a clean start keeps its pitch (the continuity rule, since
@@ -580,9 +580,9 @@ void detectorChecksAtRate (double rate)
         const auto state = runDetector (signal, rate);
         const auto name = std::to_string (static_cast<int> (f0)) + " Hz";
         const auto premise = "detector: premise, the first-dip rule reads a faded fundamental " + name + " 3x up" + rateTag;
-        check (pitchWithin (first.rawPitchHz, 3.0 * f0, 50.0), premise.c_str());
+        check (pitchWithin (first.diagnostics.rawPitchHz, 3.0 * f0, 50.0), premise.c_str());
         const auto label = "detector: a fundamental " + name + " that fades after a clean start keeps its pitch" + rateTag;
-        check (state.voiced && pitchWithin (state.rawPitchHz, f0, 50.0), label.c_str());
+        check (state.voiced && pitchWithin (state.diagnostics.rawPitchHz, f0, 50.0), label.c_str());
     }
 
     // The RMS gate reads the unfiltered input: an 85 Hz tone at -40 dBFS RMS (about -52 dB after
@@ -590,7 +590,7 @@ void detectorChecksAtRate (double rate)
     {
         const auto state = runDetector (makeSine (85.0, length, rate, 0.01), rate);
         const auto label = "detector: RMS gate uses the unfiltered input (85 Hz at -40 dBFS stays voiced)" + rateTag;
-        check (state.voiced && pitchWithin (state.rawPitchHz, 85.0, 50.0), label.c_str());
+        check (state.voiced && pitchWithin (state.diagnostics.rawPitchHz, 85.0, 50.0), label.c_str());
     }
 
     // The 0.1.11 self-test frequencies.
@@ -598,9 +598,9 @@ void detectorChecksAtRate (double rate)
     for (const auto f0 : { 100.0, 150.0, 220.0, 261.63, 329.63, 440.0, 523.25, 600.0, 659.25, 700.0, 800.0, 880.0 })
     {
         const auto state = runDetector (makeSine (f0, length, rate, 0.14), rate);
-        if (! pitchWithin (state.rawPitchHz, f0, 20.0))
+        if (! pitchWithin (state.diagnostics.rawPitchHz, f0, 20.0))
         {
-            std::printf ("  sine %.2f Hz -> raw %.2f Hz\n", f0, static_cast<double> (state.rawPitchHz));
+            std::printf ("  sine %.2f Hz -> raw %.2f Hz\n", f0, static_cast<double> (state.diagnostics.rawPitchHz));
             sinesOk = false;
         }
     }
@@ -613,7 +613,7 @@ void detectorChecksAtRate (double rate)
     {
         const auto state = runDetector (makeSine (895.0, length, rate, 0.14), rate);
         const auto edgeLabel = "detector: 895 Hz sine at the lag floor stays voiced within 20 cents" + rateTag;
-        check (state.voiced && pitchWithin (state.rawPitchHz, 895.0, 20.0), edgeLabel.c_str());
+        check (state.voiced && pitchWithin (state.diagnostics.rawPitchHz, 895.0, 20.0), edgeLabel.c_str());
     }
 }
 
@@ -761,7 +761,7 @@ void trackerChecks()
             const auto t = static_cast<double> (b + 1) * blockSeconds;
             if (t <= 0.6 || t > 0.95)
                 continue;
-            if (trace[b].confidence >= 0.75f && ! trace[b].voiced)
+            if (trace[b].diagnostics.confidence >= 0.75f && ! trace[b].voiced)
                 ++drops;
             if (reachedAt < 0.0 && pitchWithin (trace[b].correctionInputPitchHz, to, 50.0))
                 reachedAt = t - 0.6;
@@ -821,9 +821,9 @@ void trackerChecks()
                 drops += trace[b].voiced ? 0 : 1;
                 if (trace[b].voiced && ! pitchWithin (trace[b].correctionInputPitchHz, 220.0, 50.0))
                     ++wrong;
-                if (trace[b].confidence >= 0.55f && trace[b].confidence < 0.75f)
+                if (trace[b].diagnostics.confidence >= 0.55f && trace[b].diagnostics.confidence < 0.75f)
                     ++zoneBlocks;
-                if (trace[b].confidence < 0.55f)
+                if (trace[b].diagnostics.confidence < 0.55f)
                     ++belowZone;
             }
             if (closedAt < 0.0 && t > noiseOnlyStart && ! trace[b].voiced)
@@ -915,8 +915,8 @@ std::vector<std::pair<double, int>> leadNotes (const std::vector<voxchord::Pitch
     for (size_t b = 0; b < trace.size(); ++b)
     {
         const auto t = static_cast<double> (b + 1) * 128.0 / 48000.0;
-        if (t >= fromSeconds && trace[b].leadTargetHz > 0.0f)
-            notes.emplace_back (t, midiNoteOf (trace[b].leadTargetHz));
+        if (t >= fromSeconds && trace[b].diagnostics.leadTargetHz > 0.0f)
+            notes.emplace_back (t, midiNoteOf (trace[b].diagnostics.leadTargetHz));
     }
     return notes;
 }
@@ -1002,7 +1002,7 @@ void harmonicEvidenceChecks()
             for (size_t b = 0; b < trace.size(); ++b)
             {
                 const auto t = static_cast<double> (b + 1) * blockSeconds;
-                if (t < 0.2 || t > 1.3 || trace[b].confidence < 0.75f)
+                if (t < 0.2 || t > 1.3 || trace[b].diagnostics.confidence < 0.75f)
                     continue;
                 ++frames;
                 if (pitchWithin (trace[b].correctionInputPitchHz, f0, 50.0))
@@ -1100,7 +1100,7 @@ HarmonyResult harmonyPitchFor (bool highQuality, double rate, double inputHz, in
     HarmonyResult result;
     result.pitchHz = outputPitchHz (std::vector<float> (output.begin() + static_cast<std::ptrdiff_t> (from),
                                                         output.begin() + static_cast<std::ptrdiff_t> (to)), rate);
-    result.ratioUsed = processor->getPitchState().representativePitchRatioClamped;
+    result.ratioUsed = processor->getPitchState().diagnostics.representativePitchRatioClamped;
     return result;
 }
 
