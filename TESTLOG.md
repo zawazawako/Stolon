@@ -1,5 +1,34 @@
 # VoxChord Test Log
 
+## 0.7.8 Refactor checkpoint: PSOLA reading and early returns, other-session cleanups, H_r experiment closed, heard by the user
+
+Date: 2026-12-15
+
+Branch: `refactor/readability`. Commits bff1b19 to 6eedb17, after 0.7.7. Mechanical refactors and diagnostics delegated to the agent, plus the cleanups of another session (8b40aa6 to bbe6fed) and the right-half-width experiment of `directions/2026-12-14-hr-experiment-handoff.md`. The version is raised once here, after the user listened.
+
+Changes with no intended effect on output:
+
+- PsolaShifter refactor and its partial revert (bff1b19 to 87f6a32): an unused latency getter removed, the gain and source fraction computed once per grain, the search half-width's dead clamp dropped. A first split into helper types (Ring, MarkHistory, level-matching structs, a named per-sample step) was judged too nested after the user's audit and returned to plain members and inline code with comments; the four rings use a `ringIndex()` helper.
+- Other session (8b40aa6 to bbe6fed): PSOLA rounding helpers, early return when no grain is due, `updateAgc`, `setVoiced(bool)`, `setPitchRatio` with the ratio bounds in `PsolaShifter`; `PitchDiagnostics` split out of `PitchState`, the unused display smoothing removed; LeadTuner skips idle work; one performance-MIDI filter for plugin and Standalone (the Standalone now also rejects malformed data bytes); HarmonyVoice and ChoirEngine duplication removed; a stale ring assert corrected. Each risky diff was read for equivalence (mix gain, LeadTuner stop, MIDI filter, confidence path, glide coefficient).
+- `tests/FieldDiagnosticsMain.cpp`: its sample-rate constant renamed so it no longer shadows JUCE's (C4459) (908d5da).
+- Test setting `EngineTestSettings::psolaRightHalfWidthFactor` and `VoxChordReplay --psola-right` (3589c4a). New test tool `VoxChordPsolaLab`: PsolaShifter alone on synthetic vowels with the exact f0, metrics per right-half factor, and listening WAVs with an exact octave-down reference (6dea945, b4b4704, 6eedb17).
+
+Right-half-width experiment (axis A), closed without adoption:
+
+- Lab means: right half 0.5 / 0.75 / 1.0 give latency 23.7 / 26.5 / 29.2 ms; near-silent 1 ms frames at -12 semitones 49 / 42 / 31 %; deviation from the input's harmonic envelope at -12 semitones 2.7 / 3.2 / 3.5 dB; HNR, level modulation and low-frequency noise about equal; CPU of the shifter +15-20 % (worst case 8 voices at +12 semitones: 7.3 % to 9.0 % of one core).
+- Blind A/B (9 pairs, 3 scenes): no audible gain from a wider window. The user heard the same crushing in all three; 0.5 stays and axis B (zero-latency sequential grains) is not needed.
+- Cause of the crushing found: an octave-down vowel's harmonic magnitudes match a vowel synthesized directly at the lower f0 within about 1 dB on average, but its time envelope does not. Near-silent 1 ms frames: real male voice at 110 Hz 0 %, PSOLA 42 % (right half 0.5) and 21 % (1.0). The energy sits in short bursts once per output period, which is the limit of plain TD-PSOLA at large downshifts. A widening of the window cannot close it without letting the input pitch through.
+- Tried offline only: phase dispersion (60 first-order allpasses) fills the gaps on synthetic vowels; on the user's voice it was not convincing, and it delays the low end by up to 12 ms.
+- Deferred: LP-PSOLA (LPC inverse filter, PSOLA on the residual, synthesis filter; formant lowering possible). Estimated 300-450 lines of plugin code and one to two weeks with the risk of LPC bias on high voices. Order decided by the user: UI work first, then LP-PSOLA research and a broad experiment on a singing-voice corpus once the other portfolio work settles.
+- Side finding for later: at right half 0.5 the window sum dips to about 0.44 within each period even at ratio 1, below the 0.5 floor in `processBlock`, which gives a dip of about 1 dB.
+
+Build status:
+
+- Each commit: `build-dev` (Release, no LTO) built by the agent; both test programs Failures: 0; replay outputs (109 files) byte-identical to 87f6a32.
+- At bbe6fed: `ctest` 2/2 passed; Debug and Release Stolon.exe and Stolon.vst3 built by the agent; plugin targets 0 warnings at /W4 (the only warning, C4459 in a test tool, fixed in 908d5da). The later commits change test tools and a test setting whose default keeps the output byte-identical.
+
+User verification (2026-12-15, Release Standalone built from bbe6fed, still labelled 0.7.7): the usual song (harmony unchanged), Lead Tune on/off (fade), and Panic (sound and key display recover) were all fine.
+
 ## 0.7.7 Refactor checkpoint: detector reading, guard-code cleanup, Lead Tune fade, heard by the user
 
 Date: 2026-12-09
