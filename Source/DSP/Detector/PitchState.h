@@ -15,10 +15,6 @@ struct PitchDiagnostics
     float rawPitchHz = 0.0f; // YIN のピッチ。RMS ゲートにかかったときや谷がないときは 0
     float correctedPitchHz = 0.0f; // 倍音の補正をかけたピッチ。有効な観測でなければ 0
 
-    // Character の Amount。範囲に収めた値と、平滑化した値
-    float characterAmountRaw = 0.0f;
-    float characterAmountSmoothed = 0.0f;
-
     float confidence = 0.0f; // 1 - 範囲内で最も深い d'
     int harmonicCorrectionMode = 0; // 0 は補正なし。2 と 3 は 1/2 倍と 1/3 倍、-2 と -3 は 2 倍と 3 倍
 

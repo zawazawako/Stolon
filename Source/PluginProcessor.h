@@ -16,6 +16,7 @@ class VoxChordAudioProcessor final : public juce::AudioProcessor
 public:
     using APVTS = juce::AudioProcessorValueTreeState;
 
+#if JUCE_DEBUG
     // Debug の UI に出す MIDI の診断
     enum class MidiActivity
     {
@@ -29,12 +30,12 @@ public:
     struct MidiDiagnostics
     {
         MidiActivity lastActivity = MidiActivity::none;
-        uint32_t activityCount = 0;
         uint32_t processBlockCount = 0;
         uint32_t nonEmptyBlockCount = 0;
         uint32_t totalEventCount = 0;
         int lastBlockEventCount = 0;
     };
+#endif
 
     // Standalone の Input Source の選択肢
     enum class InputSource
@@ -86,8 +87,11 @@ public:
     void clearClipFlags() noexcept;
 
     voxchord::MidiVoiceState::NoteSnapshot getActiveMidiNotes() const noexcept;
-    // 診断。Debug の UI とテスト用の道具だけが読む
+#if JUCE_DEBUG
+    // 診断。Debug の UI だけが読む
     MidiDiagnostics getMidiDiagnostics() const noexcept;
+#endif
+    // 診断。Debug の UI とテスト用の道具だけが読む
     voxchord::PitchState getPitchState() const noexcept;
     // テスト用の道具だけが使う。processBlock と同じスレッドから呼ぶ
     voxchord::DetectorFrameDiagnostics getDetectorFrameDiagnostics() const noexcept { return choirEngine.getDetectorFrameDiagnostics(); }
@@ -116,8 +120,10 @@ private:
     InputSource getInputSource() const noexcept;
 
     float processAudioRange (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
+#if JUCE_DEBUG
     void recordMidiInput (int eventCount) noexcept;
     void publishMidiActivity (MidiActivity activity) noexcept;
+#endif
     void publishMidiSnapshot() noexcept;
     void publishPitchSnapshot() noexcept;
     void copyInputToDryBuffer (const juce::AudioBuffer<float>& chunk, juce::AudioBuffer<float>& dry) noexcept;
@@ -165,11 +171,11 @@ private:
     std::array<std::atomic<int>, voxchord::MidiVoiceState::maxVoices> activeMidiNotes; // UI に出す押鍵
     std::atomic<bool> panicRequested { false };
 
-    // 診断の値。オーディオスレッドが書き、Debug の UI とテスト用の道具が読む
+#if JUCE_DEBUG
+    // 診断の値。オーディオスレッドが書き、Debug の UI が読む
     struct MidiDiagnosticCounters
     {
         std::atomic<int> lastActivity { static_cast<int> (MidiActivity::none) };
-        std::atomic<uint32_t> activityCount { 0 };
         std::atomic<uint32_t> processBlockCount { 0 };
         std::atomic<uint32_t> nonEmptyBlockCount { 0 };
         std::atomic<uint32_t> totalEventCount { 0 };
@@ -177,6 +183,7 @@ private:
     };
 
     MidiDiagnosticCounters midiDiagnostics;
+#endif
     voxchord::PitchState publishedPitchState;
     mutable juce::SpinLock publishedPitchStateLock;
 

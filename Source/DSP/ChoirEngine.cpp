@@ -123,7 +123,7 @@ void ChoirEngine::render (const juce::AudioBuffer<float>& dryInput,
             voice.mixInto (voiceOutput, left, right, samples, settings.characterMode, settings.characterAmountSmoothed);
     }
 
-    publishBlockDiagnostics (activeNotes, settings, inputFrequencyHz);
+    publishBlockDiagnostics (activeNotes, inputFrequencyHz);
 }
 
 // 以下は診断とテスト用の道具の入口。プラグインの音には影響しない
@@ -175,12 +175,9 @@ void ChoirEngine::applyPitchOverride() noexcept
 
 // ブロックの終わりに診断の値を pitchState に書く
 void ChoirEngine::publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& activeNotes,
-                                           const RenderSettings& settings,
                                            float inputFrequencyHz) noexcept
 {
     auto& diagnostics = pitchState.diagnostics;
-    diagnostics.characterAmountRaw = settings.characterAmountRaw;
-    diagnostics.characterAmountSmoothed = settings.characterAmountSmoothed;
 
     // 比が PSOLA の範囲を外れた声部を数え、最も低い音の声部 (代表) の比を書く
     // 比は Character でずらす前の値。鳴っている声部がなければ代表の比は 0

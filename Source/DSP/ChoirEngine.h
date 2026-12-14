@@ -48,7 +48,6 @@ struct RenderSettings
     float tune = 0.0f;
     float glide = 0.0f;
     int characterMode = 1; // 1〜4 (Warm・Bright・Vowel・Digital)
-    float characterAmountRaw = 0.0f;
     float characterAmountSmoothed = 0.0f;
     bool leadTuneEnabled = false;
 };
@@ -81,7 +80,6 @@ private:
     void setDetectorProbeForBlock() noexcept;
     void applyPitchOverride() noexcept;
     void publishBlockDiagnostics (const MidiVoiceState::NoteSnapshot& activeNotes,
-                                  const RenderSettings& settings,
                                   float inputFrequencyHz) noexcept;
 
     static constexpr float noteTransitionRatioSmoothingSeconds = 0.008f; // 比が目標に追いつく最短の時間
