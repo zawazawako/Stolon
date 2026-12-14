@@ -34,8 +34,7 @@ public:
 
 private:
     static float getRetuneCoefficient (float tune, double sampleRate) noexcept;
-    static float getChromaticPitchRatio (float inputFrequencyHz) noexcept;
-    static float getChromaticPitchRatioWithHysteresis (float inputFrequencyHz, float hysteresisCents, int& heldNote) noexcept;
+    static float getChromaticPitchRatio (float inputFrequencyHz, float hysteresisCents, int& heldNote) noexcept;
     void stop() noexcept;
 
     static constexpr float attackSeconds = 0.006f;

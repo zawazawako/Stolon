@@ -36,9 +36,8 @@ LeadTuner::BlockInfo LeadTuner::process (const float* dryInput,
                                          float tune,
                                          int samples) noexcept
 {
-    // 窓の長さと、比が目標に追いつく速さ (Tune で決まる。Glide とは独立)
+    // 窓の長さを更新する (比の追従は鳴っているときだけ計算)
     const auto windowSamples = shifter.updateWindowLength (pitchState.correctionInputPitchHz, samples);
-    const auto retuneCoefficient = getRetuneCoefficient (tune, currentSampleRate);
 
     // 目標の音を決める。平滑化していない tunePitchHz を使う
     const auto canTune = enabled && pitchState.voiced && pitchState.tunePitchHz > 0.0f;
@@ -49,15 +48,7 @@ LeadTuner::BlockInfo LeadTuner::process (const float* dryInput,
         note = -1;
 
     // 目標の比。補正しないときは 1
-    float targetRatio = 1.0f;
-
-    if (canTune)
-    {
-        if (noteHysteresisCents > 0.0f)
-            targetRatio = getChromaticPitchRatioWithHysteresis (pitchHz, noteHysteresisCents, note);
-        else
-            targetRatio = getChromaticPitchRatio (pitchHz);
-    }
+    const auto targetRatio = canTune ? getChromaticPitchRatio (pitchHz, noteHysteresisCents, note) : 1.0f;
 
     const BlockInfo info { pitchHz, canTune ? pitchHz * targetRatio : 0.0f };
 
@@ -78,9 +69,11 @@ LeadTuner::BlockInfo LeadTuner::process (const float* dryInput,
     {
         envelope.target = 0.0f;
 
-        if (! sounding || envelope.gain <= silenceThreshold)
+        if (sounding && envelope.gain <= silenceThreshold)
             stop();
     }
+
+    const auto retuneCoefficient = sounding ? getRetuneCoefficient (tune, currentSampleRate) : 0.0f;
 
     // 1 サンプルずつ遅延線に書き、鳴っていればシフターの出力を dry と混ぜる
     for (int sample = 0; sample < samples; ++sample)
@@ -88,7 +81,7 @@ LeadTuner::BlockInfo LeadTuner::process (const float* dryInput,
         const auto drySample = dryInput[sample];
         shifter.write (drySample);
 
-        if (enabled || sounding)
+        if (sounding)
         {
             envelope.next();
 
@@ -121,29 +114,21 @@ float LeadTuner::getRetuneCoefficient (float tune, double sampleRate) noexcept
     return 1.0f - std::exp (-1.0f / tauSamples);
 }
 
-// 入力のピッチを最も近い半音にする比
-float LeadTuner::getChromaticPitchRatio (float inputFrequencyHz) noexcept
+// 入力のピッチを最も近い半音にする比。hysteresisCents > 0 なら、今の音 heldNote から 50 + hysteresisCents セント離れるまで変えない
+float LeadTuner::getChromaticPitchRatio (float inputFrequencyHz, float hysteresisCents, int& heldNote) noexcept
 {
-    if (inputFrequencyHz <= 0.0f)
-        return 1.0f;
-
     const auto midiFloat = 69.0f + 12.0f * std::log2 (inputFrequencyHz / 440.0f);
-    const auto nearestMidi = juce::roundToInt (midiFloat);
-    const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (nearestMidi));
-    return juce::jlimit (WindowShifter::minPitchRatio, WindowShifter::maxPitchRatio, targetHz / inputFrequencyHz);
-}
+    int targetMidi = juce::roundToInt (midiFloat);
 
-// ヒステリシスつきで半音にする比。今の音 heldNote から 50 + hysteresisCents セント離れるまで heldNote を変えない
-float LeadTuner::getChromaticPitchRatioWithHysteresis (float inputFrequencyHz, float hysteresisCents, int& heldNote) noexcept
-{
-    if (inputFrequencyHz <= 0.0f)
-        return 1.0f;
+    if (hysteresisCents > 0.0f)
+    {
+        if (heldNote < 0 || std::abs (midiFloat - static_cast<float> (heldNote)) * 100.0f > 50.0f + hysteresisCents)
+            heldNote = targetMidi;
 
-    const auto midiFloat = 69.0f + 12.0f * std::log2 (inputFrequencyHz / 440.0f);
-    if (heldNote < 0 || std::abs (midiFloat - static_cast<float> (heldNote)) * 100.0f > 50.0f + hysteresisCents)
-        heldNote = juce::roundToInt (midiFloat);
+        targetMidi = heldNote;
+    }
 
-    const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (heldNote));
+    const auto targetHz = static_cast<float> (juce::MidiMessage::getMidiNoteInHertz (targetMidi));
     return juce::jlimit (WindowShifter::minPitchRatio, WindowShifter::maxPitchRatio, targetHz / inputFrequencyHz);
 }
 } // namespace voxchord
