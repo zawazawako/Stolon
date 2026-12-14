@@ -103,9 +103,15 @@ public:
     const DetectorFrameDiagnostics& getFrameDiagnostics() const noexcept { return frameDiagnostics; }
 
 private:
+    struct YinResult
+    {
+        float rawPitchHz = 0.0f;
+        float confidence = 0.0f;
+    };
+
     void analyseFrame() noexcept;
-    float detectPitchYin() noexcept;
-    float correctHarmonicPitch (float rawPitchHz) noexcept;
+    YinResult detectPitchYin() noexcept;
+    float correctHarmonicPitch (float rawPitchHz, float confidence) noexcept;
     void updatePeriodicState (bool validObservation, float confidence, bool rmsGated) noexcept;
     void acceptObservation (float candidatePitchHz) noexcept;
     void clearTracking() noexcept;

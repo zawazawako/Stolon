@@ -178,10 +178,11 @@ void PitchDetector::analyseFrame() noexcept
         analysisFrame[static_cast<size_t> (index)] = ringBuffer[static_cast<size_t> ((writeIndex + index) % frameLength)];
 
     // RMS のゲートはフィルタを通す前の入力で判定する。RMS はサンプルの順序によらないので並べ直さない
-    state.diagnostics.inputRmsDb = computeRmsDb (rawRingBuffer);
+    const auto inputRmsDb = computeRmsDb (rawRingBuffer);
+    state.diagnostics.inputRmsDb = inputRmsDb;
 
-    const auto rmsGated = state.diagnostics.inputRmsDb < rmsGateDb;
-    auto rawPitch = 0.0f;
+    const auto rmsGated = inputRmsDb < rmsGateDb;
+    YinResult yinResult;
 
     // テスト用の道具だけが使う: このフレームの記録を始める。YIN の部分は detectPitchYin() が埋める
     if (frameLoggingEnabled)
@@ -190,7 +191,7 @@ void PitchDetector::analyseFrame() noexcept
         frameDiagnostics = {};
         frameDiagnostics.frameIndex = nextIndex;
         frameDiagnostics.analysisRateHz = static_cast<float> (analysisRateHz);
-        frameDiagnostics.rmsDb = state.diagnostics.inputRmsDb;
+        frameDiagnostics.rmsDb = inputRmsDb;
         frameDiagnostics.rmsGated = rmsGated;
         frameDiagnostics.probeHz = probeHz;
         frameDiagnostics.probe.fill (-1.0f);
@@ -202,14 +203,16 @@ void PitchDetector::analyseFrame() noexcept
     if (rmsGated)
         clearDipResult();
     else
-        rawPitch = detectPitchYin();
+        yinResult = detectPitchYin();
 
+    const auto rawPitch = yinResult.rawPitchHz;
+    const auto confidence = yinResult.confidence;
     state.diagnostics.rawPitchHz = rawPitch;
 
     // 有効な観測だけがピッチを更新する。周期性の状態は RMS と confidence だけで決める
     const auto inRange = rawPitch >= minFrequencyHz && rawPitch <= maxFrequencyHz;
-    const auto valid = ! rmsGated && inRange && state.diagnostics.confidence >= confidenceThreshold;
-    updatePeriodicState (valid, state.diagnostics.confidence, rmsGated);
+    const auto valid = ! rmsGated && inRange && confidence >= confidenceThreshold;
+    updatePeriodicState (valid, confidence, rmsGated);
 
     // 連続性の規則が使う、最後の有効なフレームのラグ。無効なフレームでは変えない
     if (valid)
@@ -235,18 +238,18 @@ void PitchDetector::analyseFrame() noexcept
     // 倍音補正を止める条件のカウンタ。confidence の高いフレームが近いピッチで続いた数
     if (previousRawPitchHz > 0.0f
         && centsBetween (rawPitch, previousRawPitchHz) <= repeatedRawCents
-        && state.diagnostics.confidence >= veryHighConfidenceThreshold)
+        && confidence >= veryHighConfidenceThreshold)
     {
         highConfidenceRawFrames = juce::jmin (highConfidenceRawFrames + 1, highConfidenceRawFramesForUnlock);
     }
     else
     {
-        highConfidenceRawFrames = state.diagnostics.confidence >= veryHighConfidenceThreshold ? 1 : 0;
+        highConfidenceRawFrames = confidence >= veryHighConfidenceThreshold ? 1 : 0;
     }
 
     previousRawPitchHz = rawPitch;
 
-    const auto candidate = correctHarmonicPitch (rawPitch);
+    const auto candidate = correctHarmonicPitch (rawPitch, confidence);
     state.diagnostics.correctedPitchHz = candidate;
 
     // 倍音補正の基準を更新する
@@ -350,8 +353,8 @@ float PitchDetector::lowestValueNear (const std::array<float, frameLength>& valu
     return lowest;
 }
 
-// YIN でフレームのピッチを求め、confidence と診断の d' を state に書く。周期が選べなければ 0
-float PitchDetector::detectPitchYin() noexcept
+// YIN でフレームのピッチと confidence を求め、診断の d' を state.diagnostics に書く。周期が選べなければ 0
+PitchDetector::YinResult PitchDetector::detectPitchYin() noexcept
 {
     difference[0] = 0.0f;
     cmndf[0] = 1.0f;
@@ -451,7 +454,7 @@ float PitchDetector::detectPitchYin() noexcept
         if (frameLoggingEnabled)
             recordFrameDiagnostics (-1, -1.0f, -1.0f, true);
 
-        return 0.0f;
+        return {};
     }
 
     // 放物線補間でラグを細かく求める
@@ -462,7 +465,8 @@ float PitchDetector::detectPitchYin() noexcept
     const auto next = cmndf[static_cast<size_t> (bestTau + 1)];
     const auto interpolatedTau = static_cast<float> (bestTau) + getParabolicOffset (previous, current, next);
 
-    state.diagnostics.confidence = juce::jlimit (0.0f, 1.0f, 1.0f - deepestValue);
+    const auto confidence = juce::jlimit (0.0f, 1.0f, 1.0f - deepestValue);
+    state.diagnostics.confidence = confidence;
 
     // 診断: 選んだ周期の 1/2・2・3 倍と、確定ピッチの周期の近くの d'
     state.diagnostics.selectedDipValue = current;
@@ -477,7 +481,7 @@ float PitchDetector::detectPitchYin() noexcept
         recordFrameDiagnostics (bestTau, interpolatedTau, current, thresholdTau < minLag);
 
     // bestTau は minLag (2 以上) 以上で、補間のずれは ±0.5 以内なので interpolatedTau は 1.5 以上
-    return static_cast<float> (analysisRateHz) / interpolatedTau;
+    return { static_cast<float> (analysisRateHz) / interpolatedTau, confidence };
 }
 
 // テスト用の道具だけが使うフレーム診断を記録する
@@ -632,7 +636,7 @@ int PitchDetector::chooseContinuityTau (int currentTau, float deepestValue) cons
 // 倍音補正: raw のピッチが基準の 1/2・1/3・2・3 倍の誤りに見えるとき、基準に最も近い候補に直す
 // 補正の種類は harmonicCorrectionMode に書く。2 なら raw の 1/2、-2 なら 2 倍を採った
 // 呼ぶのは有効な観測のフレームだけなので、rawPitchHz は検出範囲内にある
-float PitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept
+float PitchDetector::correctHarmonicPitch (float rawPitchHz, float confidence) noexcept
 {
     // 基準がない、補正が無効、または同じピッチが高い confidence で続いたときは補正しない
     if (correctionReferenceHz <= 0.0f)
@@ -690,7 +694,7 @@ float PitchDetector::correctHarmonicPitch (float rawPitchHz) noexcept
     {
         const auto rawDistance = centsBetween (rawPitchHz, correctionReferenceHz);
         const auto rawIsLikelyNewPitch = rawDistance > newNoteCents
-                                      && state.diagnostics.confidence >= veryHighConfidenceThreshold;
+                                      && confidence >= veryHighConfidenceThreshold;
 
         if (bestDistance > correctionNearCents || rawIsLikelyNewPitch)
             bestMode = 0;
