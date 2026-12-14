@@ -171,6 +171,11 @@ if(WIN32)
     target_link_libraries(VoxChordReplay PRIVATE avrt winmm powrprof)
 endif()
 
+# PsolaShifter alone on synthetic vowels: metrics per window right-half factor (H_r sweep)
+juce_add_console_app(VoxChordPsolaLab PRODUCT_NAME "VoxChordPsolaLab")
+target_sources(VoxChordPsolaLab PRIVATE tests/PsolaLabMain.cpp)
+target_link_libraries(VoxChordPsolaLab PRIVATE VoxChord juce::juce_audio_utils)
+
 # Mapping/device/UI implementation is linked only into Standalone (and tests).
 target_sources(VoxChord_Standalone PRIVATE Source/Standalone/StandaloneApp.cpp Source/Standalone/StandaloneMidi.cpp)
 target_compile_definitions(VoxChord_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
