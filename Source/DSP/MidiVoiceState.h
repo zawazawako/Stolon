@@ -37,4 +37,31 @@ private:
     std::uint64_t ageCounter = 0; // ノートオンのたびに増える。age の比較に使う
 };
 
+// 演奏用の MIDI か。3 バイトのノートオン・ノートオフ・CC 120 (全音停止)・121 (リセット)・123 (全ノートオフ) だけを通す
+// SysEx やノブの CC を MidiMessage にする前にバイト列で弾くため、生バイトでも受け取る
+inline bool isPerformanceMidiBytes (const std::uint8_t* data, int numBytes) noexcept
+{
+    if (numBytes != 3)
+        return false;
+
+    const int type = data[0] & 0xf0;
+
+    if (type != 0x80 && type != 0x90 && type != 0xb0)
+        return false;
+
+    // データバイトは 0〜127。外れていれば壊れたメッセージ
+    if (data[1] >= 0x80 || data[2] >= 0x80)
+        return false;
+
+    if (type == 0xb0 && data[1] != 120 && data[1] != 121 && data[1] != 123)
+        return false;
+
+    return true;
+}
+
+inline bool isPerformanceMidi (const juce::MidiMessage& message) noexcept
+{
+    return isPerformanceMidiBytes (message.getRawData(), message.getRawDataSize());
+}
+
 } // namespace voxchord

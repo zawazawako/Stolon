@@ -107,15 +107,4 @@ private:
     // pump がパラメータを書いている間だけ this になる。自分の書き込みを外からの変更として扱わないために使う
     static thread_local const StandaloneMidi* writer;
 };
-
-// 演奏用の MIDI か。PluginProcessor が扱うノートと CC 120・121・123 だけを通す
-// ノブが送る大量の CC や SysEx は演奏用のコレクターに入れない
-inline bool isPerformanceMidi (const juce::MidiMessage& message) noexcept
-{
-    if (message.getRawDataSize() != 3) return false;
-    const auto* bytes = message.getRawData();
-    const auto type = bytes[0] & 0xf0;
-    return type == 0x80 || type == 0x90
-        || (type == 0xb0 && (bytes[1] == 120 || bytes[1] == 121 || bytes[1] == 123));
-}
 }

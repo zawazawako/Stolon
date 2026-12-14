@@ -220,23 +220,8 @@ void VoxChordAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     for (const auto metadata : midiMessages)
     {
-        // 3 バイトのメッセージだけを扱う。
-        // SysEx は MidiMessage にすると確保が起きるので先にバイト列で判定する
-        if (metadata.numBytes != 3)
-            continue;
-
-        const int type = metadata.data[0] & 0xf0;
-        // 0x80=ノートオフ・0x90=ノートオン・0xb0=コントロール
-        if (type != 0x80 && type != 0x90 && type != 0xb0)
-            continue;
-
-        // データバイトは 0〜127。外れていれば壊れたメッセージ
-        if (metadata.data[1] >= 0x80 || metadata.data[2] >= 0x80)
-            continue;
-
-        // CC は全音停止 (120)・コントローラーのリセット (121)・全ノートオフ (123) だけ通す
-        if (type == 0xb0 && metadata.data[1] != 120
-                        && metadata.data[1] != 121 && metadata.data[1] != 123)
+        // SysEx は MidiMessage にすると確保が起きるので、先に生バイト列で演奏用 MIDI か判定する
+        if (! voxchord::isPerformanceMidiBytes (metadata.data, metadata.numBytes))
             continue;
 
         // イベントの手前までを今の押鍵のまま処理する
