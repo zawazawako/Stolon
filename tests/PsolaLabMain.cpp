@@ -13,7 +13,10 @@
 //          (formant preservation; steady vowels only)
 //   nsPerSample  time inside processBlock per input sample (one voice)
 //
-// usage: VoxChordPsolaLab [--csv <file>] [--factors 0.5,0.75,1.0]
+// With --wav <dir> it skips the metrics and writes listening files instead: the input and the
+// -7 / -12 semitone outputs of vowel a (steady and with vibrato) at 147 and 220 Hz, per factor.
+//
+// usage: VoxChordPsolaLab [--csv <file>] [--factors 0.5,0.75,1.0] [--wav <dir>]
 
 #include "DSP/Shifter/PsolaShifter.h"
 #include "SyntheticSignals.h"
@@ -21,6 +24,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <map>
@@ -274,7 +278,7 @@ struct Result
     double rmsDb, hnrDb, amPct, lfDb, gapPct, envDb, nsPerSample; // envDb is NaN for the vibrato input
 };
 
-Result runCase (const Input& input, double ratio, double factor)
+std::vector<float> render (const Input& input, double ratio, double factor, std::chrono::nanoseconds& elapsed)
 {
     PsolaShifter shifter;
     shifter.prepare (sampleRate, voxchord::PsolaMarkRule::correlation, factor);
@@ -282,7 +286,6 @@ Result runCase (const Input& input, double ratio, double factor)
     shifter.setPitchRatio (static_cast<float> (ratio));
 
     std::vector<float> output (static_cast<size_t> (runLength), 0.0f);
-    std::chrono::nanoseconds elapsed { 0 };
 
     for (int start = 0; start < runLength; start += blockSize)
     {
@@ -294,6 +297,13 @@ Result runCase (const Input& input, double ratio, double factor)
         elapsed += std::chrono::steady_clock::now() - t0;
     }
 
+    return output;
+}
+
+Result runCase (const Input& input, double ratio, double factor)
+{
+    std::chrono::nanoseconds elapsed { 0 };
+    const auto output = render (input, ratio, factor, elapsed);
     const auto* segment = output.data() + analysisStart;
     const auto outputF0 = input.f0 * ratio;
     const auto outputPeriod = sampleRate / outputF0;
@@ -309,6 +319,60 @@ Result runCase (const Input& input, double ratio, double factor)
                                  : envelopeDeviationDb (input.samples.data() + analysisStart, segment, analysisLength, input.f0, outputF0);
     result.nsPerSample = static_cast<double> (elapsed.count()) / runLength;
     return result;
+}
+
+// Mono 32-bit float WAV
+bool writeWav (const std::string& path, const std::vector<float>& samples)
+{
+    std::ofstream file (path, std::ios::binary);
+    if (! file)
+        return false;
+
+    const auto put32 = [&file] (uint32_t v) { file.write (reinterpret_cast<const char*> (&v), 4); };
+    const auto put16 = [&file] (uint16_t v) { file.write (reinterpret_cast<const char*> (&v), 2); };
+    const auto dataBytes = static_cast<uint32_t> (samples.size() * sizeof (float));
+
+    file.write ("RIFF", 4); put32 (36 + dataBytes); file.write ("WAVE", 4);
+    file.write ("fmt ", 4); put32 (16); put16 (3); put16 (1);
+    put32 (static_cast<uint32_t> (sampleRate)); put32 (static_cast<uint32_t> (sampleRate) * 4); put16 (4); put16 (32);
+    file.write ("data", 4); put32 (dataBytes);
+    file.write (reinterpret_cast<const char*> (samples.data()), dataBytes);
+    return static_cast<bool> (file);
+}
+
+int writeListeningFiles (const std::string& dir, const std::vector<double>& factors)
+{
+    std::vector<Input> inputs;
+    for (const auto f0 : { 147.0, 220.0 })
+    {
+        inputs.push_back (makeSteadyVowel ("a", f0, ts::vowelA));
+        inputs.push_back (makeVibratoVowel ("a_vib", f0, ts::vowelA, 30.0));
+    }
+
+    char name[256];
+    for (const auto& input : inputs)
+    {
+        std::snprintf (name, sizeof (name), "%s/%s_%.0f_in.wav", dir.c_str(), input.name.c_str(), input.f0);
+        if (! writeWav (name, input.samples))
+        {
+            std::fprintf (stderr, "cannot write %s\n", name);
+            return 1;
+        }
+
+        for (const auto st : { -7, -12 })
+            for (const auto factor : factors)
+            {
+                std::chrono::nanoseconds elapsed { 0 };
+                std::snprintf (name, sizeof (name), "%s/%s_%.0f_m%d_f%.2f.wav", dir.c_str(), input.name.c_str(), input.f0, -st, factor);
+                if (! writeWav (name, render (input, std::exp2 (st / 12.0), factor, elapsed)))
+                {
+                    std::fprintf (stderr, "cannot write %s\n", name);
+                    return 1;
+                }
+                std::printf ("%s\n", name);
+            }
+    }
+    return 0;
 }
 
 std::vector<double> parseList (const std::string& text)
@@ -329,7 +393,7 @@ std::vector<double> parseList (const std::string& text)
 
 int main (int argc, char** argv)
 {
-    std::string csvPath;
+    std::string csvPath, wavDir;
     std::vector<double> factors { 0.5, 0.75, 1.0 };
 
     for (int i = 1; i + 1 < argc; i += 2)
@@ -339,12 +403,17 @@ int main (int argc, char** argv)
             csvPath = argv[i + 1];
         else if (key == "--factors")
             factors = parseList (argv[i + 1]);
+        else if (key == "--wav")
+            wavDir = argv[i + 1];
         else
         {
-            std::fprintf (stderr, "usage: VoxChordPsolaLab [--csv <file>] [--factors 0.5,0.75,1.0]\n");
+            std::fprintf (stderr, "usage: VoxChordPsolaLab [--csv <file>] [--factors 0.5,0.75,1.0] [--wav <dir>]\n");
             return 2;
         }
     }
+
+    if (! wavDir.empty())
+        return writeListeningFiles (wavDir, factors);
 
     const std::vector<int> semitones { -14, -12, -10, -8, -7, -5, -3, 0, 5, 12 };
     const std::vector<double> f0s { 110.0, 147.0, 220.0, 294.0 };
