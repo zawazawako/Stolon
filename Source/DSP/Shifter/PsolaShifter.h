@@ -145,8 +145,6 @@ private:
     bool isVoiced = true;
     float voicedSmoothedAmount = 1.0f;
     float voicedSmoothingCoefficient = 0.01f;
-    int maxGrainHalfWidth = 0;
-    int searchHalfMax = 0;
     int latencySamples = 0;
 
     // 位置はすべて reset() から数えたサンプルの通し番号

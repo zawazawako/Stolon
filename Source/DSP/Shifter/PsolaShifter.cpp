@@ -44,10 +44,9 @@ void PsolaShifter::prepare (double sampleRate, PsolaMarkRule markRuleToUse)
     // リングにはレイテンシの分と粒 1 つ分が入る必要がある。768 kHz でも収まる
     assert (maxPeriodSamples <= static_cast<double> (ringSize) * 0.45 / 4.0);
 
-    maxGrainHalfWidth = static_cast<int> (std::ceil (maxPeriodSamples)); // 左半分の幅は周期
-    searchHalfMax = static_cast<int> (std::ceil (maxPeriodSamples * 0.25));
-    latencySamples = maxGrainHalfWidth
-                   + static_cast<int> (std::ceil (rightHalfWidthFactor * maxGrainHalfWidth))
+    const auto maxGrainLeftHalfWidth = static_cast<int> (std::ceil (maxPeriodSamples)); // 左半分の幅は周期
+    latencySamples = maxGrainLeftHalfWidth
+                   + static_cast<int> (std::ceil (rightHalfWidthFactor * maxGrainLeftHalfWidth))
                    + static_cast<int> (std::ceil (maxPeriodSamples * 0.5)) + 64;
 
     inputRing.assign (ringSize, 0.0f);
@@ -117,7 +116,7 @@ void PsolaShifter::setInputPitchHz (float f0Hz) noexcept
 // 探索の範囲が書き込み済みになった分析の印を確定し、storedMarks に足す
 void PsolaShifter::finalizeReadyMarks() noexcept
 {
-    // P は prepare で決めた最長の周期以下なので、searchHalfMax を超えない
+    // P は prepare で決めた最長の周期以下なので、探索半幅も最大値を超えない
     const auto searchHalf = std::max (2, static_cast<int> (inputPeriodSamples * 0.25));
 
     // 確定に要るのは山の探索の範囲だけ。粒の範囲が書き込み済みかは置くときに確かめる
@@ -366,7 +365,7 @@ void PsolaShifter::placeGrain (std::int64_t analysisMark,
 // 置ける分析の印がある所まで合成の印を進め、粒を出力のリングに足す
 void PsolaShifter::placeReadyGrains() noexcept
 {
-    // 左半分は入力の周期。周期は prepare で決めた範囲にあるので、8〜maxGrainHalfWidth に収まる
+    // 左半分は入力の周期。周期は prepare で決めた範囲にあるので、8〜最大左半幅に収まる
     const auto leftHalfWidth = roundToInt (inputPeriodSamples);
     const auto rightHalfWidth = std::max (8, roundToInt (rightHalfWidthFactor * leftHalfWidth));
 
@@ -442,7 +441,9 @@ void PsolaShifter::processBlock (const float* input, float* output, int numSampl
             // 起動の直後は、粒の左半分と探索の範囲が 0 より後ろに収まる位置から探す
             if (nextMarkGuess < 0.0)
             {
-                const auto earliest = static_cast<std::int64_t> (maxGrainHalfWidth + searchHalfMax + 2);
+                const auto maxGrainLeftHalfWidth = static_cast<int> (std::ceil (maxPeriodSamples));
+                const auto searchHalfMax = static_cast<int> (std::ceil (maxPeriodSamples * 0.25));
+                const auto earliest = static_cast<std::int64_t> (maxGrainLeftHalfWidth + searchHalfMax + 2);
                 nextMarkGuess = static_cast<double> (std::max (earliest, writePos - (searchHalfMax + 2)));
             }
 
