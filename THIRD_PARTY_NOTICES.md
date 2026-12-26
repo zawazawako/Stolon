@@ -2,7 +2,7 @@
 
 Stolon itself is licensed under the GNU Affero General Public License v3.0 (see [LICENSE](LICENSE)).
 
-Stolon is built using, links against, or is designed to work with the third-party frameworks, SDKs and technologies listed below. This repository does not include their source code; they are obtained separately (see the Dependencies section of [README.md](README.md)). Their code is, however, linked into the compiled VST3 / Standalone binaries, so these notices apply to any binary distribution of Stolon.
+Stolon is built using, links against, or is designed to work with the third-party frameworks, SDKs and technologies listed below. Apart from the font files, this repository does not include them; they are obtained separately (see the Dependencies section of [README.md](README.md)). Their code is, however, linked into the compiled VST3 / Standalone binaries, so these notices apply to any binary distribution of Stolon.
 
 ---
 
@@ -19,7 +19,7 @@ Stolon is built with JUCE, a C++ framework for audio applications and plug-ins.
 
 ## melatonin_blur
 
-Cached drop and inner shadow rendering. Linked into both Debug and Release builds; the 0.6.x editor draws no shadows, so the module is currently a build dependency rather than an active part of the UI.
+Cached drop and inner shadow rendering. Linked into both Debug and Release builds; the editor draws no shadows, so the module is currently a build dependency rather than an active part of the UI.
 
 - Project: https://github.com/sudara/melatonin_blur
 - Licence: MIT
@@ -80,6 +80,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+---
+
+## IBM Plex Sans JP
+
+The Stolon user interface embeds the Light, Regular and Medium weights of IBM Plex Sans JP (the Latin subset), converted from WOFF to TrueType.
+
+- Project: https://github.com/IBM/plex
+- Obtained from: https://github.com/fontsource/font-files (`@fontsource/ibm-plex-sans-jp`)
+- Licence: SIL Open Font License, Version 1.1. The full text is in [Source/UI/Assets/IBMPlexSansJP-LICENSE.txt](Source/UI/Assets/IBMPlexSansJP-LICENSE.txt).
+- Copyright: Copyright 2018 IBM Corp. All rights reserved.
 
 ---
 

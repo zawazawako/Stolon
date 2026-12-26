@@ -20,7 +20,7 @@ Demo video: https://youtu.be/ppXFUsPrM2E
 ### Standalone
 
 - In **Options -> Audio/MIDI Settings**, choose your audio device and enable your MIDI keyboard.
-- Choose the microphone with the `Input` selector.
+- Choose the microphone with the `Source` selector.
 
 ### VST3
 
@@ -35,16 +35,16 @@ Demo video: https://youtu.be/ppXFUsPrM2E
 |---|---|
 | Voices | Maximum number of harmony voices (1-8) |
 | Glide | How smoothly the harmony moves between notes: None, Weak or Strong |
-| Character Type / Amount | Colour of the harmony voices (Warm, Bright, Vowel, Digital) and how strongly it is applied |
+| Character / Character Amount | Colour of the harmony voices (Warm, Bright, Vowel, Digital) and how strongly it is applied |
 | Spread | Stereo width of the harmony voices |
 | Dry/Wet | Balance between your voice and the harmony |
-| Input Gain / Output | Input and output level |
+| Input / Output | Input and output level |
 | Auto Tune | Replaces your voice with a version snapped to the nearest semitone |
 | Mono Out | Sums the output to mono |
-| PANIC | Stops all harmony voices and stuck notes |
-| Input (Standalone only) | Which audio input to use: Auto, Input 1, Input 2 or Mix 1+2 |
+| Panic | Stops all harmony voices and stuck notes |
+| Source (Standalone only) | Which audio input to use: Auto, Input 1, Input 2 or Mix 1+2 |
 
-Double-click a knob or slider to reset it.
+Double-click a knob or slider to reset it. Click its number to type a value.
 
 ## MIDI mapping (Standalone)
 

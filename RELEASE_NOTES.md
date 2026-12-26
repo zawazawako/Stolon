@@ -1,3 +1,15 @@
+# Unreleased
+
+Changed:
+
+- New user interface, shared with Spora: a light, quiet window with larger text
+  and thinner lines. The sound, the parameters and saved projects are unchanged.
+- Voices, Glide and Character are chosen with one click instead of from a menu.
+- The meters have a dB scale.
+- `Tab` moves between the controls, and the arrow keys move within a row of
+  cells.
+- The Standalone's dialogs and title bar match the plug-in window.
+
 # Stolon 0.7.0 beta
 
 First public beta of Stolon: a live choir effect that turns one sung line into harmony voices played from a MIDI keyboard.

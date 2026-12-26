@@ -92,38 +92,38 @@ Documentation split:
 `Source/UI/Theme/UiColours.h`, `UiTypography.h`, `UiMetrics.h`
 
 - Shared, product-independent theme in namespace `electronica`.
-- `Palette` holds every colour role; `palette()` returns it (one fixed palette). The accessor is deliberately not named `colours()`, which would be hidden by `juce::LookAndFeel::colours` inside a LookAndFeel subclass.
-- `type::` provides the font set and `type::widthOf()` for layouts that must end at a glyph edge; `Metrics` holds spacing, radii and border width. Window and band sizes are product-specific and live in `StolonLayout`, not here.
+- `Palette` holds every colour role; `makePalette()` builds it from the product's accent colours, and `palette()`, defined once per product (`StolonPalette.cpp`), returns it. The accessor is deliberately not named `colours()`, which would be hidden by `juce::LookAndFeel::colours` inside a LookAndFeel subclass.
+- `type::` provides the embedded IBM Plex Sans JP weights, `type::draw()` (text placed by its baseline) and `type::widthOf()`; `Metrics` holds the sizes both products share. Window and band sizes are product-specific and live in `StolonLayout`, not here.
 
 `Source/UI/LookAndFeel/ElectronicaLookAndFeel.h/.cpp`
 
-- Single drawing authority for slider, rotary, combo box, toggle, button, label and popup menu.
-- Flat pale surfaces, hairline outlines, one low-saturation accent that only marks value or state. No bevel, gradient, shadow or glow.
-- Toggle state is carried by fill *and* check mark, so it survives a low-contrast display. `toggleTickWidth()`/`toggleTextGap` are public so `ParameterToggle` can compute its own natural width.
+- Draws what JUCE's own components need: combo box, buttons, popup menu, alert, scroll bar, title bar and keyboard focus frame. The Standalone installs it as the application default, so its dialogs match.
+- Square corners, 1 px lines, one accent that only marks value or state. No bevel, shadow or glow.
 
 `Source/UI/Components/`
 
 - `ParameterValueLabel`: editable readout bound to one APVTS parameter; owns dB/percent/integer formatting, parsing and the host gesture.
-- `ParameterKnob`, `ParameterSlider`, `ParameterComboBox`, `ParameterToggle`: caption + control + readout units that own their attachment. `ParameterComboBox` exposes its box so a product can drive it manually (used by Glide).
-- `SectionPanel`: panel fill, hairline border and optional small uppercase title with an accent tick. Fill is 88% opaque so background decoration reads through instead of being cut at panel edges. Controls are added as children of the panel.
-- `LevelMeter`: segmented meter, ballistics on the GUI timer, repaints only when the drawn state changes.
+- `ParameterKnob`, `ParameterSlider`, `ParameterComboBox`, `ParameterToggle`: caption + control + readout units that own their attachment. On state is carried by fill *and* dot, so it survives a low-contrast display.
+- `ChoiceCells`: one-click selection among a few values, bound to a parameter. Arrow keys move the selection.
+- `Dial`: the knob drawing.
+- `LevelMeters`: input and output meters with a common scale, peak hold and Clip; ballistics on the GUI timer, repaints only when the drawn state changes.
+- `PanicButton`.
+- `Backdrop`: the haze image with the lines and titles that do not move, rendered once per size and scale. Not a Component.
+
+`Source/UI/Stolon/StolonPalette.cpp`, `StolonGlyph.h/.cpp`, `StolonLayout.h`, `MiniKeyboard.h/.cpp`
+
+- `StolonGlyph`: the product mark - one voice entering from the left and separating into four phase-shifted lines. Drawn into the background image. Not animated.
 - `MiniKeyboard`: display-only keyboard; repaints only when the held-note set changes.
-- `OrganicBackdrop`: faint background curves and fields, rebuilt only on resize, painted behind the panels. Not a Component and not interactive.
-
-`Source/UI/Stolon/StolonGlyph.h/.cpp`, `StolonLayout.h`
-
-- `StolonGlyph`: the product mark - one voice entering from the left and separating into four phase-shifted lines. Paths are rebuilt in `resized()`, never per paint. Not animated.
 - `StolonLayout`: the window size and every band, column and box width the editor positions, in one place.
 
 `Source/PluginEditor.h`, `Source/PluginEditor.cpp`
 
 - Implements the live-oriented single-window GUI. It only decides where controls sit and how they are fed from the processor; how they look belongs to the shared UI layer.
-- Main areas: Header, Harmony, MIDI, and Level, each a `SectionPanel` that owns its controls.
-- Header contains logo/version, Input Gain, Output, Auto Tune, Input Source (Standalone only), Mono Out, High Quality, and PANIC.
-- Harmony contains Voices, Glide, Character, Spread, and Dry/Wet.
-- Character groups Type and Amount as one visible function.
+- Main areas: Header, Harmony, MIDI and the meters, separated by 1 px lines on one background.
+- Header contains logo/version, Input, Source (Standalone only), Output, Auto Tune, Mono Out and Panic.
+- Harmony contains Voices, Glide and Character as cells, and Character Amount, Spread and Dry/Wet as knobs.
 - MIDI area shows active notes, a display-only mini keyboard, and current MIDI delivery counters in Debug builds.
-- Level area shows vertical input and stereo output meters.
+- The meters show input and stereo output; with Mono Out on, one output meter.
 - GUI refresh timer runs at `30 Hz`.
 
 `Source/DSP/ChoirEngine.h`, `Source/DSP/ChoirEngine.cpp`
@@ -245,7 +245,7 @@ Smoothing:
 - Type: float percent
 - Range: `0.0-1.0`
 - Default: `0.15`
-- Exposed in the GUI as a three-entry dropdown (`None` 0.0, `Weak` 0.15, `Strong` 0.50). The parameter itself stays continuous, so automation may set any value; the dropdown shows the nearest entry.
+- Exposed in the GUI as three cells (`None` 0.0, `Weak` 0.15, `Strong` 0.50). The parameter itself stays continuous, so automation may set any value; the cells show the nearest one.
 - Controls MIDI target pitch glide.
 
 `character`
@@ -253,7 +253,7 @@ Smoothing:
 - Type: float percent
 - Range: `0.0-1.0`
 - Default: `0.0`
-- GUI label: `Amount`
+- GUI label: `Character Amount`
 - Amount `0%` is clean-equivalent.
 - Amount `100%` applies the selected Character Type at full strength.
 - Scales Character pitch detune, gain variation, delay offset, and tone shaping.

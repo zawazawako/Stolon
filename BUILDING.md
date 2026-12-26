@@ -36,6 +36,7 @@ Notes:
 
 - The MSVC runtime is linked statically, so the binaries need no Visual C++ Redistributable.
 - Debug builds identify as `Stolon_dbg`, so they can be installed next to a Release build. They also show MIDI and pitch diagnostics in the UI.
+- The files under `Source/UI/Theme`, `Source/UI/LookAndFeel`, `Source/UI/Components` and `Source/UI/Assets` are the same in Stolon and Spora. Change both repositories together, then compare them with `.\scripts\check-shared-ui.ps1 -Other <path to the Spora repository>`. The two repositories do not depend on each other at build time.
 
 ## Tests
 
