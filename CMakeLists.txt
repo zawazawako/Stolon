@@ -20,6 +20,16 @@ add_subdirectory(../JUCE JUCE)
 add_subdirectory(../melatonin_blur melatonin_blur)
 add_subdirectory(../melatonin_inspector melatonin_inspector)
 
+# Fonts and the background image, embedded in the binary.
+juce_add_binary_data(UiAssets
+    NAMESPACE UiAssets
+    HEADER_NAME UiAssets.h
+    SOURCES
+        Source/UI/Assets/IBMPlexSansJP-Light.ttf
+        Source/UI/Assets/IBMPlexSansJP-Medium.ttf
+        Source/UI/Assets/IBMPlexSansJP-Regular.ttf
+        Source/UI/Stolon/Haze.jpg)
+
 juce_add_plugin(VoxChord
     COMPANY_NAME "Halican DSP"
     IS_SYNTH FALSE
@@ -78,19 +88,23 @@ target_sources(VoxChord
         Source/DSP/Shifter/PsolaShifter.h
         Source/DSP/Shifter/WindowShifter.cpp
         Source/DSP/Shifter/WindowShifter.h
-        # Shared UI layer: theme, LookAndFeel and reusable parameter controls,
-        # kept product-independent so sibling plugins can adopt it as-is.
+        # Shared UI layer: theme, LookAndFeel and reusable parameter controls.
+        # These files are byte-identical in Stolon and Spora; change both together.
         Source/UI/Theme/UiColours.h
         Source/UI/Theme/UiMetrics.h
+        Source/UI/Theme/UiTypography.cpp
         Source/UI/Theme/UiTypography.h
         Source/UI/LookAndFeel/ElectronicaLookAndFeel.cpp
         Source/UI/LookAndFeel/ElectronicaLookAndFeel.h
-        Source/UI/Components/LevelMeter.cpp
-        Source/UI/Components/LevelMeter.h
-        Source/UI/Components/MiniKeyboard.cpp
-        Source/UI/Components/MiniKeyboard.h
-        Source/UI/Components/OrganicBackdrop.cpp
-        Source/UI/Components/OrganicBackdrop.h
+        Source/UI/Components/Backdrop.cpp
+        Source/UI/Components/Backdrop.h
+        Source/UI/Components/ChoiceCells.cpp
+        Source/UI/Components/ChoiceCells.h
+        Source/UI/Components/Dial.cpp
+        Source/UI/Components/Dial.h
+        Source/UI/Components/LevelMeters.cpp
+        Source/UI/Components/LevelMeters.h
+        Source/UI/Components/PanicButton.h
         Source/UI/Components/ParameterComboBox.h
         Source/UI/Components/ParameterKnob.cpp
         Source/UI/Components/ParameterKnob.h
@@ -99,11 +113,13 @@ target_sources(VoxChord
         Source/UI/Components/ParameterToggle.h
         Source/UI/Components/ParameterValueLabel.cpp
         Source/UI/Components/ParameterValueLabel.h
-        Source/UI/Components/SectionPanel.h
         # Stolon-specific UI.
+        Source/UI/Stolon/MiniKeyboard.cpp
+        Source/UI/Stolon/MiniKeyboard.h
         Source/UI/Stolon/StolonGlyph.cpp
         Source/UI/Stolon/StolonGlyph.h
-        Source/UI/Stolon/StolonLayout.h)
+        Source/UI/Stolon/StolonLayout.h
+        Source/UI/Stolon/StolonPalette.cpp)
 
 # Includes are written relative to Source/, e.g. "DSP/Detector/PitchDetector.h".
 target_include_directories(VoxChord PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Source)
@@ -135,6 +151,7 @@ option(STOLON_LTO "Use link-time optimisation in Release" ON)
 
 target_link_libraries(VoxChord
     PRIVATE
+        UiAssets
         juce::juce_audio_utils
         # FFT for the selectable fft YIN difference kernel (Source/DSP/Detector/YinDifference.cpp).
         juce::juce_dsp

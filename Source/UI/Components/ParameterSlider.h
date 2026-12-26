@@ -4,29 +4,35 @@
 
 namespace electronica
 {
-// 見出し、横長のスライダー、数値の欄を 1 行に並べた部品。パラメータにつなぐ。
-// ヘッダーのゲインに使う。ノブより高さを取らない
+// ゲインのスライダー。上の行の左に名前、右に数値、その下に細い線と縦のつまみ。0 dB からの差を太い線で示す
 class ParameterSlider final : public juce::Component
 {
 public:
     ParameterSlider (juce::AudioProcessorValueTreeState& state,
                      const juce::String& parameterId,
-                     const juce::String& caption,
-                     ValueFormat format);
+                     const juce::String& caption);
 
-    void setCaptionWidth (int width);
-    void setValueWidth (int width);
+    // つまみと線の色。既定は製品色
+    void setAccentColour (juce::Colour colour) { bar.setColour (juce::Slider::thumbColourId, colour); }
+
+    // 線の左端 x、名前の行の上端 y、線の長さで配置する
+    void placeAt (int x, int y, int trackWidth);
     void refresh() { value.refresh(); }
 
-    void resized() override;
+    void paint (juce::Graphics&) override;
 
 private:
-    juce::Label captionLabel;
-    juce::Slider bar;
+    struct Bar final : juce::Slider
+    {
+        Bar();
+        void paint (juce::Graphics&) override;
+    };
+
+    juce::String captionText;
+    juce::Font captionFont;
+    Bar bar;
     ParameterValueLabel value;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
-    int captionWidth = 78;
-    int valueWidth = 72;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParameterSlider)
 };

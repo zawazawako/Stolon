@@ -1,20 +1,17 @@
 #pragma once
 
-#include <memory>
-
 #include "PluginProcessor.h"
 
-#include "UI/Components/LevelMeter.h"
-#include "UI/Components/MiniKeyboard.h"
-#include "UI/Components/OrganicBackdrop.h"
+#include "UI/Components/Backdrop.h"
+#include "UI/Components/ChoiceCells.h"
+#include "UI/Components/LevelMeters.h"
+#include "UI/Components/PanicButton.h"
 #include "UI/Components/ParameterComboBox.h"
 #include "UI/Components/ParameterKnob.h"
 #include "UI/Components/ParameterSlider.h"
 #include "UI/Components/ParameterToggle.h"
-#include "UI/Components/SectionPanel.h"
 #include "UI/LookAndFeel/ElectronicaLookAndFeel.h"
-#include "UI/Stolon/StolonGlyph.h"
-#include "UI/Stolon/StolonLayout.h"
+#include "UI/Stolon/MiniKeyboard.h"
 
 #if VoxChord_ENABLE_INSPECTOR
  #include "melatonin_inspector/melatonin_inspector.h"
@@ -38,68 +35,49 @@ public:
 private:
     void timerCallback() override;
 
-    // 各パネルの部品を作る
+    // 区画ごとの部品を作る
     void buildHeader();
     void buildHarmony();
-    void buildMidi();
-    void buildLevel();
+    void buildMeters();
 
-    // 各パネルの中の配置
-    void layoutHeader (juce::Rectangle<int> panelBounds);
-    void layoutHarmony (juce::Rectangle<int> panelBounds);
-    void layoutMidi (juce::Rectangle<int> panelBounds);
-    void layoutLevel (juce::Rectangle<int> panelBounds);
+    // 背景の画像に描く、動かない線と文字
+    static void drawStaticContent (juce::Graphics&);
 
     // タイマーで呼ぶ表示の更新
     void updateMidiState();
     void updateMeters();
-    void updateStatusText();
-    void updateGlideBoxFromParameter();
-    void commitGlideBoxSelection();
 
     // LookAndFeel は使う部品より長く生きるように最初に宣言する
     electronica::ElectronicaLookAndFeel lookAndFeel;
-    electronica::OrganicBackdrop backdrop;
+    electronica::Backdrop backdrop;
 
     VoxChordAudioProcessor& processorRef;
 
-    electronica::SectionPanel headerPanel;
-    electronica::SectionPanel harmonyPanel { "Harmony" };
-    electronica::SectionPanel midiPanel { "MIDI" };
-    electronica::SectionPanel levelPanel { "Level" };
-    electronica::SectionPanel characterPanel { "Character" };
-
     // ヘッダー
-    juce::Label titleLabel;
-    juce::Label versionLabel;
-    voxchord::StolonGlyph glyph;
-
     electronica::ParameterSlider inputGainSlider;
+    electronica::ParameterComboBox inputSourceBox { "Source" };
     electronica::ParameterSlider outputSlider;
     electronica::ParameterToggle leadTuneButton { "Auto Tune" };
     electronica::ParameterToggle monoOutputButton { "Mono Out" };
-    electronica::ParameterComboBox inputSourceBox { "Input", electronica::ParameterComboBox::CaptionPlacement::left };
-    juce::TextButton panicButton { "PANIC" };
+    electronica::PanicButton panicButton;
 
-    // Harmony パネル
-    electronica::ParameterComboBox voiceCountBox { "Voices" };
-    electronica::ParameterComboBox glideBox { "Glide" };
-    electronica::ParameterComboBox characterTypeBox { "Type", electronica::ParameterComboBox::CaptionPlacement::left };
+    // Harmony
+    electronica::ChoiceCells voiceCells;
+    electronica::ChoiceCells glideCells;
+    electronica::ChoiceCells characterCells;
     electronica::ParameterKnob characterAmountKnob;
     electronica::ParameterKnob spreadKnob;
     electronica::ParameterKnob dryWetKnob;
 
-    // MIDI パネルと Level パネル
-    juce::Label midiNotesLabel;
-    electronica::MiniKeyboard miniKeyboard;
-    electronica::LevelMeter inputMeter;
-    electronica::LevelMeter outputLeftMeter;
-    electronica::LevelMeter outputRightMeter;
+    // MIDI とメーター
+    juce::String notesText; // 押鍵の音名。paint() が描く
+    voxchord::MiniKeyboard miniKeyboard;
+    electronica::LevelMeters levelMeters;
 
-    // Debug ビルドだけの診断の表示
+    // Debug ビルドだけの診断の表示。MIDI の題の行の右端に 2 行で描く
 #if JUCE_DEBUG
-    juce::Label pitchDebugLabel;
-    juce::Label midiStatusLabel;
+    void updateDebugText();
+    juce::String pitchDebugText, midiDebugText;
 #endif
 
 #if VoxChord_ENABLE_INSPECTOR

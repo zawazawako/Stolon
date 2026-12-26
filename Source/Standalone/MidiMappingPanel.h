@@ -13,7 +13,8 @@ public:
         setLookAndFeel (&lookAndFeel);
         addAndMakeVisible (device); addAndMakeVisible (refresh);
         addAndMakeVisible (status);
-        status.setFont (juce::FontOptions (13.0f));
+        status.setFont (electronica::type::regular (12.0f));
+        status.setBorderSize ({});
 
         // デバイスの選択。ID 1 は選択なし、2 以降は deviceList の番号 + 2
         device.onChange = [this]
@@ -35,6 +36,9 @@ public:
                                "Match your controller's mode. A mismatch may cause incorrect operation.");
             r.mode.onChange = [this, i] { midi.setMode (i, rows[i].mode.getSelectedId() == 2 ? mapping::Mode::relative : mapping::Mode::pickup); update(); };
             r.learn.setButtonText ("Learn"); r.clear.setButtonText ("Clear");
+            r.name.setFont (electronica::type::regular (12.0f));
+            r.channel.setFont (electronica::type::medium (12.0f)); r.cc.setFont (electronica::type::medium (12.0f));
+            for (auto* l : { &r.name, &r.channel, &r.cc }) l->setBorderSize ({});
             for (auto* c : std::array<juce::Component*, 6> { &r.name, &r.channel, &r.cc, &r.mode, &r.learn, &r.clear }) addAndMakeVisible (c);
             r.learn.onClick = [this, i] { if (midi.learningTarget() == i) midi.cancelLearn(); else midi.learn (i); update(); };
             r.clear.onClick = [this, i] { midi.clear (i); update(); };
@@ -44,35 +48,39 @@ public:
     }
     ~MidiMappingPanel() override { midi.cancelLearn(); setLookAndFeel (nullptr); }
 
-    // タイトル・列の見出し・行の背景
+    // タイトル・列の見出し・行の区切り
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (electronica::palette().background);
-        g.setColour (electronica::palette().textPrimary); g.setFont (juce::FontOptions (18.0f, juce::Font::bold));
-        g.drawText ("MIDI Mapping", 20, 12, 340, 28, juce::Justification::centredLeft);
-        g.setColour (electronica::palette().textSecondary); g.setFont (juce::FontOptions (12.0f));
-        g.drawText ("PARAMETER", 24, 110, 205, 20, juce::Justification::centredLeft);
-        g.drawText ("CHANNEL", 232, 110, 75, 20, juce::Justification::centredLeft);
-        g.drawText ("CC", 318, 110, 45, 20, juce::Justification::centredLeft);
-        g.drawText ("MODE", 380, 110, 170, 20, juce::Justification::centredLeft);
-        for (int i = 0; i < mapping::targetCount; ++i)
-        { g.setColour ((i % 2 == 0 ? electronica::palette().panel : electronica::palette().panelTint)); g.fillRoundedRectangle (20.0f, float (134 + 46 * i), float (getWidth() - 40), 42.0f, 5.0f); }
+        const auto& c = electronica::palette();
+        namespace type = electronica::type;
+        g.fillAll (c.paper);
+        g.setColour (c.ink); type::draw (g, type::medium (13.0f), "MIDI Mapping", 24, 30);
+
+        const auto headingFont = type::regular (11.5f);
+        g.setColour (c.sub);
+        type::draw (g, headingFont, "Parameter", 24, 126); type::draw (g, headingFont, "Channel", 232, 126);
+        type::draw (g, headingFont, "CC", 318, 126);       type::draw (g, headingFont, "Mode", 380, 126);
+
+        g.setColour (c.line);
+        for (int i = 0; i <= mapping::targetCount; ++i) g.fillRect (24, rowTop + rowHeight * i, getWidth() - 48, 1);
     }
 
     void resized() override
     {
-        device.setBounds (20, 49, getWidth() - 135, 28);
-        refresh.setBounds (getWidth() - 105, 49, 85, 28);
-        status.setBounds (20, 80, getWidth() - 40, 22);
+        device.setBounds (24, 48, getWidth() - 48 - 94, 26);
+        refresh.setBounds (getWidth() - 24 - 86, 48, 86, 26);
+        status.setBounds (24, 80, getWidth() - 48, 22);
         for (int i = 0; i < mapping::targetCount; ++i)
         {
-            auto& r = rows[i]; const int y = 138 + i * 46;
-            r.name.setBounds (24, y, 205, 32); r.channel.setBounds (232, y, 75, 32);
-            r.cc.setBounds (318, y, 45, 32); r.mode.setBounds (380, y + 2, 170, 28);
-            r.learn.setBounds (getWidth() - 205, y + 2, 92, 28); r.clear.setBounds (getWidth() - 103, y + 2, 75, 28);
+            auto& r = rows[i]; const int y = rowTop + i * rowHeight + (rowHeight - 26) / 2;
+            r.name.setBounds (24, y, 205, 26); r.channel.setBounds (232, y, 75, 26);
+            r.cc.setBounds (318, y, 45, 26); r.mode.setBounds (380, y, 170, 26);
+            r.learn.setBounds (getWidth() - 24 - 176, y, 94, 26); r.clear.setBounds (getWidth() - 24 - 74, y, 74, 26);
         }
     }
 private:
+    static constexpr int rowTop = 136, rowHeight = 44;
+
     // デバイスの一覧を作り直し、選んでいるデバイスを表示する
     void refreshDevices()
     {

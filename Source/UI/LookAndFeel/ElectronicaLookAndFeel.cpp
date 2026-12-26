@@ -1,261 +1,190 @@
 #include "ElectronicaLookAndFeel.h"
 
-#include <cmath>
-
 namespace electronica
 {
 namespace
 {
-    // ノブの弧の太さ。大きさに比例させ、最小値を決める
-    constexpr float trackStrokeMin = 3.0f;
-    constexpr float trackStrokeRatio = 0.065f;
+    // タイトルバーの最小化と閉じるのボタン。線だけで描く
+    class WindowButton final : public juce::Button
+    {
+    public:
+        WindowButton (const juce::String& name, bool isCloseButton) : juce::Button (name), closes (isCloseButton) {}
+
+        void paintButton (juce::Graphics& g, bool isHighlighted, bool) override
+        {
+            const auto& c = palette();
+
+            if (isHighlighted)
+                g.fillAll (c.utilityFill);
+
+            const auto icon = juce::Rectangle<float> { 9.0f, 9.0f }.withCentre (getLocalBounds().toFloat().getCentre());
+            g.setColour (c.utility);
+
+            if (closes)
+            {
+                g.drawLine ({ icon.getTopLeft(), icon.getBottomRight() }, 1.2f);
+                g.drawLine ({ icon.getBottomLeft(), icon.getTopRight() }, 1.2f);
+            }
+            else
+            {
+                g.fillRect (icon.withSizeKeepingCentre (9.0f, 1.0f));
+            }
+        }
+
+    private:
+        bool closes;
+    };
+}
+
+void drawFocusFrame (juce::Graphics& g, juce::Rectangle<int> bounds)
+{
+    g.setColour (palette().sub);
+    g.drawRect (bounds.reduced (2), 1);
 }
 
 // JUCE の標準の部品の色を配色から設定する
 ElectronicaLookAndFeel::ElectronicaLookAndFeel()
 {
     const auto& c = palette();
+    const auto clear = juce::Colours::transparentBlack;
 
-    setColourScheme (getLightColourScheme());
+    // 順に、ウィンドウ、部品、メニューの背景、枠、文字、塗り、選択中の文字、選択中の面、メニューの文字
+    setColourScheme ({ c.paper, c.paper, c.paper, c.line, c.ink, c.utilityFill, c.ink, c.utilityFill, c.ink });
 
-    setColour (juce::ResizableWindow::backgroundColourId, c.background);
-    setColour (juce::Label::textColourId, c.textPrimary);
+    setColour (juce::Label::textColourId, c.ink);
+    setColour (juce::TextButton::buttonColourId, clear);
+    setColour (juce::TextButton::textColourOffId, c.ink);
+    setColour (juce::TextButton::textColourOnId, c.ink);
 
-    setColour (juce::TextButton::buttonColourId, c.panel);
-    setColour (juce::TextButton::buttonOnColourId, c.accentSoft);
-    setColour (juce::TextButton::textColourOffId, c.textPrimary);
-    setColour (juce::TextButton::textColourOnId, c.textPrimary);
+    setColour (juce::ComboBox::backgroundColourId, clear);
+    setColour (juce::ComboBox::textColourId, c.ink);
 
-    setColour (juce::ComboBox::backgroundColourId, c.panel);
-    setColour (juce::ComboBox::textColourId, c.textPrimary);
-    setColour (juce::ComboBox::arrowColourId, c.textSecondary);
-    setColour (juce::ComboBox::outlineColourId, c.borderStrong);
+    setColour (juce::PopupMenu::headerTextColourId, c.sub);
 
-    setColour (juce::PopupMenu::backgroundColourId, c.panel);
-    setColour (juce::PopupMenu::textColourId, c.textPrimary);
-    setColour (juce::PopupMenu::highlightedBackgroundColourId, c.accentSoft);
-    setColour (juce::PopupMenu::highlightedTextColourId, c.textPrimary);
+    setColour (juce::TextEditor::backgroundColourId, c.paper);
+    setColour (juce::TextEditor::textColourId, c.ink);
+    setColour (juce::TextEditor::highlightColourId, c.utilityFill);
+    setColour (juce::TextEditor::highlightedTextColourId, c.ink);
+    setColour (juce::CaretComponent::caretColourId, c.ink);
 
-    setColour (juce::TextEditor::backgroundColourId, c.valueBox);
-    setColour (juce::TextEditor::textColourId, c.textPrimary);
-    setColour (juce::TextEditor::highlightColourId, c.accentSoft);
-    setColour (juce::TextEditor::highlightedTextColourId, c.textPrimary);
-    setColour (juce::TextEditor::focusedOutlineColourId, c.accentStrong);
-    setColour (juce::TextEditor::outlineColourId, c.border);
+    setColour (juce::TooltipWindow::backgroundColourId, c.paper);
+    setColour (juce::TooltipWindow::textColourId, c.ink);
+    setColour (juce::TooltipWindow::outlineColourId, c.line);
 
-    setColour (juce::ToggleButton::textColourId, c.textPrimary);
-    setColour (juce::ToggleButton::tickColourId, c.accent);
-
-    setColour (juce::TooltipWindow::backgroundColourId, c.panel);
-    setColour (juce::TooltipWindow::textColourId, c.textPrimary);
-    setColour (juce::TooltipWindow::outlineColourId, c.border);
-
-    setColour (juce::AlertWindow::backgroundColourId, c.background);
-    setColour (juce::AlertWindow::textColourId, c.textPrimary);
-    setColour (juce::AlertWindow::outlineColourId, c.border);
+    setColour (juce::ScrollBar::thumbColourId, c.line);
 }
 
-// ノブ: 外周の弧で値を示し、内側の盤面に針を描く
-void ElectronicaLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height,
-                                               float sliderPosProportional, float rotaryStartAngle,
-                                               float rotaryEndAngle, juce::Slider& slider)
-{
-    const auto& c = palette();
-    const bool enabled = slider.isEnabled();
-
-    const auto area = juce::Rectangle<int> { x, y, width, height }.toFloat().reduced (3.0f);
-    const float size = juce::jmin (area.getWidth(), area.getHeight());
-    const auto centre = area.getCentre();
-    const float stroke = juce::jmax (trackStrokeMin, size * trackStrokeRatio);
-    const float arcRadius = size * 0.5f - stroke * 0.5f;
-    const float angle = rotaryStartAngle + sliderPosProportional * (rotaryEndAngle - rotaryStartAngle);
-
-    // 弧。全体をトラックの色で描き、値の分をアクセント色で重ねる
-    juce::Path track;
-    track.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f,
-                         rotaryStartAngle, rotaryEndAngle, true);
-    g.setColour (c.controlTrack);
-    g.strokePath (track, { stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
-
-    if (sliderPosProportional > 0.003f)
-    {
-        juce::Path value;
-        value.addCentredArc (centre.x, centre.y, arcRadius, arcRadius, 0.0f,
-                             rotaryStartAngle, angle, true);
-        g.setColour (enabled ? c.accent : c.accent.withAlpha (0.35f));
-        g.strokePath (value, { stroke, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
-    }
-
-    // 盤面。平らな円と細い枠
-    const auto bodyRadius = arcRadius - stroke * 1.15f;
-    const auto body = juce::Rectangle<float> { bodyRadius * 2.0f, bodyRadius * 2.0f }.withCentre (centre);
-    g.setColour (c.knobBody);
-    g.fillEllipse (body);
-    g.setColour (c.border);
-    g.drawEllipse (body.reduced (0.5f), Metrics::borderWidth);
-
-    // 針。中心の少し外から縁の近くまで
-    const auto tipRadius = bodyRadius - 2.5f;
-    const auto baseRadius = bodyRadius * 0.34f;
-    const juce::Point<float> tip { centre.x + std::sin (angle) * tipRadius,
-                                   centre.y - std::cos (angle) * tipRadius };
-    const juce::Point<float> base { centre.x + std::sin (angle) * baseRadius,
-                                    centre.y - std::cos (angle) * baseRadius };
-    g.setColour (enabled ? c.textPrimary : c.textDisabled);
-    g.drawLine ({ base, tip }, 1.8f);
-}
-
-// 横のスライダー: 細いトラック、値の分の塗り、丸いつまみ。ほかの向きは JUCE の既定のまま
-void ElectronicaLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height,
-                                               float sliderPos, float minSliderPos, float maxSliderPos,
-                                               juce::Slider::SliderStyle style, juce::Slider& slider)
-{
-    if (style != juce::Slider::LinearHorizontal)
-    {
-        juce::LookAndFeel_V4::drawLinearSlider (g, x, y, width, height, sliderPos,
-                                                minSliderPos, maxSliderPos, style, slider);
-        return;
-    }
-
-    const auto& c = palette();
-    const bool enabled = slider.isEnabled();
-    const auto bounds = juce::Rectangle<int> { x, y, width, height }.toFloat();
-    constexpr auto trackHeight = 4.0f;
-    const auto track = bounds.withSizeKeepingCentre (bounds.getWidth() - 10.0f, trackHeight);
-
-    g.setColour (c.controlTrack);
-    g.fillRoundedRectangle (track, trackHeight * 0.5f);
-
-    const auto fillRight = juce::jlimit (track.getX(), track.getRight(), sliderPos);
-    g.setColour (enabled ? c.accent : c.accent.withAlpha (0.35f));
-    g.fillRoundedRectangle (track.withRight (fillRight), trackHeight * 0.5f);
-
-    // つまみ。中を塗ってトラックの上でも見えるようにする
-    constexpr auto thumbRadius = 6.0f;
-    const juce::Rectangle<float> thumb { fillRight - thumbRadius, bounds.getCentreY() - thumbRadius,
-                                         thumbRadius * 2.0f, thumbRadius * 2.0f };
-    g.setColour (c.knobBody);
-    g.fillEllipse (thumb);
-    g.setColour (enabled ? c.accentStrong : c.textDisabled);
-    g.drawEllipse (thumb.reduced (0.75f), 1.4f);
-}
-
-// ドロップダウン: 角の丸い枠と右端の下向きの矢印
+// ドロップダウン: 1px の枠と、右端の下向きの矢印。フォーカスがあるときは枠を濃くする
 void ElectronicaLookAndFeel::drawComboBox (juce::Graphics& g, int width, int height, bool,
                                            int, int, int, int, juce::ComboBox& box)
 {
     const auto& c = palette();
-    auto bounds = juce::Rectangle<int> { 0, 0, width, height }.toFloat().reduced (0.5f);
     const bool enabled = box.isEnabled();
-    const bool focused = box.hasKeyboardFocus (true);
 
-    g.setColour (enabled ? c.panel : c.panelTint);
-    g.fillRoundedRectangle (bounds, Metrics::controlRadius);
+    g.setColour (! enabled ? c.lineSoft : box.hasKeyboardFocus (true) ? c.utility : c.line);
+    g.drawRect (0, 0, width, height, 1);
 
-    // 枠はパネルの枠より濃くして、操作できると分かるようにする。フォーカス中とマウスが乗ったときはアクセント色
-    g.setColour (! enabled ? c.border
-                           : focused ? c.accentStrong
-                                     : box.isMouseOver() ? c.accentStrong.withAlpha (0.7f)
-                                                         : c.borderStrong);
-    g.drawRoundedRectangle (bounds, Metrics::controlRadius, focused ? 1.4f : Metrics::borderWidth);
-
-    // 矢印
-    const auto arrowZone = bounds.removeFromRight (22.0f);
-    juce::Path chevron;
-    const auto cx = arrowZone.getCentreX();
-    const auto cy = arrowZone.getCentreY() - 0.5f;
-    chevron.startNewSubPath (cx - 4.0f, cy - 1.5f);
-    chevron.lineTo (cx, cy + 2.5f);
-    chevron.lineTo (cx + 4.0f, cy - 1.5f);
-    g.setColour (enabled ? c.textSecondary : c.textDisabled);
-    g.strokePath (chevron, { 1.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
+    const auto x = static_cast<float> (width) - 10.0f;
+    const auto y = static_cast<float> (height) * 0.5f;
+    g.setColour (enabled ? c.sub : c.muted);
+    g.drawLine (x - 3.2f, y - 1.5f, x, y + 1.8f, 1.1f);
+    g.drawLine (x, y + 1.8f, x + 3.2f, y - 1.5f, 1.1f);
 }
 
 juce::Font ElectronicaLookAndFeel::getComboBoxFont (juce::ComboBox&)
 {
-    return type::control();
+    return type::medium (12.0f);
 }
 
-// ドロップダウンの文字の位置。右端の矢印にかからないようにする
 void ElectronicaLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
 {
-    label.setBounds (9, 1, box.getWidth() - 30, box.getHeight() - 2);
+    label.setBorderSize (juce::BorderSize<int> (0, 7, 0, 0));
+    label.setBounds (1, 1, box.getWidth() - 20, box.getHeight() - 2);
     label.setFont (getComboBoxFont (box));
     label.setJustificationType (juce::Justification::centredLeft);
 }
 
-// チェックボックス: 左に四角、右に文字
-void ElectronicaLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& button,
-                                               bool shouldDrawButtonAsHighlighted, bool)
+juce::Font ElectronicaLookAndFeel::getPopupMenuFont()
 {
-    const auto& c = palette();
-    const bool enabled = button.isEnabled();
-    const bool on = button.getToggleState();
-    const float fontHeight = toggleFontHeight (button.getHeight());
-    const float tickWidth = toggleTickWidth (fontHeight);
-
-    const juce::Rectangle<float> tick { 1.0f,
-                                        (static_cast<float> (button.getHeight()) - tickWidth) * 0.5f,
-                                        tickWidth, tickWidth };
-
-    if (on)
-    {
-        // オンは塗りとチェックの印の両方で示す。色が見分けにくい画面でも分かる
-        g.setColour (enabled ? c.accent : c.accent.withAlpha (0.35f));
-        g.fillRoundedRectangle (tick, Metrics::controlRadius);
-
-        juce::Path check;
-        const auto b = tick.reduced (tickWidth * 0.27f);
-        check.startNewSubPath (b.getX(), b.getCentreY() + b.getHeight() * 0.05f);
-        check.lineTo (b.getX() + b.getWidth() * 0.36f, b.getBottom());
-        check.lineTo (b.getRight(), b.getY());
-        g.setColour (c.panel);
-        g.strokePath (check, { 1.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded });
-    }
-    else
-    {
-        // オフは枠だけ
-        g.setColour (c.panel);
-        g.fillRoundedRectangle (tick, Metrics::controlRadius);
-        g.setColour (! enabled ? c.border
-                               : shouldDrawButtonAsHighlighted ? c.accentStrong : c.borderStrong);
-        g.drawRoundedRectangle (tick.reduced (0.5f), Metrics::controlRadius, Metrics::borderWidth);
-    }
-
-    // 文字
-    g.setColour (enabled ? c.textPrimary : c.textDisabled);
-    g.setFont (juce::Font { juce::FontOptions { fontHeight } });
-    g.drawFittedText (button.getButtonText(),
-                      button.getLocalBounds()
-                          .withTrimmedLeft (juce::roundToInt (tickWidth) + toggleTextGap)
-                          .withTrimmedRight (1),
-                      juce::Justification::centredLeft, 1);
+    return type::regular (12.0f);
 }
 
-// ボタンの背景。押すと暗く、マウスが乗ると少し明るくする
-void ElectronicaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button,
-                                                   const juce::Colour& backgroundColour,
-                                                   bool shouldDrawButtonAsHighlighted,
-                                                   bool shouldDrawButtonAsDown)
+void ElectronicaLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
 {
     const auto& c = palette();
-    const auto bounds = button.getLocalBounds().toFloat().reduced (0.5f);
-    auto fill = backgroundColour;
+    g.fillAll (c.paper);
+    g.setColour (c.line);
+    g.drawRect (0, 0, width, height, 1);
+}
 
-    if (shouldDrawButtonAsDown)
-        fill = fill.darker (0.12f);
-    else if (shouldDrawButtonAsHighlighted)
-        fill = fill.brighter (0.05f);
+void ElectronicaLookAndFeel::drawPopupMenuSectionHeader (juce::Graphics& g, const juce::Rectangle<int>& area,
+                                                         const juce::String& sectionName)
+{
+    g.setColour (palette().sub);
+    type::draw (g, type::regular (10.5f), sectionName, static_cast<float> (area.getX() + 8), area.getBottom() - 6);
+}
 
-    g.setColour (fill);
-    g.fillRoundedRectangle (bounds, Metrics::controlRadius);
-    g.setColour (shouldDrawButtonAsHighlighted ? c.accentStrong : c.borderStrong);
-    g.drawRoundedRectangle (bounds, Metrics::controlRadius, Metrics::borderWidth);
+// 項目。選択中は丸の印と太い文字、マウスのある項目は淡い面で示す
+void ElectronicaLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::Rectangle<int>& area,
+                                                bool isSeparator, bool isActive, bool isHighlighted, bool isTicked,
+                                                bool hasSubMenu, const juce::String& text,
+                                                const juce::String& shortcutKeyText,
+                                                const juce::Drawable* icon, const juce::Colour* textColour)
+{
+    juce::ignoreUnused (hasSubMenu, shortcutKeyText, icon, textColour); // どれも使っていない
+
+    const auto& c = palette();
+
+    if (isSeparator)
+    {
+        g.setColour (c.line);
+        g.fillRect (area.getX(), area.getCentreY(), area.getWidth(), 1);
+        return;
+    }
+
+    if (isHighlighted && isActive)
+    {
+        g.setColour (c.utilityFill);
+        g.fillRect (area);
+    }
+
+    if (isTicked)
+    {
+        g.setColour (c.utility);
+        g.fillEllipse (juce::Rectangle<float> { 5.0f, 5.0f }
+                           .withCentre ({ static_cast<float> (area.getX()) + 10.0f, static_cast<float> (area.getCentreY()) }));
+    }
+
+    g.setColour (isActive ? c.ink : c.muted);
+    g.setFont (isTicked ? type::medium (12.0f) : getPopupMenuFont());
+    g.drawText (text, area.withTrimmedLeft (18).withTrimmedRight (6), juce::Justification::centredLeft, true);
+}
+
+// ボタン: 1px の枠。押している間だけ淡い面を敷く
+void ElectronicaLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& button,
+                                                   const juce::Colour& backgroundColour, bool, bool isDown)
+{
+    const auto& c = palette();
+    g.fillAll (isDown ? c.utilityFill : backgroundColour);
+    g.setColour (button.isEnabled() ? c.line : c.lineSoft);
+    g.drawRect (button.getLocalBounds(), 1);
+
+    if (button.hasKeyboardFocus (false))
+        drawFocusFrame (g, button.getLocalBounds());
+}
+
+void ElectronicaLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& button, bool, bool)
+{
+    const auto& c = palette();
+    g.setColour (button.isEnabled() ? c.ink : c.muted);
+    type::draw (g, getTextButtonFont (button, button.getHeight()), button.getButtonText(),
+                static_cast<float> (button.getWidth()) * 0.5f, button.getHeight() / 2 + 4,
+                juce::Justification::horizontallyCentred);
 }
 
 juce::Font ElectronicaLookAndFeel::getTextButtonFont (juce::TextButton&, int)
 {
-    return type::control();
+    return type::regular (11.5f);
 }
 
 // ラベルは各自が設定したフォントをそのまま使う
@@ -264,13 +193,67 @@ juce::Font ElectronicaLookAndFeel::getLabelFont (juce::Label& label)
     return label.getFont();
 }
 
-// ドロップダウンを開いたときのメニューの背景
-void ElectronicaLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
+void ElectronicaLookAndFeel::drawTextEditorOutline (juce::Graphics& g, int width, int height, juce::TextEditor&)
+{
+    g.setColour (palette().utility);
+    g.drawRect (0, 0, width, height, 1);
+}
+
+void ElectronicaLookAndFeel::drawTickBox (juce::Graphics& g, juce::Component&, float x, float y, float width, float height,
+                                          bool isTicked, bool isEnabled, bool, bool)
 {
     const auto& c = palette();
-    g.fillAll (c.panel);
-    g.setColour (c.border);
-    g.drawRect (0, 0, width, height, 1);
+    const auto box = juce::Rectangle<float> { x, y, width, height }.withSizeKeepingCentre (14.0f, 14.0f).toNearestInt();
+    g.setColour (isEnabled ? c.sub : c.muted);
+    g.drawRect (box, 1);
+
+    if (isTicked)
+        g.fillRect (box.reduced (4));
+}
+
+// 確認の窓。題と本文だけで、記号の絵は出さない
+void ElectronicaLookAndFeel::drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert,
+                                           const juce::Rectangle<int>& textArea, juce::TextLayout& textLayout)
+{
+    const auto& c = palette();
+    g.fillAll (c.paper);
+    g.setColour (c.line);
+    g.drawRect (alert.getLocalBounds(), 1);
+    textLayout.draw (g, textArea.toFloat());
+}
+
+juce::Font ElectronicaLookAndFeel::getAlertWindowTitleFont()   { return type::medium (14.0f); }
+juce::Font ElectronicaLookAndFeel::getAlertWindowMessageFont() { return type::regular (12.5f); }
+juce::Font ElectronicaLookAndFeel::getAlertWindowFont()        { return type::regular (12.0f); }
+
+void ElectronicaLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height,
+                                            bool isVertical, int thumbStart, int thumbSize, bool isMouseOver, bool)
+{
+    const auto& c = palette();
+    g.setColour (isMouseOver ? c.muted : c.line);
+    g.fillRect (isVertical ? juce::Rectangle<int> { x, thumbStart, width, thumbSize }.reduced (2, 0)
+                           : juce::Rectangle<int> { thumbStart, y, thumbSize, height }.reduced (0, 2));
+}
+
+void ElectronicaLookAndFeel::drawDocumentWindowTitleBar (juce::DocumentWindow& window, juce::Graphics& g,
+                                                         int width, int height, int, int, const juce::Image*, bool)
+{
+    const auto& c = palette();
+    g.fillAll (c.paper);
+    g.setColour (window.isActiveWindow() ? c.ink : c.muted);
+    type::draw (g, type::medium (12.0f), window.getName(), static_cast<float> (width) * 0.5f, height / 2 + 4,
+                juce::Justification::horizontallyCentred);
+}
+
+juce::Button* ElectronicaLookAndFeel::createDocumentWindowButton (int buttonType)
+{
+    if (buttonType == juce::DocumentWindow::closeButton)
+        return new WindowButton ("close", true);
+
+    if (buttonType == juce::DocumentWindow::minimiseButton)
+        return new WindowButton ("minimise", false);
+
+    return LookAndFeel_V4::createDocumentWindowButton (buttonType);
 }
 
 } // namespace electronica

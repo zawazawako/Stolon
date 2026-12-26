@@ -5,72 +5,58 @@
 namespace electronica
 {
 // UI の配色。部品は色を直接書かずにここから読む。
-// 背景は淡い青灰色で、アクセントは彩度の低い青緑。アクセントは値と状態を示すときだけ使う
+// 無彩色は両製品で同じで、製品ごとに変わるのは accent と accentFill だけ
 struct Palette
 {
-    juce::Colour background;     // ウィンドウの背景
-    juce::Colour panel;          // パネルの塗り
-    juce::Colour panelTint;      // パネルの中のグループの塗り (Character)
-    juce::Colour border;         // 1px の区切り線
-    juce::Colour borderStrong;   // 操作できる部品の枠
+    juce::Colour ink;          // 見出し、値、選択中の文字
+    juce::Colour sub;          // 部品の名前、選んでいない文字、目盛り
+    juce::Colour muted;        // 使えない部品
+    juce::Colour line;         // 1px の区切り線と部品の枠
+    juce::Colour lineSoft;     // 使えない部品の枠と、白鍵の境目
+    juce::Colour lens;         // ノブの盤面
+    juce::Colour paper;        // 開いたメニューや入力中の欄など、霧の上に重なる不透明な面
 
-    juce::Colour textPrimary;    // 値、製品名、部品の文字
-    juce::Colour textSecondary;  // 見出し、パネルの題、単位
-    juce::Colour textDisabled;   // 無効な部品の文字
+    juce::Colour utility;      // ヘッダーの設定。製品色は演奏に使う部分とマークにだけ使う
+    juce::Colour utilityFill;  // ヘッダーの選択中とオンの面
+    juce::Colour quietFill;    // 使えない選択肢のうち、最後に選んだもの
 
-    juce::Colour accent;         // ノブの値の弧、塗り、オンの状態
-    juce::Colour accentStrong;   // マウスが乗ったとき、フォーカス、押したとき
-    juce::Colour accentSoft;     // 背景の装飾、選択の背景
+    juce::Colour warning;      // メーターの -6 dB より上
+    juce::Colour danger;       // Panic と Clip
+    juce::Colour dangerFill;   // Panic の面
 
-    juce::Colour controlTrack;   // スライダーと弧の値のない部分
-    juce::Colour knobBody;       // ノブの盤面とスライダーのつまみ
-    juce::Colour valueBox;       // 数値を入力できる欄
-
-    juce::Colour keyWhite;       // 白鍵
-    juce::Colour keyBlack;       // 黒鍵
-
-    juce::Colour warning;        // メーターの上から 2〜3 番目
-    juce::Colour danger;         // PANIC の文字、CLIP、メーターの一番上
-    juce::Colour dangerSoft;     // PANIC の塗り
+    juce::Colour accent;       // 製品色。値の弧、つまみ、選択中の枠
+    juce::Colour accentFill;   // 選択中とオンの面
 };
 
-// 既定の配色
-inline Palette defaultPalette()
+// 共通の無彩色に製品色を足して配色を作る
+inline Palette makePalette (juce::Colour accent, juce::Colour accentFill)
 {
+    const juce::Colour ink { 0xff13181c };
+    const juce::Colour utility { 0xff2c353b };
+
     Palette p;
-    p.background    = juce::Colour (0xfff0f4f4);
-    p.panel         = juce::Colour (0xfff6f9f9);
-    p.panelTint     = juce::Colour (0xffe8efef);
-    p.border        = juce::Colour (0xffc3d0d3);
-    p.borderStrong  = juce::Colour (0xff93a8ad);
+    p.ink         = ink;
+    p.sub         = juce::Colour (0xff4c565e);
+    p.muted       = juce::Colour (0xff737e87);
+    p.line        = ink.withAlpha (0.20f);
+    p.lineSoft    = ink.withAlpha (0.11f);
+    p.lens        = juce::Colours::white.withAlpha (0.42f);
+    p.paper       = juce::Colour (0xffeef0f3);
 
-    p.textPrimary   = juce::Colour (0xff17303f);
-    p.textSecondary = juce::Colour (0xff5d7180);
-    p.textDisabled  = juce::Colour (0xff9aa8b0);
+    p.utility     = utility;
+    p.utilityFill = utility.withAlpha (0.15f);
+    p.quietFill   = ink.withAlpha (0.05f);
 
-    p.accent        = juce::Colour (0xff6ca4ab);
-    p.accentStrong  = juce::Colour (0xff548b93);
-    p.accentSoft    = juce::Colour (0xffc9dcdd);
+    p.warning     = juce::Colour (0xffb0731c);
+    p.danger      = juce::Colour (0xff982620);
+    p.dangerFill  = juce::Colour (0xffa62d26).withAlpha (0.07f);
 
-    p.controlTrack  = juce::Colour (0xffd7dfdf);
-    p.knobBody      = juce::Colour (0xfff3f7f7);
-    p.valueBox      = juce::Colour (0xffe9efef);
-
-    p.keyWhite      = juce::Colour (0xffeef3f4);
-    p.keyBlack      = juce::Colour (0xff3d4c55);
-
-    p.warning       = juce::Colour (0xffc59a5e);
-    // PANIC の塗りの上でも文字が読める濃さ
-    p.danger        = juce::Colour (0xff8a4b42);
-    p.dangerSoft    = juce::Colour (0xffe4d0cb);
+    p.accent      = accent;
+    p.accentFill  = accentFill;
     return p;
 }
 
-// 配色。paint() から呼ぶのでコピーせず参照を返す
-inline const Palette& palette() noexcept
-{
-    static const Palette instance = defaultPalette();
-    return instance;
-}
+// 今の製品の配色。定義は製品ごとの *Palette.cpp にある
+const Palette& palette() noexcept;
 
 } // namespace electronica
