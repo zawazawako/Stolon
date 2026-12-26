@@ -1,5 +1,27 @@
 # VoxChord Test Log
 
+## Unreleased (after 0.7.8) New user interface shared with Spora: sound unchanged
+
+Date: 2026-12-27
+
+Branch `ui/redesign`, cut from `94b2a58`. No change to the DSP, the processor, parameter IDs, plugin codes or saved states. The version stays 0.7.8 until the user has checked the window.
+
+- One background image with the lines and titles that do not move; the bordered panels and the background curves are gone. Embedded IBM Plex Sans JP (Light, Regular, Medium).
+- Voices, Glide and Character are cells instead of menus. A Glide value set by automation between the three choices lights the nearest cell and is not written back.
+- Meters with a dB scale; one output meter while Mono Out is on.
+- `Tab` order follows the window; a row of cells is one stop and the arrow keys move within it.
+- The Standalone installs the plug-in's LookAndFeel as the default, so the MIDI Mapping window, audio settings, alerts and title bar match.
+- The files under `Source/UI/{Theme,LookAndFeel,Components,Assets}` are the same in Spora; `scripts/check-shared-ui.ps1` compares them.
+- Found while checking: JUCE's `Button::setToggleState` does nothing while the button is disabled, so a value changed meanwhile was not shown. `ChoiceCells` draws from its own selection instead.
+
+Checks (agent):
+
+- Release builds of every target and a Debug Standalone: 0 warnings. `ctest` (Release): 2/2 passed.
+- Editor driven in process in the Debug preview: cells, toggles, typed values, bad text, dragging, double-click reset and Panic behave as intended. Window captures match the design: main window with and without Source, keyboard focus, value editing, Clip, MIDI Mapping, title bar, audio settings, alert.
+- CPU with the editor open minus closed, Release VST3 in a small test host, audio and notes running, pinned to performance cores, two runs, percent of one core: 0.7.7 build 9.1 and 8.7, this build 7.3 and 4.9.
+
+User verification: pending. To check in a DAW and the Standalone: knob and slider feel, the menus, text size on the display used live.
+
 ## 0.7.8 Refactor checkpoint: PSOLA reading and early returns, other-session cleanups, H_r experiment closed, heard by the user
 
 Date: 2026-12-15
