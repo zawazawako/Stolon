@@ -186,7 +186,7 @@ void VoxChordAudioProcessorEditor::drawStaticContent (juce::Graphics& g)
 
     g.setColour (c.line);
     g.fillRect (0, Layout::headerBottom, Layout::windowWidth, 1);
-    g.fillRect (Layout::meterLeft, Layout::headerBottom + 1, 1, Layout::windowHeight);
+    g.fillRect (Layout::meterLeft, Layout::headerBottom + 1, 1, Layout::windowHeight - (Layout::headerBottom + 1));
     g.fillRect (0, Layout::midiTop, Layout::meterLeft, 1);
 
     g.setColour (c.ink);
