@@ -9,7 +9,6 @@ Clone these repositories next to the project folder:
 ```text
 C:\dev\VST_Dev\Stolon                # this repository (any folder name works)
 C:\dev\VST_Dev\JUCE                  # framework
-C:\dev\VST_Dev\melatonin_blur        # blur/shadow module (linked; the current UI draws no shadows)
 C:\dev\VST_Dev\melatonin_inspector   # component inspector, Debug builds only (F12)
 ```
 
