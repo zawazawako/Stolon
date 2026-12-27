@@ -58,7 +58,13 @@ ChoiceCells::ChoiceCells (const juce::StringArray& labels, const juce::String& c
 
 void ChoiceCells::setRows (int newRowCount)
 {
-    jassert (newRowCount > 0 && cells.size() % newRowCount == 0);
+    // 段の数でセルを割り切れなければ、並べられないので変えない
+    const bool fits = newRowCount > 0 && cells.size() % newRowCount == 0;
+    jassert (fits);
+
+    if (! fits)
+        return;
+
     rows = newRowCount;
     resized();
     repaint();
@@ -131,6 +137,14 @@ void ChoiceCells::enablementChanged()
 
 void ChoiceCells::choose (int index)
 {
+    // セルにない番号や、値を割り当てていない番号は選ばない
+    const bool exists = juce::isPositiveAndBelow (index, cells.size())
+                     && (attachment == nullptr || juce::isPositiveAndBelow (index, static_cast<int> (choiceValues.size())));
+    jassert (exists);
+
+    if (! exists)
+        return;
+
     if (attachment != nullptr)
         attachment->setValueAsCompleteGesture (choiceValues[static_cast<size_t> (index)]);
     else
