@@ -311,12 +311,19 @@ void VoxChordAudioProcessorEditor::updateDebugText()
     jassert (tuneRaw != nullptr);
     const float tuneValue = tuneRaw->load (std::memory_order_relaxed);
 
-    pitchDebugText = formatLeadRetuneDiagnostics (pitchState, tuneValue);
-    midiDebugText = "MIDI In: blocks " + juce::String (midiDiagnostics.processBlockCount)
+    auto pitchText = formatLeadRetuneDiagnostics (pitchState, tuneValue);
+    auto midiText = "MIDI In: blocks " + juce::String (midiDiagnostics.processBlockCount)
                   + " | last " + juce::String (midiDiagnostics.lastBlockEventCount)
                   + " | total " + juce::String (midiDiagnostics.totalEventCount)
                   + " | nonempty " + juce::String (midiDiagnostics.nonEmptyBlockCount)
                   + " | last event " + midiActivityToString (midiDiagnostics.lastActivity);
+
+    // 文字が変わったときだけ描き直す
+    if (pitchText == pitchDebugText && midiText == midiDebugText)
+        return;
+
+    pitchDebugText = std::move (pitchText);
+    midiDebugText = std::move (midiText);
     repaint (notesArea.withTop (Layout::midiTop + 1).withHeight (30));
 }
 #endif
