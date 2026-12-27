@@ -13,11 +13,10 @@ add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 add_subdirectory(../JUCE JUCE)
 
-# GUI dependencies, cloned as siblings of this project (see README.md).
-# add_subdirectory (rather than a bare juce_add_module) is what each repo
-# documents: it registers the JUCE module *and* sets its own compile
-# definitions, e.g. MELATONIN_BLUR_USE_DIRECT2D on Windows.
-add_subdirectory(../melatonin_blur melatonin_blur)
+# Component inspector for Debug builds, cloned as a sibling of this project
+# (see BUILDING.md). add_subdirectory (rather than a bare juce_add_module) is
+# what the repo documents: it registers the JUCE module *and* sets its own
+# compile definitions.
 add_subdirectory(../melatonin_inspector melatonin_inspector)
 
 # Fonts and the background image, embedded in the binary.
@@ -155,7 +154,6 @@ target_link_libraries(VoxChord
         juce::juce_audio_utils
         # FFT for the selectable fft YIN difference kernel (Source/DSP/Detector/YinDifference.cpp).
         juce::juce_dsp
-        melatonin_blur
         # Inspector is a development tool: Debug builds only.
         $<$<CONFIG:Debug>:melatonin_inspector>
     PUBLIC
