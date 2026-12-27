@@ -4,43 +4,44 @@
 
 namespace voxchord
 {
-// エディタの配置の寸法
+// エディタの配置の寸法。画面は 1px の線で、上のヘッダー、右のメーターの列、Harmony、MIDI に分ける
 struct StolonLayout
 {
-    // ウィンドウ。幅は Harmony の 4 列で決まり、高さは 3 段に要る分だけ
-    static constexpr int windowWidth  = 960;
-    static constexpr int windowHeight = 588;
+    static constexpr int pad = electronica::Metrics::pad;
 
-    // 段の高さ。Harmony の段は残りの高さを使う
-    static constexpr int headerHeight = 104;
-    static constexpr int bottomHeight = 164;
+    static constexpr int windowWidth  = 860;
+    static constexpr int windowHeight = 456;
 
-    // ヘッダーの列の幅。ゲインの列は残りの幅を使う
-    static constexpr int identityWidth = 214;   // 製品名
-    static constexpr int toggleWidth   = 206;   // Auto Tune と Mono Out
-    static constexpr int utilityWidth  = 152;   // 入力の選択と PANIC
-    static constexpr int headerRowHeight = 28;
+    // 区切り線の位置
+    static constexpr int headerBottom = 68;
+    static constexpr int midiTop      = 316;
+    static constexpr int meterLeft    = windowWidth - electronica::Metrics::meterWidth;
 
-    // ゲインのスライダーの見出しと数値の幅
-    static constexpr int gainCaptionWidth = 78;
-    static constexpr int gainValueWidth   = 72;
+    // ヘッダー。入力の選択を隠すときは、2 本のスライダーを伸ばして同じ範囲を埋める
+    static constexpr int headerRow      = 20;                 // 名前の行の上端
+    static constexpr int gainLeft       = pad + 166;
+    static constexpr int gainRight      = pad + 498;
+    static constexpr int gainWidth      = 108;
+    static constexpr int gainGap        = 18;
+    static constexpr int sourceWidth    = 80;
+    static constexpr int autoTuneLeft   = pad + 516;
+    static constexpr int autoTuneWidth  = 94;
+    static constexpr int monoOutLeft    = pad + 616;
+    static constexpr int monoOutWidth   = 92;
+    static constexpr int panicWidth     = 82;
+    static constexpr int panicHeight    = 32;
 
-    // 下段の Level パネルの幅。MIDI パネルは残りの幅を使う
-    static constexpr int levelWidth = 292;
+    // Harmony。左に選択肢を 3 段、右にノブを 3 つ。knobX はノブの中心
+    static constexpr int choicesWidth = 224;
+    static constexpr int choicesTop   = headerBottom + 58;    // 1 段目のセルの上端
+    static constexpr int choicesStep  = 59;
+    static constexpr int knobY        = (headerBottom + midiTop) / 2;
+    static constexpr int knobX[]      = { 351, 506, 661 };
 
-    // Harmony の列: Voices と Glide、Character、Spread、Dry/Wet
-    static constexpr int selectorColumnWidth = 130;
-    static constexpr int characterWidth      = 290;
-    static constexpr int spreadWidth         = 216;
-    static constexpr int dryWetWidth         = 216;
-    static constexpr int knobRowHeight       = 200;
-    static constexpr int selectorBoxWidth    = 120;
-
-    // Spread と Dry/Wet は演奏中によく触るので同じ大きさにする。
-    // Amount だけ小さいのは Character のグループの中に入るため
-
-    // 製品名の横のマーク
-    static constexpr int glyphWidth  = 74;
-    static constexpr int glyphHeight = 26;
+    // MIDI。題の右に押鍵の音名、下に鍵盤
+    static constexpr int midiTitle   = midiTop + 23;          // 題の基準線
+    static constexpr int notesLeft   = pad + 42;
+    static constexpr int keyboardTop = midiTop + 35;
+    static constexpr int keyboardHeight = windowHeight - keyboardTop - 24;
 };
 } // namespace voxchord

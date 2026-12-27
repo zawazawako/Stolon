@@ -9,7 +9,7 @@ namespace voxchord
 struct MappingWindow final : juce::DocumentWindow
 {
     explicit MappingWindow (StandaloneMidi& m)
-        : DocumentWindow ("Stolon MIDI Mapping", electronica::palette().background, closeButton), midi (m)
+        : DocumentWindow ("Stolon MIDI Mapping", electronica::palette().paper, closeButton), midi (m)
     { setUsingNativeTitleBar (true); setContentOwned (new MidiMappingPanel (m), true); centreWithSize (780, 410); }
     void closeButtonPressed() override { midi.cancelLearn(); setVisible (false); }
     StandaloneMidi& midi;
@@ -21,12 +21,10 @@ class StandaloneWindow final : public juce::StandaloneFilterWindow, private juce
 {
 public:
     explicit StandaloneWindow (juce::PropertiesFile& settings)
-        : StandaloneFilterWindow ("Stolon", electronica::palette().background,
+        : StandaloneFilterWindow ("Stolon", electronica::palette().paper,
                                   std::make_unique<juce::StandalonePluginHolder> (&settings, false)),
           deviceAccess (getDeviceManager())
     {
-        setLookAndFeel (&windowLookAndFeel);
-
         // MIDI 入力のコールバックを標準の player から自分に替える
         getDeviceManager().removeMidiInputDeviceCallback ({}, &pluginHolder->player);
         getDeviceManager().addMidiInputDeviceCallback ({}, this);
@@ -44,7 +42,6 @@ public:
     }
     ~StandaloneWindow() override
     {
-        setLookAndFeel (nullptr);
         mappingWindow.reset();
         midi.reset();
         getDeviceManager().removeMidiInputDeviceCallback ({}, this);
@@ -93,7 +90,6 @@ private:
             else safe->handleMenuResult (result);
         });
     }
-    electronica::ElectronicaLookAndFeel windowLookAndFeel;
     ManagedMidiDevices deviceAccess;
     juce::TextButton options { "Options" };
     std::unique_ptr<StandaloneMidi> midi;
@@ -112,6 +108,10 @@ public:
     // 起動。--midi-mapping なら MIDI Mapping のウィンドウも開く
     void initialise (const juce::String& commandLine) override
     {
+        // タイトルバー、音声の設定、確認の窓も、プラグインの画面と同じ描き方にする
+        lookAndFeel = std::make_unique<electronica::ElectronicaLookAndFeel>();
+        juce::LookAndFeel::setDefaultLookAndFeel (lookAndFeel.get());
+
        #if JUCE_DEBUG
         if (commandLine.contains ("--midi-mapping-preview") || commandLine.contains ("--ui-preview"))
         {
@@ -144,11 +144,14 @@ public:
         previewWindow.reset(); previewMidi.reset(); previewDevices.reset(); previewProcessor.reset();
        #endif
         window.reset(); properties.saveIfNeeded();
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+        lookAndFeel.reset();
     }
     // 終了の前にプラグインの状態を保存する
     void systemRequestedQuit() override
     { if (window) window->pluginHolder->savePluginState(); quit(); }
 private:
+    std::unique_ptr<electronica::ElectronicaLookAndFeel> lookAndFeel;
     juce::ApplicationProperties properties;
     std::unique_ptr<StandaloneWindow> window;
    #if JUCE_DEBUG
