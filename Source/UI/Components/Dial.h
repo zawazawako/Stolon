@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+
 #include "../LookAndFeel/ElectronicaLookAndFeel.h"
 
 namespace electronica
@@ -26,9 +28,9 @@ private:
 
     std::optional<double> origin;
 
-    // 軌道は大きさが、値の弧は値が変わったときだけ作り直す
+    // 軌道は大きさが、値の弧は値が変わったときだけ作り直す。valueArcAngle が NaN の間は、弧をまだ作っていない
     juce::Path track, valueArc;
-    float valueArcAngle = -1.0f;
+    float valueArcAngle = std::numeric_limits<float>::quiet_NaN();
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Dial)
 };

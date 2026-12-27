@@ -33,7 +33,7 @@ Dial::Dial()
 void Dial::setOrigin (double value)
 {
     origin = value;
-    valueArcAngle = -1.0f;
+    valueArcAngle = std::numeric_limits<float>::quiet_NaN();
     repaint();
 }
 
@@ -59,7 +59,7 @@ void Dial::resized()
     const auto radius = static_cast<float> (getWidth()) * 0.5f - margin - orbitInset;
     track = makeArc (getLocalBounds().toFloat().getCentre(), radius,
                      range.startAngleRadians, range.endAngleRadians, 1.0f);
-    valueArcAngle = -1.0f;
+    valueArcAngle = std::numeric_limits<float>::quiet_NaN();
 }
 
 void Dial::rebuildValueArc (float angle)
