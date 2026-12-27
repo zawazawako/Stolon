@@ -20,6 +20,8 @@ Checks (agent):
 - Editor driven in process in the Debug preview: cells, toggles, typed values, bad text, dragging, double-click reset and Panic behave as intended. Window captures match the design: main window with and without Source, keyboard focus, value editing, Clip, MIDI Mapping, title bar, audio settings, alert.
 - CPU with the editor open minus closed, Release VST3 in a small test host, audio and notes running, pinned to performance cores, two runs, percent of one core: 0.7.7 build 9.1 and 8.7, this build 7.3 and 4.9.
 
+Colours, same day, after the user found the first version hard to read: lighter background (L* 84-96 to 90-98.5), accent `#1c5b66` to `#0c798c`, darker names, slightly stronger lines and value arcs. Release builds of every target: 0 warnings; `ctest` 2/2; the in-process checks passed again.
+
 User verification: pending. To check in a DAW and the Standalone: knob and slider feel, the menus, text size on the display used live.
 
 ## 0.7.8 Refactor checkpoint: PSOLA reading and early returns, other-session cleanups, H_r experiment closed, heard by the user
