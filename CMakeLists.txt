@@ -192,9 +192,16 @@ target_sources(VoxChordPsolaLab PRIVATE tests/PsolaLabMain.cpp)
 target_link_libraries(VoxChordPsolaLab PRIVATE VoxChord juce::juce_audio_utils)
 
 # Mapping/device/UI implementation is linked only into Standalone (and tests).
-target_sources(VoxChord_Standalone PRIVATE Source/Standalone/StandaloneApp.cpp Source/Standalone/StandaloneMidi.cpp)
+target_sources(VoxChord_Standalone PRIVATE
+    Source/Standalone/StandaloneApp.cpp
+    Source/Standalone/StandaloneMidi.cpp
+    Source/Standalone/MidiMappingPanel.cpp)
 target_compile_definitions(VoxChord_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 juce_add_console_app(VoxChordMidiMappingTests PRODUCT_NAME "VoxChordMidiMappingTests")
-target_sources(VoxChordMidiMappingTests PRIVATE tests/MidiMappingTests.cpp Source/Standalone/StandaloneMidi.cpp)
+# The tests build a real MidiMappingPanel, so they compile its source as well.
+target_sources(VoxChordMidiMappingTests PRIVATE
+    tests/MidiMappingTests.cpp
+    Source/Standalone/StandaloneMidi.cpp
+    Source/Standalone/MidiMappingPanel.cpp)
 target_link_libraries(VoxChordMidiMappingTests PRIVATE VoxChord juce::juce_audio_utils)
 add_test(NAME midi-mapping COMMAND VoxChordMidiMappingTests)
