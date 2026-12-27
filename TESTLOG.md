@@ -22,6 +22,15 @@ Checks (agent):
 
 Colours, same day, after the user found the first version hard to read: lighter background (L* 84-96 to 90-98.5), accent `#1c5b66` to `#0c798c`, darker names, slightly stronger lines and value arcs. Release builds of every target: 0 warnings; `ctest` 2/2; the in-process checks passed again.
 
+Code review fixes, same day. The shared UI changes are the same in Spora:
+
+- `Dial`: "value arc not built yet" is marked with NaN instead of -1. With JUCE's default rotary angles (1.2 pi to 2.8 pi) no value gave -1, so nothing visible changes.
+- `LevelMeters`: with Mono Out on, the output readout no longer takes the right bar's old peak for about 1.5 s after switching, and it is repainted at the position where it is drawn.
+- `Backdrop` renders again when its size changes, not only its scale. `ChoiceCells` ignores a row count or a choice it cannot show in release builds too.
+- `melatonin_blur` is no longer built or linked; nothing used it. `melatonin_inspector` stays for Debug builds (`F12`).
+- Tidying with no change in behaviour: the MIDI Mapping panel is split into `MidiMappingPanel.h` and `.cpp` with one statement per line, and stops its timer in the destructor; fixed-size fonts are kept as members; the Debug diagnostic text is repainted only when it changes; the vertical divider has its exact height.
+- Checks: Debug and Release builds of every target, 0 warnings. The VST3 and the Standalone link without `melatonin_blur`, and no generated project refers to it. `ctest` (Release): 2/2 passed; `midi-mapping` also passed in Debug. In-process editor checks in the Debug preview: 16 passed, among them the dial, mono readout, backdrop size and row count on the components alone. The Source menu did not open in that run because the preview was not the foreground process, so the menu was not checked in Stolon this time; its drawing is shared code, shown in Spora's capture of the preset menu. An earlier run also failed the typed-value checks while another capture had taken the foreground; they passed when the check ran alone. The 30 window captures are identical to the previous ones outside the meters and the Debug diagnostic text, which change with the audio. `scripts/check-shared-ui.ps1`: 27 files identical.
+
 User verification: pending. To check in a DAW and the Standalone: knob and slider feel, the menus, text size on the display used live.
 
 ## 0.7.8 Refactor checkpoint: PSOLA reading and early returns, other-session cleanups, H_r experiment closed, heard by the user
