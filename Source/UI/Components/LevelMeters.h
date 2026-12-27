@@ -55,6 +55,7 @@ private:
     static float positionFor (float db) noexcept;
     int barHeight() const noexcept { return getHeight() - barTop - barBottomGap; }
     int outputX() const noexcept { return mono ? monoX : leftX; }
+    int outputReadoutX() const noexcept { return mono ? monoX : (leftX + rightX) / 2; }
 
     void repaintBar (Bar&, int x);
     void setReadout (juce::String& shown, const juce::String& text, int centreX);

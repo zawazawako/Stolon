@@ -116,8 +116,9 @@ void LevelMeters::setOutput (float leftPeak, float rightPeak, bool isClipped)
         repaint (leftX - 4, barTop - 11, rightX - leftX + 9, 9);
     }
 
-    setReadout (outputReadout, formatPeak (juce::jmax (left.holdDb, right.holdDb), outputClipped, floorDb),
-                (leftX + rightX) / 2);
+    // 1 本にまとめているときの right は無音を入れているだけなので、まとめる前のピークが残っていても数値に使わない
+    const auto holdDb = mono ? left.holdDb : juce::jmax (left.holdDb, right.holdDb);
+    setReadout (outputReadout, formatPeak (holdDb, outputClipped, floorDb), outputReadoutX());
 }
 
 void LevelMeters::setMono (bool shouldBeMono)
@@ -202,7 +203,7 @@ void LevelMeters::paint (juce::Graphics& g)
     g.setColour (inputClipped ? c.danger : c.ink);
     type::draw (g, readoutFont, inputReadout, textX (inputX), bottom + 18, centred);
     g.setColour (outputClipped ? c.danger : c.ink);
-    type::draw (g, readoutFont, outputReadout, textX (mono ? monoX : (leftX + rightX) / 2), bottom + 18, centred);
+    type::draw (g, readoutFont, outputReadout, textX (outputReadoutX()), bottom + 18, centred);
 }
 
 } // namespace electronica
