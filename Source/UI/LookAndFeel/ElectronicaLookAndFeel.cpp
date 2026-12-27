@@ -44,6 +44,12 @@ void drawFocusFrame (juce::Graphics& g, juce::Rectangle<int> bounds)
 
 // JUCE の標準の部品の色を配色から設定する
 ElectronicaLookAndFeel::ElectronicaLookAndFeel()
+    : textFont (type::regular (12.0f)),
+      strongFont (type::medium (12.0f)),
+      sectionFont (type::regular (10.5f)),
+      buttonFont (type::regular (11.5f)),
+      alertTitleFont (type::medium (14.0f)),
+      alertMessageFont (type::regular (12.5f))
 {
     const auto& c = palette();
     const auto clear = juce::Colours::transparentBlack;
@@ -93,7 +99,7 @@ void ElectronicaLookAndFeel::drawComboBox (juce::Graphics& g, int width, int hei
 
 juce::Font ElectronicaLookAndFeel::getComboBoxFont (juce::ComboBox&)
 {
-    return type::medium (12.0f);
+    return strongFont;
 }
 
 void ElectronicaLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& label)
@@ -106,7 +112,7 @@ void ElectronicaLookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::La
 
 juce::Font ElectronicaLookAndFeel::getPopupMenuFont()
 {
-    return type::regular (12.0f);
+    return textFont;
 }
 
 void ElectronicaLookAndFeel::drawPopupMenuBackground (juce::Graphics& g, int width, int height)
@@ -121,7 +127,7 @@ void ElectronicaLookAndFeel::drawPopupMenuSectionHeader (juce::Graphics& g, cons
                                                          const juce::String& sectionName)
 {
     g.setColour (palette().sub);
-    type::draw (g, type::regular (10.5f), sectionName, static_cast<float> (area.getX() + 8), area.getBottom() - 6);
+    type::draw (g, sectionFont, sectionName, static_cast<float> (area.getX() + 8), area.getBottom() - 6);
 }
 
 // 項目。選択中は丸の印と太い文字、マウスのある項目は淡い面で示す
@@ -156,7 +162,7 @@ void ElectronicaLookAndFeel::drawPopupMenuItem (juce::Graphics& g, const juce::R
     }
 
     g.setColour (isActive ? c.ink : c.muted);
-    g.setFont (isTicked ? type::medium (12.0f) : getPopupMenuFont());
+    g.setFont (isTicked ? strongFont : textFont);
     g.drawText (text, area.withTrimmedLeft (18).withTrimmedRight (6), juce::Justification::centredLeft, true);
 }
 
@@ -177,14 +183,14 @@ void ElectronicaLookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton
 {
     const auto& c = palette();
     g.setColour (button.isEnabled() ? c.ink : c.muted);
-    type::draw (g, getTextButtonFont (button, button.getHeight()), button.getButtonText(),
+    type::draw (g, buttonFont, button.getButtonText(),
                 static_cast<float> (button.getWidth()) * 0.5f, button.getHeight() / 2 + 4,
                 juce::Justification::horizontallyCentred);
 }
 
 juce::Font ElectronicaLookAndFeel::getTextButtonFont (juce::TextButton&, int)
 {
-    return type::regular (11.5f);
+    return buttonFont;
 }
 
 // ラベルは各自が設定したフォントをそのまま使う
@@ -222,9 +228,9 @@ void ElectronicaLookAndFeel::drawAlertBox (juce::Graphics& g, juce::AlertWindow&
     textLayout.draw (g, textArea.toFloat());
 }
 
-juce::Font ElectronicaLookAndFeel::getAlertWindowTitleFont()   { return type::medium (14.0f); }
-juce::Font ElectronicaLookAndFeel::getAlertWindowMessageFont() { return type::regular (12.5f); }
-juce::Font ElectronicaLookAndFeel::getAlertWindowFont()        { return type::regular (12.0f); }
+juce::Font ElectronicaLookAndFeel::getAlertWindowTitleFont()   { return alertTitleFont; }
+juce::Font ElectronicaLookAndFeel::getAlertWindowMessageFont() { return alertMessageFont; }
+juce::Font ElectronicaLookAndFeel::getAlertWindowFont()        { return textFont; }
 
 void ElectronicaLookAndFeel::drawScrollbar (juce::Graphics& g, juce::ScrollBar&, int x, int y, int width, int height,
                                             bool isVertical, int thumbStart, int thumbSize, bool isMouseOver, bool)
@@ -241,7 +247,7 @@ void ElectronicaLookAndFeel::drawDocumentWindowTitleBar (juce::DocumentWindow& w
     const auto& c = palette();
     g.fillAll (c.paper);
     g.setColour (window.isActiveWindow() ? c.ink : c.muted);
-    type::draw (g, type::medium (12.0f), window.getName(), static_cast<float> (width) * 0.5f, height / 2 + 4,
+    type::draw (g, strongFont, window.getName(), static_cast<float> (width) * 0.5f, height / 2 + 4,
                 juce::Justification::horizontallyCentred);
 }
 

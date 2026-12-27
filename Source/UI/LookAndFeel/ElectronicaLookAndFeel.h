@@ -66,5 +66,13 @@ public:
 
 private:
     juce::SharedResourcePointer<Typefaces> typefaces; // エディタが開いている間、書体を持っておく
+
+    // 大きさの決まっているフォント。描くたびに作らずに済むよう、持っておく
+    const juce::Font textFont;         // メニューの項目、確認の窓の入力欄
+    const juce::Font strongFont;       // ドロップダウンの値、選択中のメニューの項目、タイトルバー
+    const juce::Font sectionFont;      // メニューの見出し
+    const juce::Font buttonFont;
+    const juce::Font alertTitleFont;
+    const juce::Font alertMessageFont;
 };
 } // namespace electronica
