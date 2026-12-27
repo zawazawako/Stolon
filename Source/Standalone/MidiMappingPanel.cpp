@@ -78,6 +78,7 @@ MidiMappingPanel::MidiMappingPanel (StandaloneMidi& m) : midi (m)
 
 MidiMappingPanel::~MidiMappingPanel()
 {
+    stopTimer();
     midi.cancelLearn();
     setLookAndFeel (nullptr);
 }
