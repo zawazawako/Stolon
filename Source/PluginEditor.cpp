@@ -205,13 +205,13 @@ void VoxChordAudioProcessorEditor::paint (juce::Graphics& g)
     backdrop.paint (g, getLocalBounds());
 
     g.setColour (electronica::palette().sub);
-    type::draw (g, type::regular (12.0f), notesText, Layout::notesLeft, Layout::midiTitle);
+    type::draw (g, notesFont, notesText, Layout::notesLeft, Layout::midiTitle);
 
 #if JUCE_DEBUG
     constexpr auto right = juce::Justification::right;
     constexpr float debugRight = Layout::meterLeft - Layout::pad;
-    type::draw (g, type::regular (9.5f), pitchDebugText, debugRight, Layout::midiTop + 14, right);
-    type::draw (g, type::regular (9.5f), midiDebugText, debugRight, Layout::midiTop + 27, right);
+    type::draw (g, debugFont, pitchDebugText, debugRight, Layout::midiTop + 14, right);
+    type::draw (g, debugFont, midiDebugText, debugRight, Layout::midiTop + 27, right);
 #endif
 }
 

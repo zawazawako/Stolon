@@ -71,6 +71,7 @@ private:
 
     // MIDI とメーター
     juce::String notesText; // 押鍵の音名。paint() が描く
+    const juce::Font notesFont { electronica::type::regular (12.0f) };
     voxchord::MiniKeyboard miniKeyboard;
     electronica::LevelMeters levelMeters;
 
@@ -78,6 +79,7 @@ private:
 #if JUCE_DEBUG
     void updateDebugText();
     juce::String pitchDebugText, midiDebugText;
+    const juce::Font debugFont { electronica::type::regular (9.5f) };
 #endif
 
 #if VoxChord_ENABLE_INSPECTOR
