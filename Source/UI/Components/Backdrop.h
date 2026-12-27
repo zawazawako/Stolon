@@ -5,7 +5,7 @@
 namespace electronica
 {
 // 動かない背景。霧の画像の上に、区切り線・見出し・製品名などを重ねて 1 枚の画像にしておく。
-// Component ではなく、エディタの paint() から呼ぶ。作り直すのは内容か画面の倍率が変わったときだけ
+// Component ではなく、エディタの paint() から呼ぶ。作り直すのは内容か、大きさか、画面の倍率が変わったときだけ
 class Backdrop
 {
 public:
@@ -23,6 +23,7 @@ private:
 
     juce::Image haze;
     juce::Image rendered;
+    juce::Rectangle<int> renderedBounds;
     float renderedScale = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Backdrop)
