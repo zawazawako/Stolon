@@ -8,7 +8,7 @@ namespace
 {
     const juce::Colour whiteKeyColour = juce::Colours::white.withAlpha (0.72f);
     const juce::Colour blackKeyColour { 0xff1e2429 };
-    const juce::Colour pressedBlackColour { 0xff297c8a };
+    const juce::Colour pressedBlackColour { 0xff1a95aa };
 
     constexpr int whiteKeyCount = 29;
 

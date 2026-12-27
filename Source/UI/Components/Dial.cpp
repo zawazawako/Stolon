@@ -72,7 +72,7 @@ void Dial::rebuildValueArc (float angle)
     if (std::abs (angle - from) > 0.01f)
         valueArc = makeArc (getLocalBounds().toFloat().getCentre(),
                             static_cast<float> (getWidth()) * 0.5f - margin - orbitInset,
-                            juce::jmin (from, angle), juce::jmax (from, angle), 1.6f);
+                            juce::jmin (from, angle), juce::jmax (from, angle), 2.1f);
 }
 
 void Dial::paint (juce::Graphics& g)

@@ -36,12 +36,12 @@ inline Palette makePalette (juce::Colour accent, juce::Colour accentFill)
 
     Palette p;
     p.ink         = ink;
-    p.sub         = juce::Colour (0xff4c565e);
-    p.muted       = juce::Colour (0xff737e87);
-    p.line        = ink.withAlpha (0.20f);
-    p.lineSoft    = ink.withAlpha (0.11f);
-    p.lens        = juce::Colours::white.withAlpha (0.42f);
-    p.paper       = juce::Colour (0xffeef0f3);
+    p.sub         = juce::Colour (0xff3e464c);
+    p.muted       = juce::Colour (0xff6b747b);
+    p.line        = ink.withAlpha (0.27f);
+    p.lineSoft    = ink.withAlpha (0.14f);
+    p.lens        = juce::Colours::white.withAlpha (0.60f);
+    p.paper       = juce::Colour (0xfff6f7f9);
 
     p.utility     = utility;
     p.utilityFill = utility.withAlpha (0.15f);

@@ -34,8 +34,8 @@ void ParameterSlider::Bar::paint (juce::Graphics& g)
 
     // 0 dB からつまみまでと、つまみ
     g.setColour (accent);
-    g.fillRect (juce::Rectangle<float>::leftTopRightBottom (juce::jmin (zeroX, valueX), lineCentre - 0.8f,
-                                                            juce::jmax (zeroX, valueX), lineCentre + 0.8f));
+    g.fillRect (juce::Rectangle<float>::leftTopRightBottom (juce::jmin (zeroX, valueX), lineCentre - 1.05f,
+                                                            juce::jmax (zeroX, valueX), lineCentre + 1.05f));
     g.fillRect (juce::roundToInt (valueX) - 2, trackY - 7, 5, 14);
 }
 

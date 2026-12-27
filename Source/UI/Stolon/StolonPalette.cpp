@@ -2,11 +2,11 @@
 
 namespace electronica
 {
-// Stolon の製品色は暗い青緑
+// Stolon の製品色は青緑
 const Palette& palette() noexcept
 {
-    static const Palette stolon = makePalette (juce::Colour (0xff1c5b66),
-                                               juce::Colour (0xff186876).withAlpha (0.18f));
+    static const Palette stolon = makePalette (juce::Colour (0xff0c798c),
+                                               juce::Colour (0xff0c8ea4).withAlpha (0.21f));
     return stolon;
 }
 } // namespace electronica
