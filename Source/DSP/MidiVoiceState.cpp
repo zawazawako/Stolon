@@ -12,6 +12,7 @@ void MidiVoiceState::reset() noexcept
         clearVoice (voice);
 
     ageCounter = 0;
+    heldNoteCount = 0;
 }
 
 // 声部数の上限より後ろのスロットを空ける
@@ -35,7 +36,7 @@ void MidiVoiceState::handleMidiMessage (const juce::MidiMessage& message, int vo
 
     if (message.isNoteOff())
     {
-        noteOff (message.getNoteNumber());
+        noteOff (message.getNoteNumber(), voiceLimit);
         return;
     }
 
@@ -62,6 +63,8 @@ MidiVoiceState::NoteSnapshot MidiVoiceState::getActiveNotes() const noexcept
 void MidiVoiceState::noteOn (int midiNote, int voiceLimit) noexcept
 {
     jassert (voiceLimit >= 1 && voiceLimit <= maxVoices); // 呼ぶ側の getVoiceLimit が範囲に収めている
+
+    pushHeldNote (midiNote);
 
     // 同じ音がすでに鳴っていれば、そのスロットを使い続ける
     for (int index = 0; index < voiceLimit; ++index)
@@ -115,18 +118,61 @@ void MidiVoiceState::noteOn (int midiNote, int voiceLimit) noexcept
 }
 
 // その音のスロットを空ける
-void MidiVoiceState::noteOff (int midiNote) noexcept
+void MidiVoiceState::noteOff (int midiNote, int voiceLimit) noexcept
 {
+    removeHeldNote (midiNote);
+
     for (auto& voice : voices)
     {
         if (voice.active && voice.midiNote == midiNote)
             clearVoice (voice);
+    }
+
+    // Mode=Singleなら、midi入力履歴で最新のものを復帰
+    if (voiceLimit == 1 && ! voices[0].active && heldNoteCount > 0)
+    {
+        voices[0].active = true;
+        voices[0].midiNote = heldNotes[heldNoteCount - 1];
+        voices[0].age = ++ageCounter;
     }
 }
 
 void MidiVoiceState::clearVoice (MidiVoice& voice) noexcept
 {
     voice = {};
+}
+
+// midi鍵入力履歴の末尾に新たな入力を追加
+void MidiVoiceState::pushHeldNote (int midiNote) noexcept
+{
+    removeHeldNote (midiNote);
+
+    // リストが満杯なら左に詰める
+    if (heldNoteCount == maxHeldNotes)
+    {
+        for (size_t i = 0; i + 1 < heldNoteCount; ++i)
+            heldNotes[i] = heldNotes[i + 1];
+
+        --heldNoteCount;
+    }
+
+    heldNotes[heldNoteCount++] = midiNote;
+}
+
+// midi鍵入力履歴から特定の入力を削除
+void MidiVoiceState::removeHeldNote (int midiNote) noexcept
+{
+    for (size_t i = 0; i < heldNoteCount; ++i)
+    {
+        if (heldNotes[i] != midiNote)
+            continue;
+
+        for (size_t j = i; j + 1 < heldNoteCount; ++j)
+            heldNotes[j] = heldNotes[j + 1];
+
+        --heldNoteCount;
+        return;
+    }
 }
 
 } // namespace voxchord
