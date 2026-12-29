@@ -1,5 +1,23 @@
 # VoxChord Test Log
 
+## Unreleased (after 0.7.8) Mode (Single / Poly) and last-note priority
+
+Date: 2026-12-30
+
+Branch `feat/voice-mono-poly`, cut from `main` (`fab1dab`). Parameter ID `voiceCount` and range (`1-8`) stay compatible with saved projects.
+
+- `VoxChordParameters.cpp`: replaced the literal `8` upper bound and default `4` with `MidiVoiceState::maxVoices` (`8`, Poly default).
+- `MidiVoiceState.h/.cpp`: added a fixed-size 32-note held-note history (`std::array`, no heap allocation) and last-note priority on Note Off when `voiceLimit == 1`; Poly (`voiceLimit >= 2`) behaviour is unchanged.
+- `PluginEditor.h/.cpp`: replaced the 8-cell `Voices` row with 2-cell `Mode` (`Single` / `Poly`), mapping `1` to `Single` and `2-8` (including saved projects) to `Poly` via `ParameterAttachment` without modifying the shared `ChoiceCells` component.
+- `tests/ProcessorRegressionMain.cpp`: updated the default voice-limit check to `MidiVoiceState::maxVoices` and added 4 Single-mode last-note priority regression checks (latest note switch, return to previous held note on release, ignore release of non-sounding held note, silent when all released).
+- Updated `README.md`, `SPEC.md` and `RELEASE_NOTES.md`.
+
+Checks:
+
+- Release builds of every target (VST3, Standalone, all test and diagnostic executables): 0 compiler warnings.
+- `ctest -C Release --output-on-failure`: 2/2 passed (`processor-regression` 33.63 s, `midi-mapping` 3.57 s).
+- `scripts/check-shared-ui.ps1`: 27 shared UI files identical with Spora.
+
 ## Unreleased (after 0.7.8) New user interface shared with Spora: sound unchanged
 
 Date: 2026-12-27

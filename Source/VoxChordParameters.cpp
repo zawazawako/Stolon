@@ -1,4 +1,5 @@
 #include "VoxChordParameters.h"
+#include "DSP/MidiVoiceState.h"
 
 namespace voxchord
 {
@@ -42,8 +43,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
         ParameterID { ParameterIDs::voiceCount, 1 },
         "Voice Count",
         1,
-        8,
-        4,
+        MidiVoiceState::maxVoices,
+        MidiVoiceState::maxVoices,
         juce::AudioParameterIntAttributes()
             .withStringFromValueFunction ([] (int value, int) { return juce::String (value); })));
 

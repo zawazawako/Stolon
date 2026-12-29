@@ -29,12 +29,20 @@ public:
     NoteSnapshot getActiveNotes() const noexcept;
 
 private:
+    static constexpr size_t maxHeldNotes = 32;
+
     void noteOn (int midiNote, int voiceLimit) noexcept;
-    void noteOff (int midiNote) noexcept;
+    void noteOff (int midiNote, int voiceLimit) noexcept;
     void clearVoice (MidiVoice& voice) noexcept;
+    void pushHeldNote (int midiNote) noexcept;
+    void removeHeldNote (int midiNote) noexcept;
 
     std::array<MidiVoice, maxVoices> voices {};
     std::uint64_t ageCounter = 0; // ノートオンのたびに増える。age の比較に使う
+
+    // midi鍵の順序つき入力履歴(Last-Note Priority実装のため)
+    std::array<int, maxHeldNotes> heldNotes {};
+    size_t heldNoteCount = 0;
 };
 
 // 演奏用の MIDI か。3 バイトのノートオン・ノートオフ・CC 120 (全音停止)・121 (リセット)・123 (全ノートオフ) だけを通す

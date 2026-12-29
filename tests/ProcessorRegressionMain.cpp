@@ -203,7 +203,7 @@ void midiLifecycle()
         send (juce::MidiMessage::noteOn (1, note, 0.8f));
     int active = 0;
     for (auto note : processor->getActiveMidiNotes()) active += note >= 0 ? 1 : 0;
-    check (active == 4, "voice stealing respects voice limit");
+    check (active == voxchord::MidiVoiceState::maxVoices, "voice stealing respects voice limit");
     setParameter (*processor, "voiceCount", 1.0f);
     midi.clear();
     processor->processBlock (audio, midi);
@@ -213,6 +213,17 @@ void midiLifecycle()
     processor->panic();
     processor->processBlock (audio, midi);
     check (noNotes (*processor), "Panic clears held notes");
+    // Single モードの Last-Note Priority（最新優先・離鍵時の復帰）
+    send (juce::MidiMessage::noteOn (1, 60, 0.8f));
+    send (juce::MidiMessage::noteOn (1, 64, 0.8f));
+    check (processor->getActiveMidiNotes()[0] == 64, "Single mode switches to latest note");
+    send (juce::MidiMessage::noteOff (1, 64));
+    check (processor->getActiveMidiNotes()[0] == 60, "Single mode returns to previous held note on release");
+    send (juce::MidiMessage::noteOn (1, 67, 0.8f));
+    send (juce::MidiMessage::noteOff (1, 60));
+    check (processor->getActiveMidiNotes()[0] == 67, "Single mode ignores release of non-sounding held note");
+    send (juce::MidiMessage::noteOff (1, 67));
+    check (noNotes (*processor), "Single mode goes silent when last held note is released");
     send (juce::MidiMessage::noteOn (1, 60, 0.8f));
     processor->reset();
     check (noNotes (*processor), "host reset clears held notes");

@@ -63,7 +63,7 @@ VoxChordAudioProcessorEditor::VoxChordAudioProcessorEditor (VoxChordAudioProcess
       processorRef (p),
       inputGainSlider (p.getValueTreeState(), voxchord::ParameterIDs::inputGainDb, "Input"),
       outputSlider (p.getValueTreeState(), voxchord::ParameterIDs::outputLevel, "Output"),
-      voiceCells ({ "1", "2", "3", "4", "5", "6", "7", "8" }, "Voices"),
+      voiceCells ({ "Single", "Poly" }, "Mode"),
       glideCells ({ "None", "Weak", "Strong" }, "Glide"),
       characterCells ({ "Warm", "Bright", "Vowel", "Digital" }, "Character"),
       characterAmountKnob (p.getValueTreeState(), voxchord::ParameterIDs::character, "Character Amount",
@@ -145,7 +145,25 @@ void VoxChordAudioProcessorEditor::buildHarmony()
 {
     auto& state = processorRef.getValueTreeState();
 
-    voiceCells.attachTo (state, voxchord::ParameterIDs::voiceCount);
+    // voiceMode:パラメータ → UI
+    auto* voiceParam = state.getParameter (voxchord::ParameterIDs::voiceCount);
+    jassert (voiceParam != nullptr);
+
+    if (voiceParam != nullptr)
+    {
+        voiceModeAttachment = std::make_unique<juce::ParameterAttachment> (
+            *voiceParam,
+            [this] (float value) { voiceCells.setSelectedIndex (juce::roundToInt (value) <= 1 ? 0 : 1); });
+        voiceModeAttachment->sendInitialUpdate();
+    }
+
+    // voiceMode:UI → パラメータ
+    voiceCells.onChoose = [this] (int index)
+    {
+        if (voiceModeAttachment != nullptr)
+            voiceModeAttachment->setValueAsCompleteGesture (
+                index == 0 ? 1.0f : static_cast<float> (voxchord::MidiVoiceState::maxVoices));
+    };
     characterCells.attachTo (state, voxchord::ParameterIDs::characterMode);
     // glide は 0..1 の連続値で、画面では 3 段階から選ぶ。オートメーションで間の値が来たら最も近い段階を表示する
     glideCells.attachTo (state, voxchord::ParameterIDs::glide, { 0.0f, 0.15f, 0.50f });
