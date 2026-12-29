@@ -63,6 +63,7 @@ private:
 
     // Harmony
     electronica::ChoiceCells voiceCells;
+    std::unique_ptr<juce::ParameterAttachment> voiceModeAttachment;
     electronica::ChoiceCells glideCells;
     electronica::ChoiceCells characterCells;
     electronica::ParameterKnob characterAmountKnob;
