@@ -1,28 +1,23 @@
 #pragma once
 
-#include <memory>
-
 #include "PluginProcessor.h"
 
-#include "UI/Components/LevelMeter.h"
-#include "UI/Components/MiniKeyboard.h"
-#include "UI/Components/OrganicBackdrop.h"
+#include "UI/Components/Backdrop.h"
+#include "UI/Components/ChoiceCells.h"
+#include "UI/Components/LevelMeters.h"
+#include "UI/Components/PanicButton.h"
 #include "UI/Components/ParameterComboBox.h"
 #include "UI/Components/ParameterKnob.h"
 #include "UI/Components/ParameterSlider.h"
 #include "UI/Components/ParameterToggle.h"
-#include "UI/Components/SectionPanel.h"
 #include "UI/LookAndFeel/ElectronicaLookAndFeel.h"
-#include "UI/Stolon/StolonGlyph.h"
-#include "UI/Stolon/StolonLayout.h"
+#include "UI/Stolon/MiniKeyboard.h"
 
 #if VoxChord_ENABLE_INSPECTOR
  #include "melatonin_inspector/melatonin_inspector.h"
 #endif
 
-// Stolon editor: section panels own their controls, the shared UI layer owns
-// how those controls look, and this class only decides where they sit and how
-// they are fed from the processor.
+// プラグインの画面。部品の見た目は UI/ 以下の共通部品が決め、このクラスは配置とプロセッサからの値の受け渡しだけを受け持つ
 class VoxChordAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            private juce::Timer
 {
@@ -40,65 +35,55 @@ public:
 private:
     void timerCallback() override;
 
+    // 区画ごとの部品を作る
     void buildHeader();
     void buildHarmony();
-    void buildMidi();
-    void buildLevel();
+    void buildMeters();
 
-    void layoutHeader (juce::Rectangle<int> panelBounds);
-    void layoutHarmony (juce::Rectangle<int> panelBounds);
-    void layoutMidi (juce::Rectangle<int> panelBounds);
-    void layoutLevel (juce::Rectangle<int> panelBounds);
+    // 背景の画像に描く、動かない線と文字
+    static void drawStaticContent (juce::Graphics&);
 
+    // タイマーで呼ぶ表示の更新
     void updateMidiState();
     void updateMeters();
-    void updateStatusText();
-    void updateGlideBoxFromParameter();
-    void commitGlideBoxSelection();
 
-    // LookAndFeel is declared first so it outlives every component that reads it.
+    // LookAndFeel は使う部品より長く生きるように最初に宣言する
     electronica::ElectronicaLookAndFeel lookAndFeel;
-    electronica::OrganicBackdrop backdrop;
+    electronica::Backdrop backdrop;
 
     VoxChordAudioProcessor& processorRef;
 
-    electronica::SectionPanel headerPanel;
-    electronica::SectionPanel harmonyPanel { "Harmony" };
-    electronica::SectionPanel midiPanel { "MIDI" };
-    electronica::SectionPanel levelPanel { "Level" };
-    electronica::SectionPanel characterPanel { "Character" };
-
-    juce::Label titleLabel;
-    juce::Label versionLabel;
-    voxchord::StolonGlyph glyph;
-
+    // ヘッダー
     electronica::ParameterSlider inputGainSlider;
+    electronica::ParameterComboBox inputSourceBox { "Source" };
     electronica::ParameterSlider outputSlider;
     electronica::ParameterToggle leadTuneButton { "Auto Tune" };
     electronica::ParameterToggle monoOutputButton { "Mono Out" };
-    electronica::ParameterComboBox inputSourceBox { "Input", electronica::ParameterComboBox::CaptionPlacement::left };
-    juce::TextButton panicButton { "PANIC" };
+    electronica::PanicButton panicButton;
 
-    electronica::ParameterComboBox voiceCountBox { "Voices" };
-    electronica::ParameterComboBox glideBox { "Glide" };
-    electronica::ParameterComboBox characterTypeBox { "Type", electronica::ParameterComboBox::CaptionPlacement::left };
+    // Harmony
+    electronica::ChoiceCells voiceCells;
+    electronica::ChoiceCells glideCells;
+    electronica::ChoiceCells characterCells;
     electronica::ParameterKnob characterAmountKnob;
     electronica::ParameterKnob spreadKnob;
     electronica::ParameterKnob dryWetKnob;
 
-    juce::Label midiNotesLabel;
-    electronica::MiniKeyboard miniKeyboard;
-    electronica::LevelMeter inputMeter;
-    electronica::LevelMeter outputLeftMeter;
-    electronica::LevelMeter outputRightMeter;
+    // MIDI とメーター
+    juce::String notesText; // 押鍵の音名。paint() が描く
+    const juce::Font notesFont { electronica::type::regular (12.0f) };
+    voxchord::MiniKeyboard miniKeyboard;
+    electronica::LevelMeters levelMeters;
 
+    // Debug ビルドだけの診断の表示。MIDI の題の行の右端に 2 行で描く
 #if JUCE_DEBUG
-    juce::Label pitchDebugLabel;
-    juce::Label midiStatusLabel;
+    void updateDebugText();
+    juce::String pitchDebugText, midiDebugText;
+    const juce::Font debugFont { electronica::type::regular (9.5f) };
 #endif
 
 #if VoxChord_ENABLE_INSPECTOR
-    melatonin::Inspector inspector { *this, false }; // toggled with F12, Debug only
+    melatonin::Inspector inspector { *this, false }; // F12 で表示を切り替える
 #endif
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxChordAudioProcessorEditor)

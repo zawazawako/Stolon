@@ -2,24 +2,17 @@
 
 namespace electronica
 {
-// Spacing, radii and stroke widths for the series. Layout code reads these
-// instead of scattering magic numbers through resized()
-// (STOLON_UI_DESIGN_SPEC.md section 6.2).
+// 両製品で同じ寸法。製品ごとの配置は UI/<製品>/ の Layout が決める
 struct Metrics
 {
-    static constexpr int   outerMargin   = 18;
-    static constexpr int   panelGap      = 12;
-    static constexpr int   innerPadding  = 18;
+    static constexpr int pad = 24;            // ウィンドウと区画の左右の余白
+    static constexpr int meterWidth = 102;    // 右端のメーターの列
 
-    static constexpr float panelRadius   = 6.0f;
-    static constexpr float controlRadius = 4.0f;
-    static constexpr float borderWidth   = 1.0f;
+    static constexpr int cellHeight = 26;     // 選択肢のセルとオンオフのボタン
+    static constexpr int fieldHeight = 24;    // ドロップダウンと、その並びのボタン
 
-    // Height reserved at the top of a titled panel for its section title.
-    static constexpr int   sectionTitleHeight = 30;
-
-    static constexpr int   captionHeight = 20;
-    static constexpr int   valueHeight   = 22;
-    static constexpr int   controlHeight = 28;
+    static constexpr int largeDial = 98;      // 主なノブの直径
+    static constexpr int mediumDial = 66;     // Blend
+    static constexpr int smallDial = 62;      // Advanced
 };
 } // namespace electronica

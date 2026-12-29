@@ -25,8 +25,8 @@
 // differences give the cost breakdown; --compare checks two output folders.
 // Timing only observes: the audio and the per-block trace are unchanged.
 
-#include "../Source/PluginProcessor.h"
-#include "../Source/YinDifference.h"
+#include "PluginProcessor.h"
+#include "DSP/Detector/YinDifference.h"
 #include "ReplayPlatform.h"
 #include "SyntheticSignals.h"
 
@@ -52,9 +52,9 @@ constexpr double trailingSilenceSeconds = 0.5;
 constexpr double levelWindowSeconds = 0.050;
 constexpr double activeRangeDb = 30.0;
 constexpr int detectorHopSize = 512;          // SPEC "Pitch Detector", in analysis-rate samples
-constexpr float detectorRmsGateDb = -45.0f;   // SimpleChoirEngine.h rmsGateDb: YIN is skipped below this
+constexpr float detectorRmsGateDb = -45.0f;   // PitchDetector.h rmsGateDb: YIN is skipped below this
 
-// The detector decimates from 88.2 kHz (SimpleChoirEngine.h maxAnalysisRateHz), so its
+// The detector decimates from 88.2 kHz (PitchDetector.h maxAnalysisRateHz), so its
 // hop in host samples is detectorHopSize x the decimation factor.
 int detectorHopHostSamples (double sampleRate)
 {
@@ -135,10 +135,10 @@ struct Options
     std::optional<voxchord::DetectorGateMode> gateMode;  // empty = the plugin default
     std::optional<bool> harmonicCorrection;            // empty = the plugin default
     std::optional<float> leadNoteHysteresisCents;      // empty = the plugin default (20 since 0.7.3)
-    std::optional<float> leadFastPitchCentreMs;        // empty = the plugin default (0, off)
     std::optional<voxchord::DetectorPeriodRule> periodRule; // empty = the plugin rule (continuity)
     std::optional<voxchord::DetectorWhitening> whitening;   // empty = off (the plugin never whitens)
     std::optional<voxchord::PsolaMarkRule> psolaMarks; // empty = the plugin default
+    std::optional<double> psolaRight;                   // empty = the plugin default
     bool benchYin = false;
     juce::String pitchTrackPath; // oracle pitch, one Hz value per host block (empty = detector)
 
@@ -202,9 +202,6 @@ void printUsage()
         "  --harmonic-correction <on|off>       harmonic correction (default: the plugin's, on)\n"
         "  --lead-note-hysteresis <cents>       Lead Tune keeps its semitone until the pitch is 50 + this\n"
         "                                       many cents away (0-50; default: the plugin's, 20 since 0.7.3)\n"
-        "  --lead-fast-pitch <ms>               Lead Tune re-measures its pitch every block near the detector's,\n"
-        "                                       from a short segment centred this long ago (0-30; 0 = off,\n"
-        "                                       the plugin's default)\n"
         "  --period-rule <first|ratio|continuity> period choice among the d' dips (default: continuity, the plugin's;\n"
         "                     first = the plugin's rule up to 0.7.0, also accepted as current).\n"
         "                             ratio: the first dip below 0.30 and within 20 x (deepest + 0.003)\n"
@@ -231,7 +228,8 @@ void printUsage()
         "  --bass-ratio <2|3>         follow-bass an octave (2, default) or a twelfth (3) below\n"
         "\n"
         "pitch shifter\n"
-        "  --psola-marks <peak|correlation>     PSOLA analysis-mark rule (default: the plugin's, correlation)\n");
+        "  --psola-marks <peak|correlation>     PSOLA analysis-mark rule (default: the plugin's, correlation)\n"
+        "  --psola-right <0.25..1>              PSOLA window right half / left half (default: the plugin's, 0.5)\n");
 }
 
 bool parseNumber (const juce::String& text, double& value)
@@ -434,6 +432,7 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             else if (value == "fft")    options.yinKernel = voxchord::YinKernel::fft;
             else                        return bad();
         }
+        else if (key == "--psola-right")      { if (! parseRanged (value, 0.25, 1.0, number)) return bad(); options.psolaRight = number; }
         else if (key == "--psola-marks")
         {
             if (value == "peak")              options.psolaMarks = voxchord::PsolaMarkRule::highestPeak;
@@ -452,7 +451,6 @@ ParseResult parseArguments (int argc, char* argv[], Options& options, juce::Stri
             else if (value == "off") options.harmonicCorrection = false;
             else                     return bad();
         }
-        else if (key == "--lead-fast-pitch") { if (! parseRanged (value, 0.0, 30.0, number)) return bad(); options.leadFastPitchCentreMs = static_cast<float> (number); }
         else if (key == "--lead-note-hysteresis") { if (! parseRanged (value, 0.0, 50.0, number)) return bad(); options.leadNoteHysteresisCents = static_cast<float> (number); }
         else if (key == "--period-rule")
         {
@@ -1033,7 +1031,7 @@ struct RunOutput
 
 // What the pitch detector did in a block. It analyses whenever the running
 // sample count reaches a multiple of the hop, and skips YIN when that frame is
-// below the RMS gate (SimpleChoirEngine::SimplePitchDetector::analyseFrame).
+// below the RMS gate (PitchDetector::analyseFrame).
 enum class BlockCategory { yin, gated, plain };
 
 const char* categoryName (BlockCategory category)
@@ -1063,6 +1061,17 @@ struct TimingContext
     std::vector<BlockTiming>* sink = nullptr; // nullptr = pace only (warm-up)
 };
 
+// The test settings every processor gets before prepareToPlay(). main() fills them from the
+// command line; --probe-from-clean changes the probe track between configurations.
+voxchord::EngineTestSettings engineTestSettings;
+
+void setDipProbeTrack (const float* hz, int count, int hopSamples)
+{
+    engineTestSettings.dipProbeHz = hz;
+    engineTestSettings.dipProbeCount = hz != nullptr ? count : 0;
+    engineTestSettings.dipProbeHopSamples = hopSamples;
+}
+
 void setParameter (VoxChordAudioProcessor& processor, const char* id, float value)
 {
     auto* parameter = processor.getValueTreeState().getParameter (id);
@@ -1083,6 +1092,7 @@ std::unique_ptr<VoxChordAudioProcessor> makeProcessor (const Options& options, d
     setParameter (*processor, ParameterIDs::inputGainDb, options.inputGainDb);
     setParameter (*processor, ParameterIDs::outputLevel, options.outputDb);
     setParameter (*processor, ParameterIDs::leadTuneEnabled, options.leadTune ? 1.0f : 0.0f);
+    processor->setEngineTestSettings (engineTestSettings);
     processor->prepareToPlay (sampleRate, options.blockSize);
     return processor;
 }
@@ -1213,7 +1223,7 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
                 entry.block = blockIndex;
                 entry.timeSeconds = record.timeSeconds;
                 entry.category = ! analysed ? BlockCategory::plain
-                               : record.state.inputRmsDb >= detectorRmsGateDb ? BlockCategory::yin
+                               : record.state.diagnostics.inputRmsDb >= detectorRmsGateDb ? BlockCategory::yin
                                                                               : BlockCategory::gated;
                 entry.us = std::chrono::duration<double, std::micro> (callEnd - callStart).count();
                 timing->sink->push_back (entry);
@@ -1234,13 +1244,13 @@ RunOutput runOnce (const Options& options, const RunConfig& config, const std::v
 // ---------------------------------------------------------------------------
 constexpr int followBassHarmonics = 8;          // as makeBass in the regression tests
 constexpr double followBassHoldSeconds = 0.050; // a new note must last this long before the bass moves
-constexpr float oracleMinConfidence = 0.75f;    // SimpleChoirEngine.h confidenceThreshold
+constexpr float oracleMinConfidence = 0.75f;    // PitchDetector.h confidenceThreshold
 constexpr float oracleMinHz = 80.0f;            // detector range
 constexpr float oracleMaxHz = 900.0f;
 
 bool isValidOracleBlock (const voxchord::PitchState& state)
 {
-    return state.confidence >= oracleMinConfidence && state.rawPitchHz >= oracleMinHz && state.rawPitchHz <= oracleMaxHz;
+    return state.diagnostics.confidence >= oracleMinConfidence && state.diagnostics.rawPitchHz >= oracleMinHz && state.diagnostics.rawPitchHz <= oracleMaxHz;
 }
 
 struct FollowBassInfo
@@ -1274,7 +1284,7 @@ std::vector<float> makeFollowBass (size_t length, double sampleRate, int block, 
         {
             if (! isValidOracleBlock (b.state))
                 continue;
-            const auto cents = 1200.0 * std::log2 (static_cast<double> (b.state.rawPitchHz) / 440.0);
+            const auto cents = 1200.0 * std::log2 (static_cast<double> (b.state.diagnostics.rawPitchHz) / 440.0);
             deviations.push_back (cents - 100.0 * std::round (cents / 100.0));
         }
 
@@ -1296,7 +1306,7 @@ std::vector<float> makeFollowBass (size_t length, double sampleRate, int block, 
 
             if (isValidOracleBlock (state))
             {
-                const auto note = static_cast<int> (std::lround (12.0 * std::log2 (static_cast<double> (state.rawPitchHz) / referenceHz)));
+                const auto note = static_cast<int> (std::lround (12.0 * std::log2 (static_cast<double> (state.diagnostics.rawPitchHz) / referenceHz)));
 
                 if (currentNote == std::numeric_limits<int>::min())
                 {
@@ -1556,11 +1566,11 @@ Metrics computeMetrics (const RunOutput& run, const RunOutput* clean, int blockS
 
         const auto& p = blocks[i - 1];
         gateToggles += b.gate != p.gate ? 1 : 0;
-        hcChanges += b.state.harmonicCorrectionMode != p.state.harmonicCorrectionMode ? 1 : 0;
+        hcChanges += b.state.diagnostics.harmonicCorrectionMode != p.state.diagnostics.harmonicCorrectionMode ? 1 : 0;
 
-        if (b.state.voiced && p.state.voiced && b.state.correctedPitchHz > 0.0f && p.state.correctedPitchHz > 0.0f)
+        if (b.state.voiced && p.state.voiced && b.state.diagnostics.correctedPitchHz > 0.0f && p.state.diagnostics.correctedPitchHz > 0.0f)
         {
-            const auto jump = std::abs (cents (b.state.correctedPitchHz, p.state.correctedPitchHz));
+            const auto jump = std::abs (cents (b.state.diagnostics.correctedPitchHz, p.state.diagnostics.correctedPitchHz));
             rawJumps += jump > 100.0 ? 1 : 0;
             octaveFlips += jump > 900.0 ? 1 : 0;
         }
@@ -1592,8 +1602,8 @@ Metrics computeMetrics (const RunOutput& run, const RunOutput* clean, int blockS
         {
             const auto& b = blocks[i].state;
             const auto& c = clean->blocks[i].state;
-            if (blocks[i].voiceActive && b.voiced && c.voiced && b.correctedPitchHz > 0.0f && c.correctedPitchHz > 0.0f)
-                deviations.push_back (std::abs (cents (b.correctedPitchHz, c.correctedPitchHz)));
+            if (blocks[i].voiceActive && b.voiced && c.voiced && b.diagnostics.correctedPitchHz > 0.0f && c.diagnostics.correctedPitchHz > 0.0f)
+                deviations.push_back (std::abs (cents (b.diagnostics.correctedPitchHz, c.diagnostics.correctedPitchHz)));
         }
 
         if (! deviations.empty())
@@ -1609,10 +1619,10 @@ Metrics computeMetrics (const RunOutput& run, const RunOutput* clean, int blockS
 
     if (! blocks.empty())
     {
-        m.clampHits = blocks.back().state.ratioClampHitCount;
-        m.psolaMarks = blocks.back().state.psolaMarkCount;
-        m.psolaMarkFallbacks = blocks.back().state.psolaMarkFallbackCount;
-        m.psolaMarkSlips = blocks.back().state.psolaMarkSlipCount;
+        m.clampHits = blocks.back().state.diagnostics.ratioClampHitCount;
+        m.psolaMarks = blocks.back().state.diagnostics.psolaMarkCount;
+        m.psolaMarkFallbacks = blocks.back().state.diagnostics.psolaMarkFallbackCount;
+        m.psolaMarkSlips = blocks.back().state.diagnostics.psolaMarkSlipCount;
     }
 
     for (const auto s : run.input)
@@ -1668,7 +1678,7 @@ std::string traceCsv (const RunOutput& run)
     std::string text = "block,time_s,in_rms_db,voice_active,input_rms_db,raw_hz,corrected_hz,driven_hz,"
                        "confidence,voiced,hc_mode,gate,ratio_raw,ratio_clamped,clamp_hits,out_peak,"
                        "periodic,track_state,selected_dip,d_half,d_double,d_triple,d_prev,"
-                       "psola_marks,psola_fallbacks,psola_slips,lead_hz,lead_fast\n";
+                       "psola_marks,psola_fallbacks,psola_slips,lead_hz\n";
     text.reserve (text.size() + run.blocks.size() * 120);
 
     char line[512];
@@ -1676,21 +1686,22 @@ std::string traceCsv (const RunOutput& run)
     {
         const auto& b = run.blocks[i];
         const auto& s = b.state;
+        const auto& sd = s.diagnostics;
         std::snprintf (line, sizeof (line),
-                       "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%u,%u,%.2f,%d\n",
+                       "%zu,%.4f,%.2f,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%d,%d,%d,%.4f,%.4f,%u,%.4f,%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%u,%u,%.2f\n",
                        i, b.timeSeconds, static_cast<double> (b.inRmsDb), b.voiceActive ? 1 : 0,
-                       static_cast<double> (s.inputRmsDb), static_cast<double> (s.rawPitchHz),
-                       static_cast<double> (s.correctedPitchHz), static_cast<double> (s.correctionInputPitchHz),
-                       static_cast<double> (s.confidence), s.voiced ? 1 : 0, s.harmonicCorrectionMode,
-                       b.gate ? 1 : 0, static_cast<double> (s.representativePitchRatioRaw),
-                       static_cast<double> (s.representativePitchRatioClamped),
-                       static_cast<unsigned> (s.ratioClampHitCount), static_cast<double> (b.outPeak),
-                       s.periodic ? 1 : 0, s.trackState, static_cast<double> (s.selectedDipValue),
-                       static_cast<double> (s.dPrimeAtHalf), static_cast<double> (s.dPrimeAtDouble),
-                       static_cast<double> (s.dPrimeAtTriple), static_cast<double> (s.dPrimeAtPrevious),
-                       static_cast<unsigned> (s.psolaMarkCount), static_cast<unsigned> (s.psolaMarkFallbackCount),
-                       static_cast<unsigned> (s.psolaMarkSlipCount),
-                       static_cast<double> (s.leadPitchHz), s.leadPitchFast ? 1 : 0);
+                       static_cast<double> (sd.inputRmsDb), static_cast<double> (sd.rawPitchHz),
+                       static_cast<double> (sd.correctedPitchHz), static_cast<double> (s.correctionInputPitchHz),
+                       static_cast<double> (sd.confidence), s.voiced ? 1 : 0, sd.harmonicCorrectionMode,
+                       b.gate ? 1 : 0, static_cast<double> (sd.representativePitchRatioRaw),
+                       static_cast<double> (sd.representativePitchRatioClamped),
+                       static_cast<unsigned> (sd.ratioClampHitCount), static_cast<double> (b.outPeak),
+                       sd.periodic ? 1 : 0, static_cast<int> (s.trackState), static_cast<double> (sd.selectedDipValue),
+                       static_cast<double> (sd.dPrimeAtHalf), static_cast<double> (sd.dPrimeAtDouble),
+                       static_cast<double> (sd.dPrimeAtTriple), static_cast<double> (sd.dPrimeAtPrevious),
+                       static_cast<unsigned> (sd.psolaMarkCount), static_cast<unsigned> (sd.psolaMarkFallbackCount),
+                       static_cast<unsigned> (sd.psolaMarkSlipCount),
+                       static_cast<double> (sd.leadPitchHz));
         text += line;
     }
 
@@ -1709,7 +1720,7 @@ std::string framesCsv (const RunOutput& run)
 
     // Whitened d' columns only when whitening is on, so an off run stays byte-identical
     // (directions/2026-12-04-w0-whitening-record.md).
-    const auto withWhitening = voxchord::getDetectorWhitening() != voxchord::DetectorWhitening::off;
+    const auto withWhitening = engineTestSettings.detector.whitening != voxchord::DetectorWhitening::off;
     if (withWhitening)
     {
         text += ",wp_third,wp_half,wp_two_thirds,wp_one,wp_three_halves,wp_double,wp_triple";
@@ -1724,14 +1735,15 @@ std::string framesCsv (const RunOutput& run)
     {
         const auto& d = frame.diagnostics;
         const auto& s = frame.state;
+        const auto& sd = s.diagnostics;
         std::snprintf (line, sizeof (line),
                        "%u,%zu,%.4f,%.0f,%.2f,%d,%d,%.3f,%.5f,%.2f,%.4f,%d,%d,%d,%.2f,%d,%.5f,%.2f,"
                        "%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%d",
                        d.frameIndex, frame.block, frame.timeSeconds, static_cast<double> (d.analysisRateHz),
                        static_cast<double> (d.rmsDb), d.rmsGated ? 1 : 0, d.fallbackUsed ? 1 : 0,
                        static_cast<double> (d.selectedLag), static_cast<double> (d.selectedValue),
-                       static_cast<double> (s.rawPitchHz), static_cast<double> (s.confidence), s.periodic ? 1 : 0,
-                       s.voiced ? 1 : 0, s.harmonicCorrectionMode, static_cast<double> (s.correctedPitchHz),
+                       static_cast<double> (sd.rawPitchHz), static_cast<double> (sd.confidence), sd.periodic ? 1 : 0,
+                       s.voiced ? 1 : 0, sd.harmonicCorrectionMode, static_cast<double> (sd.correctedPitchHz),
                        d.deepestLag, static_cast<double> (d.deepestValue), static_cast<double> (d.probeHz),
                        static_cast<double> (d.probe[0]), static_cast<double> (d.probe[1]), static_cast<double> (d.probe[2]),
                        static_cast<double> (d.probe[3]), static_cast<double> (d.probe[4]), static_cast<double> (d.probe[5]),
@@ -1892,11 +1904,11 @@ std::string joinCommandLine (int argc, char* argv[])
     return text;
 }
 
-// The active period rule (a process-wide test setting); the constants are the
+// The active period rule (a test setting); the constants are the
 // detector's (directions/2026-12-03-loop1-ratio-rule-listening.md).
 std::string periodRuleDescription()
 {
-    const auto rule = voxchord::getDetectorPeriodRule();
+    const auto rule = engineTestSettings.detector.periodRule;
     if (rule == voxchord::DetectorPeriodRule::ratio)
         return std::string (voxchord::getDetectorPeriodRuleName (rule)) + " (R 20, eps 0.003, cap 0.30)";
     if (rule == voxchord::DetectorPeriodRule::continuity) // directions/2026-12-04-k1-continuity-listening.md
@@ -1908,7 +1920,7 @@ std::string periodRuleDescription()
 // The whitened-d' logging setting (directions/2026-12-04-w0-whitening-record.md).
 std::string whiteningDescription()
 {
-    const auto mode = voxchord::getDetectorWhitening();
+    const auto mode = engineTestSettings.detector.whitening;
     return mode == voxchord::DetectorWhitening::cut
                ? std::string (voxchord::getDetectorWhiteningName (mode)) + " (nu 0.33, q 0.10, 30 bands)"
                : std::string (voxchord::getDetectorWhiteningName (mode));
@@ -1940,11 +1952,11 @@ std::string machineText (const Options& options, double sampleRate, double secon
     text += "power_plan   : " + power.plan + "\n";
     text += std::string ("build        : ") + buildType + "\n";
     text += "pace         : " + (options.realtimePace ? "realtime (" + paceDescription + ")" : std::string ("offline")) + "\n";
-    text += std::string ("yin_kernel   : ") + voxchord::getYinKernelName (voxchord::getYinKernel()) + "\n";
-    text += std::string ("detector     : gate ") + voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode())
-          + ", harmonic correction " + (voxchord::getDetectorHarmonicCorrection() ? "on" : "off")
+    text += std::string ("yin_kernel   : ") + voxchord::getYinKernelName (engineTestSettings.detector.yinKernel) + "\n";
+    text += std::string ("detector     : gate ") + voxchord::getDetectorGateModeName (engineTestSettings.detector.gateMode)
+          + ", harmonic correction " + (engineTestSettings.detector.harmonicCorrection ? "on" : "off")
           + ", period rule " + periodRuleDescription() + ", whitening " + whiteningDescription() + "\n";
-    text += std::string ("psola_marks  : ") + voxchord::getPsolaMarkRuleName (voxchord::getPsolaMarkRule()) + "\n";
+    text += std::string ("psola_marks  : ") + voxchord::getPsolaMarkRuleName (engineTestSettings.psolaMarkRule) + "\n";
     text += settings;
     text += "command      : " + commandLine + "\n";
     return text;
@@ -2572,24 +2584,24 @@ int main (int argc, char* argv[])
     };
 
     // Mode checks ------------------------------------------------------------
-    // The detector reads the kernel in prepare(), so set it before any processor exists.
+    // Test settings; every processor reads them in prepareToPlay().
     if (options.yinKernel.has_value())
-        voxchord::setYinKernel (*options.yinKernel);
+        engineTestSettings.detector.yinKernel = *options.yinKernel;
     if (options.gateMode.has_value())
-        voxchord::setDetectorGateMode (*options.gateMode);
+        engineTestSettings.detector.gateMode = *options.gateMode;
     if (options.harmonicCorrection.has_value())
-        voxchord::setDetectorHarmonicCorrection (*options.harmonicCorrection);
+        engineTestSettings.detector.harmonicCorrection = *options.harmonicCorrection;
     if (options.leadNoteHysteresisCents.has_value())
-        voxchord::setLeadNoteHysteresisCents (*options.leadNoteHysteresisCents);
+        engineTestSettings.leadNoteHysteresisCents = juce::jlimit (0.0f, 50.0f, *options.leadNoteHysteresisCents);
 
-    if (options.leadFastPitchCentreMs.has_value())
-        voxchord::setLeadFastPitchCentreMs (*options.leadFastPitchCentreMs);
     if (options.periodRule.has_value())
-        voxchord::setDetectorPeriodRule (*options.periodRule);
+        engineTestSettings.detector.periodRule = *options.periodRule;
     if (options.whitening.has_value())
-        voxchord::setDetectorWhitening (*options.whitening);
+        engineTestSettings.detector.whitening = *options.whitening;
     if (options.psolaMarks.has_value())
-        voxchord::setPsolaMarkRule (*options.psolaMarks); // read by PsolaShifter::prepare()
+        engineTestSettings.psolaMarkRule = *options.psolaMarks;
+    if (options.psolaRight.has_value())
+        engineTestSettings.psolaRightHalfWidthFactor = *options.psolaRight;
 
     // Oracle pitch track; kept alive until main() returns.
     static std::vector<float> pitchTrack;
@@ -2619,8 +2631,10 @@ int main (int argc, char* argv[])
             hasVoicing = hasVoicing || voiced >= 0;
         }
 
-        voxchord::setPitchOverrideTrack (pitchTrack.data(), hasVoicing ? voicedTrack.data() : nullptr,
-                                         static_cast<int> (pitchTrack.size()), options.blockSize);
+        engineTestSettings.pitchOverrideHz = pitchTrack.data();
+        engineTestSettings.pitchOverrideVoiced = hasVoicing ? voicedTrack.data() : nullptr;
+        engineTestSettings.pitchOverrideCount = static_cast<int> (pitchTrack.size());
+        engineTestSettings.pitchOverrideHopSamples = options.blockSize;
         std::printf ("oracle pitch track: %d values%s, one per %d-sample block\n",
                      static_cast<int> (pitchTrack.size()), hasVoicing ? " with voicing" : "", options.blockSize);
     }
@@ -2645,7 +2659,7 @@ int main (int argc, char* argv[])
 
     if (options.logFrames)
     {
-        voxchord::setDetectorFrameLogging (true); // read by SimplePitchDetector::prepare()
+        engineTestSettings.detector.frameLogging = true;
 
         if (options.probeTrackPath.isNotEmpty())
         {
@@ -2659,7 +2673,7 @@ int main (int argc, char* argv[])
                 if (line.trim().isNotEmpty())
                     probeTrack.push_back (juce::StringArray::fromTokens (line, ",", "")[0].trim().getFloatValue());
 
-            voxchord::setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), options.blockSize);
+            setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), options.blockSize);
             std::printf ("probe track: %d values, one per %d-sample block\n",
                          static_cast<int> (probeTrack.size()), options.blockSize);
         }
@@ -2754,7 +2768,7 @@ int main (int argc, char* argv[])
         const auto blocks = (baseSamples + static_cast<size_t> (std::llround (trailingSilenceSeconds * sampleRate)))
                               / static_cast<size_t> (block) + 2;
         probeTrack.assign (blocks, static_cast<float> (*options.probeHz));
-        voxchord::setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), block);
+        setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), block);
         std::printf ("probe: constant %.2f Hz\n", *options.probeHz);
     }
 
@@ -2848,21 +2862,22 @@ int main (int argc, char* argv[])
                  sampleRate, static_cast<double> (length) / sampleRate, length, trailingSilenceSeconds, block);
     std::printf ("midi       : %s\n", midiDescription.toRawUTF8());
     std::printf ("params     : voices %d, HQ %s, dryWet %.2f, character %s %.2f, spread %.2f, glide %.2f, "
-                 "inputGain %.1f dB, output %.1f dB, leadTune %s (note hysteresis %.0f c, fast pitch %.1f ms)\n",
+                 "inputGain %.1f dB, output %.1f dB, leadTune %s (note hysteresis %.0f c)\n",
                  options.voices, options.highQuality ? "on" : "off", static_cast<double> (options.dryWet),
                  characterNames[options.characterType], static_cast<double> (options.character),
                  static_cast<double> (options.spread), static_cast<double> (options.glide),
                  static_cast<double> (options.inputGainDb), static_cast<double> (options.outputDb),
-                 options.leadTune ? "on" : "off", static_cast<double> (voxchord::getLeadNoteHysteresisCents()),
-                 static_cast<double> (voxchord::getLeadFastPitchCentreMs()));
-    std::printf ("yinKernel  : %s%s\n", voxchord::getYinKernelName (voxchord::getYinKernel()),
+                 options.leadTune ? "on" : "off", static_cast<double> (engineTestSettings.leadNoteHysteresisCents));
+    std::printf ("yinKernel  : %s%s\n", voxchord::getYinKernelName (engineTestSettings.detector.yinKernel),
                  options.yinKernel.has_value() ? "" : " (plugin default)");
     std::printf ("detector   : gate %s, harmonic correction %s, period rule %s, whitening %s\n",
-                 voxchord::getDetectorGateModeName (voxchord::getDetectorGateMode()),
-                 voxchord::getDetectorHarmonicCorrection() ? "on" : "off",
+                 voxchord::getDetectorGateModeName (engineTestSettings.detector.gateMode),
+                 engineTestSettings.detector.harmonicCorrection ? "on" : "off",
                  periodRuleDescription().c_str(), whiteningDescription().c_str());
-    std::printf ("psolaMarks : %s%s\n", voxchord::getPsolaMarkRuleName (voxchord::getPsolaMarkRule()),
+    std::printf ("psolaMarks : %s%s\n", voxchord::getPsolaMarkRuleName (engineTestSettings.psolaMarkRule),
                  options.psolaMarks.has_value() ? "" : " (plugin default)");
+    if (options.psolaRight.has_value())
+        std::printf ("psolaRight : %.3f (right half / left half)\n", *options.psolaRight);
     std::printf ("voice level: active RMS %.1f dBFS (50 ms windows within %.0f dB of the loudest)\n",
                  20.0 * std::log10 (std::max (level.rms, 1.0e-10)), activeRangeDb);
     std::printf ("gate       : D4 voiced gate re-derived in the harness from the pitch state after each block "
@@ -2924,15 +2939,15 @@ int main (int argc, char* argv[])
 
             if (isCleanConfig || ! cleanRun.has_value())
             {
-                voxchord::setDipProbeTrack (nullptr, 0, block);
+                setDipProbeTrack (nullptr, 0, block);
             }
             else
             {
                 probeTrack.assign (cleanRun->blocks.size(), 0.0f);
                 for (size_t b = 0; b < cleanRun->blocks.size(); ++b)
                     if (isValidOracleBlock (cleanRun->blocks[b].state))
-                        probeTrack[b] = cleanRun->blocks[b].state.rawPitchHz;
-                voxchord::setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), block);
+                        probeTrack[b] = cleanRun->blocks[b].state.diagnostics.rawPitchHz;
+                setDipProbeTrack (probeTrack.data(), static_cast<int> (probeTrack.size()), block);
             }
         }
 

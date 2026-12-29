@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
-Last updated: 2026-12-06
-Project version: 0.7.3
-Status: 0.7.3 (after the 0.7.0 first public beta), Electronica UI system
+Last updated: 2026-12-07
+Project version: 0.7.4
+Status: 0.7.4 (after the 0.7.0 first public beta), Electronica UI system
 
-This document describes the current VoxChord 0.7.3 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.7.4 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -25,9 +25,8 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.7.3`
+- CMake project version: `0.7.4`
 - Main target: `VoxChord`
-- Diagnostic tooling target (Debug/test only, no plugin/DSP impact): `VoxChordOfflineTest` (console app; sources `tests/OfflineDiagnosticsMain.cpp` + `Source/SimpleChoirEngine.cpp` + `Source/MidiVoiceState.cpp`, links `juce::juce_audio_basics`). Drives `SimpleChoirEngine::render()` headlessly with a steady sine + a held MIDI note and prints the D1 diagnostics per target note.
 - Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).
   - Feeds a WAV or synthetic voice, plus optional noise, tones, a synthetic band, a background WAV or closed-loop bleed of its own output, through `processBlock` on the VST3 code path (ch0, mono input on L and R).
   - MIDI comes from a `.mid` file or a held chord.
@@ -38,7 +37,7 @@ Documentation split:
   - `--compare <dirA> <dirB>` compares two output folders (trace CSVs and WAVs, byte-identical or not, decision mismatches, pitch and output differences).
 - Plugin formats: `VST3`, `Standalone`
 - JUCE path: `../JUCE`
-- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel. `VoxChordOfflineTest` and `VoxChordShifterCompare` compile `Source/YinDifference.cpp` and `Source/WhitenedPeriodicity.cpp` and link `juce::juce_dsp` as well, because they compile the engine sources directly.
+- Linked JUCE modules: `juce::juce_audio_utils`, and `juce::juce_dsp` for the FFT of the `fft` YIN kernel.
 - MIDI input: enabled via `NEEDS_MIDI_INPUT TRUE`
 - MIDI output: disabled
 - One compatibility program is advertised with the non-empty name `Default`; no preset browser is implemented.
@@ -53,6 +52,14 @@ Documentation split:
 
 ## Source File Structure
 
+- `Source/`: the plugin entry points (processor, editor, parameters) and the level meter state they share.
+- `Source/DSP/`: all audio processing. `ChoirEngine` at the top runs the parts below; `DspBasics` and `MidiVoiceState` are shared by them.
+- `Source/DSP/Detector/`: pitch detection (`PitchDetector` and its YIN kernels, whitening and FFT helpers, `PitchState`).
+- `Source/DSP/Shifter/`: pitch shifting for the lead (`LeadTuner`, `WindowShifter`) and the harmony (`HarmonyVoice`, `PsolaShifter`).
+- `Source/Standalone/`: Standalone-only app, MIDI mapping and its panel.
+- `Source/UI/`: theme, LookAndFeel, reusable controls and Stolon-specific UI.
+- Includes are written relative to `Source/` (CMake adds it to the include path), e.g. `"DSP/Detector/PitchDetector.h"`.
+
 `Source/LevelMeterState.h`
 
 - Stores input and output peak/clip state with atomics.
@@ -60,7 +67,7 @@ Documentation split:
 - GUI thread reads snapshots through getters.
 - Clip threshold is `0.999f`.
 
-`Source/MidiVoiceState.h`, `Source/MidiVoiceState.cpp`
+`Source/DSP/MidiVoiceState.h`, `Source/DSP/MidiVoiceState.cpp`
 
 - Owns MIDI note allocation and active-note snapshots.
 - Maximum active voices: `8`.
@@ -76,64 +83,87 @@ Documentation split:
 - Implements `VoxChordAudioProcessor`.
 - Owns APVTS, MIDI state, choir DSP, dry/wet buffers, pitch/debug snapshots, and level meters.
 - Accepts MIDI, does not produce MIDI, and is not a MIDI effect.
-- Handles Panic through an atomic request consumed at the start of `processBlock()`.
+- Handles Panic through an atomic request consumed at the start of `processBlock()`. Panic calls `reset()` (since 0.7.4): held notes, DSP history (detector, tracker, shifters, Lead Tune state), scratch buffers, meters and GUI snapshots are cleared without freeing buffers. Diagnostic counters are kept.
 - Selects mono vocal input, applies input gain, renders wet harmony and optional tuned lead, mixes dry/wet, applies output gain, then publishes meters.
 - VST3 uses channel 0/L as the vocal input; only Standalone uses (and shows) the `inputSource` selector. `usesInputSourceSelection()` (true only for `wrapperType_Standalone`) is the single predicate both the DSP and the editor use.
+- Diagnostics are for development only. The processor publishes them for the Debug UI and the test tools: `getPitchState()` returns the engine's `PitchState` copied once per callback under a `SpinLock` (the audio thread only try-locks and skips the copy when the UI is reading), and `getMidiDiagnostics()` returns atomic MIDI counters. No processing reads them. Panic and host `reset()` do not clear diagnostic counters.
 - Debug startup self tests are disabled by default. They can be re-enabled in code for pitch detector or pitch shifter diagnostics.
 
 `Source/UI/Theme/UiColours.h`, `UiTypography.h`, `UiMetrics.h`
 
 - Shared, product-independent theme in namespace `electronica`.
-- `Palette` holds every colour role; `palette()` returns the active one and `setPalette()` installs a different one (a sibling product changes accent hue without touching component code). The accessor is deliberately not named `colours()`, which would be hidden by `juce::LookAndFeel::colours` inside a LookAndFeel subclass.
-- `type::` provides the font set and `type::widthOf()` for layouts that must end at a glyph edge; `Metrics` holds spacing, radii and border width. Window and band sizes are product-specific and live in `StolonLayout`, not here.
+- `Palette` holds every colour role; `makePalette()` builds it from the product's accent colours, and `palette()`, defined once per product (`StolonPalette.cpp`), returns it. The accessor is deliberately not named `colours()`, which would be hidden by `juce::LookAndFeel::colours` inside a LookAndFeel subclass.
+- `type::` provides the embedded IBM Plex Sans JP weights, `type::draw()` (text placed by its baseline) and `type::widthOf()`; `Metrics` holds the sizes both products share. Window and band sizes are product-specific and live in `StolonLayout`, not here.
 
 `Source/UI/LookAndFeel/ElectronicaLookAndFeel.h/.cpp`
 
-- Single drawing authority for slider, rotary, combo box, toggle, button, label and popup menu.
-- Flat pale surfaces, hairline outlines, one low-saturation accent that only marks value or state. No bevel, gradient, shadow or glow.
-- Toggle state is carried by fill *and* check mark, so it survives a low-contrast display. `toggleTickWidth()`/`toggleTextGap` are public so `ParameterToggle` can compute its own natural width.
+- Draws what JUCE's own components need: combo box, buttons, popup menu, alert, scroll bar, title bar and keyboard focus frame. The Standalone installs it as the application default, so its dialogs match.
+- Square corners, 1 px lines, one accent that only marks value or state. No bevel, shadow or glow.
 
 `Source/UI/Components/`
 
 - `ParameterValueLabel`: editable readout bound to one APVTS parameter; owns dB/percent/integer formatting, parsing and the host gesture.
-- `ParameterKnob`, `ParameterSlider`, `ParameterComboBox`, `ParameterToggle`: caption + control + readout units that own their attachment. `ParameterComboBox` exposes its box so a product can drive it manually (used by Glide).
-- `SectionPanel`: panel fill, hairline border and optional small uppercase title with an accent tick. Fill is 88% opaque so background decoration reads through instead of being cut at panel edges. Controls are added as children of the panel.
-- `LevelMeter`: segmented meter, ballistics on the GUI timer, repaints only when the drawn state changes.
+- `ParameterKnob`, `ParameterSlider`, `ParameterComboBox`, `ParameterToggle`: caption + control + readout units that own their attachment. On state is carried by fill *and* dot, so it survives a low-contrast display.
+- `ChoiceCells`: one-click selection among a few values, bound to a parameter. Arrow keys move the selection.
+- `Dial`: the knob drawing.
+- `LevelMeters`: input and output meters with a common scale, peak hold and Clip; ballistics on the GUI timer, repaints only when the drawn state changes.
+- `PanicButton`.
+- `Backdrop`: the haze image with the lines and titles that do not move, rendered once per size and scale. Not a Component.
+
+`Source/UI/Stolon/StolonPalette.cpp`, `StolonGlyph.h/.cpp`, `StolonLayout.h`, `MiniKeyboard.h/.cpp`
+
+- `StolonGlyph`: the product mark - one voice entering from the left and separating into four phase-shifted lines. Drawn into the background image. Not animated.
 - `MiniKeyboard`: display-only keyboard; repaints only when the held-note set changes.
-- `OrganicBackdrop`: faint background curves and fields, rebuilt only on resize, painted behind the panels. Not a Component and not interactive.
-
-`Source/UI/Stolon/StolonGlyph.h/.cpp`, `StolonLayout.h`
-
-- `StolonGlyph`: the product mark - one voice entering from the left and separating into four phase-shifted lines. Paths are rebuilt in `resized()`, never per paint. Not animated.
 - `StolonLayout`: the window size and every band, column and box width the editor positions, in one place.
 
 `Source/PluginEditor.h`, `Source/PluginEditor.cpp`
 
 - Implements the live-oriented single-window GUI. It only decides where controls sit and how they are fed from the processor; how they look belongs to the shared UI layer.
-- Main areas: Header, Harmony, MIDI, and Level, each a `SectionPanel` that owns its controls.
-- Header contains logo/version, Input Gain, Output, Auto Tune, Input Source (Standalone only), Mono Out, High Quality, and PANIC.
-- Harmony contains Voices, Glide, Character, Spread, and Dry/Wet.
-- Character groups Type and Amount as one visible function.
+- Main areas: Header, Harmony, MIDI and the meters, separated by 1 px lines on one background.
+- Header contains logo/version, Input, Source (Standalone only), Output, Auto Tune, Mono Out and Panic.
+- Harmony contains Voices, Glide and Character as cells, and Character Amount, Spread and Dry/Wet as knobs.
 - MIDI area shows active notes, a display-only mini keyboard, and current MIDI delivery counters in Debug builds.
-- Level area shows vertical input and stereo output meters.
+- The meters show input and stereo output; with Mono Out on, one output meter.
 - GUI refresh timer runs at `30 Hz`.
 
-`Source/SimpleChoirEngine.h`, `Source/SimpleChoirEngine.cpp`
+`Source/DSP/ChoirEngine.h`, `Source/DSP/ChoirEngine.cpp`
 
-- Implements wet choir rendering, pitch detection, pitch tracking, pitch shifting, per-voice envelopes, Character processing, and stereo Spread.
-- Uses mono delay-line input and stereo wet output.
-- Harmony selects the TD-PSOLA bank (default) or the Classic input-synced window shifter; tuned lead always uses the window shifter.
-- Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune/gain/delay offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, zero detune).
-- Offline self-test implementations and their spectral-analysis helpers live in `Source/SimpleChoirDiagnostics.cpp`; their public methods remain on `SimpleChoirEngine`. They are not run during normal realtime processing.
+- `ChoirEngine` renders one block: it runs the pitch detector, the Lead Tune and the harmony voices, mixes the voices into the stereo wet output and publishes the block's diagnostics to `PitchState`.
+- Per block it decides each voice's pan from Spread (active voices spaced evenly left to right) and the ratio-smoothing speed from Glide.
+- `EngineTestSettings` (with `DetectorSettings` inside) holds every test-only setting. The processor passes it to `prepare()`; the plugin always uses the defaults. See Pitch Detector for the settings themselves.
 
-`Source/YinDifference.h`, `Source/YinDifference.cpp`
+`Source/DSP/Detector/PitchDetector.h`, `Source/DSP/Detector/PitchDetector.cpp`, `Source/DSP/Detector/PitchState.h`
+
+- `PitchDetector`: YIN per analysis frame, harmonic correction and the tracker, summarised in `PitchState` (see Pitch Detector).
+- `PitchState` also carries the engine's per-block diagnostics for the UI and the tests.
+
+`Source/DSP/Shifter/HarmonyVoice.h`, `Source/DSP/Shifter/HarmonyVoice.cpp`
+
+- One harmony voice per MIDI slot: TD-PSOLA shifter, tracking highpass, envelope, pan gains and Character. The engine processes the voices one at a time through a two-channel scratch buffer.
+- Character processing uses per-voice lightweight biquad EQ, soft saturation, and per-slot detune offsets; mode identities (0.3.8): **Warm** = dark/thick (high shelf 3.5 kHz -9 dB, low-mid 300 Hz +4.5 dB, stronger saturation, light slot detune x0.4), **Bright** = hard/airy (high shelf 6 kHz +7 dB, presence 3.2 kHz +4.5 dB, low cut 280 Hz -4 dB, no detune), **Vowel** = moving-mouth choir (per-slot formant peaks, gain x2.2, Q 2.5, centers swept +/-18% by slow per-slot LFOs 0.08-0.22 Hz, full slot detune), **Digital** = robotic/lo-fi (sample-hold decimator up to 10 samples, hard saturation, high shelf 4.5 kHz +6 dB, presence 2.4 kHz +3 dB, zero detune).
+
+`Source/DSP/Shifter/LeadTuner.h`, `Source/DSP/Shifter/LeadTuner.cpp`, `Source/DSP/Shifter/WindowShifter.h`, `Source/DSP/Shifter/WindowShifter.cpp`
+
+- `LeadTuner`: the tuned lead (see the `leadTuneEnabled` parameter). It owns the note hysteresis, the lead envelope and a `WindowShifter`.
+- `WindowShifter`: the input-synced window shifter, a mono delay line read by two crossfaded windows.
+
+`Source/DSP/DspBasics.h`, `Source/DSP/DspBasics.cpp`
+
+- Small shared DSP types: `Biquad` (float, transposed direct form II) with RBJ peaking, high-shelf and high-pass setters, `Envelope` (one-pole attack/release), the one-pole coefficient and log-frequency smoothing.
+
+`Source/DSP/SelfTests.cpp`
+
+- Offline self tests of `PitchDetector` and `WindowShifter` and their spectral-analysis helpers. Run only from the Debug startup switch, never during realtime processing.
+
+
+`Source/DSP/Detector/YinDifference.h`, `Source/DSP/Detector/YinDifference.cpp`
 
 - YIN difference-function kernels used by the pitch detector: `reference` (scalar), `simd` (SSE2) and `fft` (JUCE `dsp::FFT`, default). See Pitch Detector.
-- The process-wide kernel choice (`setYinKernel` / `getYinKernel`) is read by the detector in `prepare()`. Plugin code never changes it; test tools set it before preparing a processor.
+- The kernel is chosen by the test setting `DetectorSettings::yinKernel`, which the detector reads in `prepare()`. Plugin code never changes it; test tools set it through `EngineTestSettings` before preparing a processor.
 
-`Source/WhitenedPeriodicity.h`, `Source/WhitenedPeriodicity.cpp`
+`Source/DSP/Detector/WhitenedPeriodicity.h`, `Source/DSP/Detector/WhitenedPeriodicity.cpp`
 
-- Whitened d' for the detector's frame log, used only when the test setting `setDetectorWhitening` is on (see Pitch Detector). Allocates in `prepare()`; `compute()` does not allocate or lock. The plugin never turns it on.
+- Whitened d' for the detector's frame log, used only when the test setting `DetectorSettings::whitening` is on (see Pitch Detector). Allocates in `prepare()`; `compute()` does not allocate or lock. The plugin never turns it on.
 
 `Source/VoxChordParameters.h`, `Source/VoxChordParameters.cpp`
 
@@ -160,34 +190,35 @@ Input/output:
 
 Per-block flow:
 
-1. Apply pending Panic request.
+1. Apply pending Panic request (a full `reset()`).
 2. Split processing at supported MIDI event sample positions and at scratch-buffer capacity. Apply each MIDI event after rendering the preceding samples; events at the block end affect subsequent audio.
 3. Select mono vocal input for the current processing interval.
 4. Apply smoothed Input Gain and replace non-finite input samples with zero before they reach DSP history.
-5. Copy the selected input into the stereo dry buffer.
-6. Render wet choir and optional tuned lead with `SimpleChoirEngine`.
-7. Retain the last interval pitch/debug state; publish it to atomics once at callback end.
-8. Mix dry/wet, optionally using tuned lead as the dry-side source.
+5. Copy the selected input into the mono dry buffer. The dry and tuned-lead buffers are one channel; the wet buffer is stereo, because each voice is panned. The detector, Lead Tune and the harmony voices read the dry buffer directly.
+6. Render wet choir and optional tuned lead with `ChoirEngine`.
+7. Retain the last interval pitch/debug state; publish it once at callback end.
+8. Mix dry/wet. The dry side is always the Lead Tune output buffer: it is the dry input itself while Lead Tune is off, and the Lead Tune envelope fades between them.
 9. Apply smoothed Output gain.
 10. Apply Mono Out if enabled.
 11. Publish input peak accumulated across intervals and output peaks across the full host block.
 
 Buffer and lifecycle handling:
 
+- Supported host sample rates: 8 kHz to 768 kHz. Detector and shifter constants are tuned and checked at 44.1 to 192 kHz; 8 to 44.1 kHz runs (the detector checks pass at 8, 11.025, 16, 22.05 and 32 kHz) but is not tuned. `prepareToPlay` with a rate outside the range, or NaN, asserts in Debug and leaves the processor in the released state: no buffers, silent output. Inside the DSP the rate is used as given, without further clamps.
 - Scratch buffers are allocated only in `prepareToPlay`; a zero block-size hint provisions one sample.
 - `processAudioRange` uses non-owning mono/stereo `AudioBuffer` views of the actual interval length. Oversized callbacks are processed in capacity-sized chunks; short callbacks do not advance DSP through unused capacity.
 - Zero-sample callbacks can apply MIDI/Panic but do not advance audio history or smoothers.
 - MIDI handling accepts validated three-byte Note On/Off and CC 120/121/123 messages. SysEx and unrelated events are skipped before constructing an owning `MidiMessage`, avoiding heap operations in the callback.
 - Host `reset()` clears voices, DSP history, meters and GUI snapshots without freeing buffers; `releaseResources()` additionally releases processor scratch buffers.
 - Pitch-detector timeout/confirmation counters saturate at their decision thresholds. MIDI allocation ages use unsigned 64-bit counters.
-- Existing MIDI channel-agnostic note allocation and envelope-based Panic/note release remain unchanged.
+- MIDI note allocation is channel-agnostic and notes release through their envelopes. Panic does not wait for the envelopes: it resets the engine (since 0.7.4).
 
 Smoothing:
 
 - Input Gain: approximately `20 ms`.
 - Dry/Wet: approximately `20 ms`.
 - Output: approximately `20 ms`.
-- Lead Tune dry-source switching: approximately `12 ms`.
+- Lead Tune on/off: no processor smoother. The Lead Tune envelope fades the tuned lead in (attack about `6 ms`) and out (release about `10 ms`).
 - Mono Out switching: approximately `12 ms`.
 
 ## Parameters
@@ -214,7 +245,7 @@ Smoothing:
 - Type: float percent
 - Range: `0.0-1.0`
 - Default: `0.15`
-- Exposed in the GUI as a three-entry dropdown (`None` 0.0, `Weak` 0.15, `Strong` 0.50). The parameter itself stays continuous, so automation may set any value; the dropdown shows the nearest entry.
+- Exposed in the GUI as three cells (`None` 0.0, `Weak` 0.15, `Strong` 0.50). The parameter itself stays continuous, so automation may set any value; the cells show the nearest one.
 - Controls MIDI target pitch glide.
 
 `character`
@@ -222,7 +253,7 @@ Smoothing:
 - Type: float percent
 - Range: `0.0-1.0`
 - Default: `0.0`
-- GUI label: `Amount`
+- GUI label: `Character Amount`
 - Amount `0%` is clean-equivalent.
 - Amount `100%` applies the selected Character Type at full strength.
 - Scales Character pitch detune, gain variation, delay offset, and tone shaping.
@@ -281,7 +312,7 @@ Smoothing:
 - Default: `false`
 - Replaces the dry side with a chromatically tuned lead when enabled.
 - Target note: the semitone (A440, chromatic) nearest the Lead Tune pitch, with note hysteresis of `20 cents` (since 0.7.3). The lead keeps its current semitone until the pitch is more than `70 cents` (50 + 20) from it, so a voice hovering near the half-semitone does not flip between two notes. The note is forgotten when the tracker returns to idle and on reset, so each phrase starts at its nearest semitone. Cost by design: while the voice is 50-70 cents from the held note, the output stays on it (TESTLOG 2026-12-06: up to about 180 ms on an off-pitch take).
-- The Lead Tune pitch is `tunePitchHz`. A fast re-measured pitch (`setLeadFastPitchCentreMs`) exists as a test setting only and is off in the plugin (TESTLOG 2026-12-06 blind A/B: not heard as better).
+- The Lead Tune pitch is `tunePitchHz`. A faster re-measured pitch was tried as a test setting and removed (TESTLOG 2026-12-06 blind A/B: not heard as better).
 
 `monoOutputEnabled`
 
@@ -295,17 +326,16 @@ Smoothing:
 - Type: bool
 - Name: `High Quality` (no GUI control since 0.6.13)
 - Default: `true`
-- Ignored since 0.6.13 (`directions/2026-12-01-remove-engine-switch.md`): the harmony always uses the TD-PSOLA bank. The parameter stays registered with its ID, type and default so saved states and sessions load, and is not automatable (`withAutomatable (false)`). Before 0.6.13 it selected between High Quality (PSOLA) and the Classic windowed shifter.
+- Ignored since 0.6.13 (`directions/2026-12-01-remove-engine-switch.md`): the harmony always uses the TD-PSOLA bank. The parameter stays registered with its ID, type and default so saved states and sessions load, and is not automatable (`withAutomatable (false)`). Before 0.6.13 it selected between High Quality (PSOLA) and the Classic windowed shifter. The Classic harmony path was removed from the code in the post-beta refactor.
 
 ## Engine Modes
 
-Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is no engine selector; `psolaEnabled` is ignored (see Parameters). The Classic windowed harmony path is still in the code but unreachable, and is removed in the post-beta refactor. Pitch detection, MIDI voice management, envelopes, Character tone/gain/pitch offsets and Spread are unchanged. The tuned **Lead** uses the window shifter (it replaces the dry monitor signal, where the window shifter's lower, pitch-synced latency and snappier retune feel more natural).
+Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is no engine selector; `psolaEnabled` is ignored (see Parameters). The Classic windowed harmony path has been removed. Pitch detection, MIDI voice management, envelopes, Character tone/gain/pitch offsets and Spread are unchanged. The per-voice Character delay offsets (Vowel and Digital) only ever applied to the Classic path and were removed with it. The tuned **Lead** uses the window shifter (it replaces the dry monitor signal, where the window shifter's lower, pitch-synced latency and snappier retune feel more natural).
 
-- **Classic** (unreachable since 0.6.13; kept for reference until the refactor): windowed dual-tap delay-line shifter. Pitch ratio clamp `0.25..8`. No added wet-path latency beyond the shifter's own window delay (~9-23 ms depending on input pitch).
-- **High Quality / PSOLA** (the only harmony engine since 0.6.13): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (`Source/SimpleChoirEngine.h`: `psolaMinF0Hz = 90`, `psolaRightHalfFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: analysis marks chosen by period correlation (below), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
-  - Since 0.6.11 (`directions/2026-11-30-pitch-ratio-clamp.md`), `getPitchRatioForNote` returns the unclamped ratio, and each engine applies its own range once.
+- **High Quality / PSOLA** (the only harmony engine since 0.6.13): per-voice TD-PSOLA bank (up to 8 harmony voices), configuration plan B50 (fixed in `Source/DSP/Shifter/PsolaShifter.h`: `minInputF0Hz = 90`, `defaultRightHalfWidthFactor = 0.5`, grain cap 1 period). Wet-path delay is a constant ~23.7 ms @44.1 kHz; the dry path is unaffected and no latency is reported to the host (live-first design; the wet choir layer does not require phase alignment with the dry signal). Pitch ratio clamp is wider (`1/16..8`), so deep downshifts below ratio 0.25 reach pitch instead of clamping. The PSOLA path additionally uses: analysis marks chosen by period correlation (below), a +/-8%-per-block period slew limit, fractional-sample grain placement, per-grain loudness compensation (duty/ratio based, cap +6.8 dB) plus a slow (~250 ms) input-RMS-parity loudness normalization (clamp 0.5..2.8, open loop) that keeps wet RMS within ~1 dB of unison across ratios and vocal timbres, and a per-voice tracking highpass at 0.6 * target f0 (sub-fundamental output is artifact energy by construction).
+  - Since 0.6.11 (`directions/2026-11-30-pitch-ratio-clamp.md`), `getPitchRatioForNote` returns the unclamped ratio, and the PSOLA range is applied once.
   - Until 0.6.10 that helper clamped to the Classic range first, so High Quality also stopped two octaves below the voice.
-  - Below ratio 0.5 the PSOLA grains (1 input period wide, for latency) no longer fill the output period. Deep downshifts are therefore pulse-like in timbre, while their pitch follows the key.
+  - Below ratio about 0.67 the PSOLA grains no longer fill the output period: a grain spans 1 input period on the left and 0.5 on the right (1.5 periods, for latency), and the output period is the input period divided by the ratio. Deep downshifts are therefore pulse-like in timbre, while their pitch follows the key.
 - **PSOLA analysis marks** (since 0.6.9, `directions/2026-11-30-psola-mark-correlation.md`):
   - Each mark is searched within +/-0.25 period of (previous mark + P).
   - Candidates: the tallest 4 local maxima of a ~700 Hz one-pole lowpassed guide inside that window.
@@ -313,15 +343,17 @@ Since 0.6.13 the wet harmony always uses the High Quality (PSOLA) bank. There is
   - If the tallest candidate is at least 1.25x taller than that one, the tallest is taken instead. Without this, consistency alone kept 7.9% of steady marks on a minor peak for whole notes; with it, 2.4% (near-equal peaks only). 1.5x left 3.6%. Once moved, the tallest peak is also the most consistent, so the choice does not flip back.
   - Without a previous mark or a candidate, or when the best correlation is below 0.5, the strongest guide value in the window is taken: the rule before 0.6.9, which still covers onsets and unvoiced stretches.
   - Only past samples are compared, so a mark becomes final as early as before; latency and content age are unchanged.
+  - After `reset()` no marks are placed until the first voiced pitch, while the write position keeps advancing. The first mark is then searched near the newest sample (`writePos - (searchHalfMax + 2)`, or `maxGrainHalfWidth + searchHalfMax + 2` right after start-up), so a long silence does not leave a backlog of marks to finalize at once (0.7.5).
   - Why:
     - With the strongest-peak rule, an open "a" at about E2-F#2 (first formant 700-900 Hz, which the guide barely attenuates) has a second peak of almost equal height about 0.2 period after the glottal peak. The marks hopped between the two, which was audible as distortion.
     - On the 2026-11-30 recordings (106 take x note cells), 14 cells had more than 2% of marks off the prediction by more than 0.1 period; with correlation, none had.
     - Restricting the choice to guide peaks keeps marks anchored to the waveform: a free correlation search drifted by up to 0.15 period within a note.
   - Cost per mark and voice: at most 4 x L x 2 multiply-adds (about 3,900 at 44.1 kHz and 90 Hz).
-  - Test setting (not a user parameter): `setPsolaMarkRule` (`correlation` default, `highestPeak` for comparisons; `VoxChordReplay --psola-marks`), read in `PsolaShifter::prepare()`.
+  - Test setting (not a user parameter): `EngineTestSettings::psolaMarkRule` (`correlation` default, `highestPeak` for comparisons; `VoxChordReplay --psola-marks`), passed to `PsolaShifter::prepare()`.
+  - Test setting (not a user parameter): `EngineTestSettings::psolaRightHalfWidthFactor` (window right half / left half, 0.25..1, default 0.5; `VoxChordReplay --psola-right`), passed to `PsolaShifter::prepare()`. The latency follows it (1.0 gives about 29.2 ms). Wider values were not heard as better (TESTLOG 0.7.8).
   - Diagnostics:
     - Each shifter counts its marks, the fallbacks to the strongest-peak rule, and slips (more than 0.1 period from the prediction).
-    - Voice slot 0's counts are published in `PitchState` (`psolaMarkCount`, `psolaMarkFallbackCount`, `psolaMarkSlipCount`) and in the harness trace and summary.
+    - Voice slot 0's counts are published in `PitchState` (`psolaMarkCount`, `psolaMarkFallbackCount`, `psolaMarkSlipCount`) and in the harness trace and summary. They count since `prepare()`; `reset()` and Panic keep them.
     - Nothing in the audio path reads them.
 - The PSOLA bank runs every block (total CPU cost ~0.7% of one core). Character per-slot delay offsets are not applied on the PSOLA path; all other Character components apply.
 - **Voiced/unvoiced split (PSOLA path only)**: unvoiced input (consonants, breath) is not pitch-shifted — the shifters crossfade (~15 ms) to a latency-matched dry copy, so consonants stay natural in the harmony. The gate follows the detector's `voiced` directly (the periodic state and a confirmed pitch, see Pitch Detector); the engine adds no hysteresis of its own. The loudness normalization freezes while unvoiced.
@@ -459,48 +491,33 @@ Primary fields:
 - `inputRmsDb`: frame RMS in dBFS.
 - `rawPitchHz`: direct pitch detector result.
 - `correctedPitchHz`: the candidate of the current valid frame (harmonic-corrected when correction applies); `0` on frames that are not valid observations.
-- `displayStablePitchHz`: GUI/debug pitch only; follows `correctionInputPitchHz` with log smoothing `0.2`, `0` when the tracker is idle. No decision reads it.
-- `correctionInputPitchHz`: the confirmed pitch from the tracker, used for the harmony ratio, the PSOLA period and the Classic window. Set directly on the first valid frame of a run, then log-smoothed `0.7` per valid frame. There is no median.
+- `correctionInputPitchHz`: the confirmed pitch from the tracker, used for the harmony ratio, the PSOLA period and the Lead Tune window length. Set directly on the first valid frame of a run, then log-smoothed `0.7` per valid frame. There is no median.
 - `tunePitchHz`: the candidate of the current valid frame with no smoothing, used only by the Lead Tune (Retune) path so the tuner snaps directly; `0` otherwise.
 - `confidence`: `1 - min d'` over the search range.
 - `voiced`: the periodic state (axis A) and a confirmed pitch (tracker not idle). The PSOLA gate and Lead Tune read it.
-- `periodic`, `trackState`: the axis A state and the tracker state (`0` idle, `1` tracking, `2` holding).
+- `periodic`, `trackState`: the axis A state and the tracker state (`TrackState` in PitchState.h; the replay log writes `0` idle, `1` tracking, `2` holding).
 - `selectedDipValue`, `dPrimeAtHalf`, `dPrimeAtDouble`, `dPrimeAtTriple`, `dPrimeAtPrevious`: diagnostics only. `d'` at the chosen lag, and the lowest `d'` within ±3% of half, twice and three times that lag and of the confirmed pitch's lag (`-1` outside the computed range).
-- `ratioSmoothingCoefficient`: current per-voice pitch-ratio smoothing coefficient.
 
-Compatibility aliases:
+Representative-voice diagnostics (observation only, does not affect DSP behavior):
 
-- `stablePitchHz`: display stable pitch alias.
-- `harmonyPitchHz`: correction input pitch alias.
-
-D1 low-pitch diagnostics (observation only, does not affect DSP behavior):
-
-- `windowPitchHz`: smoothed pitch used for grain/window length calculation.
-- `representativeVoiceMidiNote`: MIDI note of the lowest-target active voice, or `-1` if none.
-- `representativeGrainWindowSamples`: that voice's current grain window length in samples.
-- `representativePitchRatioRaw` / `representativePitchRatioClamped`: that voice's target-to-input pitch ratio before the clamp, and the ratio the active engine actually uses (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11).
-- `outputPeriodToWindowRatio`: `(sampleRate / targetHz) / grainWindowSamples` for the representative voice; values approaching or exceeding `1.0` indicate the output period no longer fits inside the grain window.
-- `ratioClampHitCount`: cumulative count of active-voice pitch ratios that fall outside the active engine's range before clamping (Classic `0.25-8.0`, High Quality `1/16-8.0`; since 0.6.11). Resets on Panic and on engine reset.
-- `wetZeroCrossingHz` / `wetZeroCrossingCentsDeviation`: lightweight zero-crossing frequency estimate of the representative voice's wet output and its cents deviation from that voice's MIDI target. Accurate for the sine-wave self test; not reliable for real vocal input.
+- `representativePitchRatioRaw` / `representativePitchRatioClamped`: for the lowest-note active voice (`0` when none), the target-to-input pitch ratio before the clamp, and the ratio the PSOLA bank actually uses (`1/16-8.0`).
+- `ratioClampHitCount`: cumulative count of active-voice pitch ratios that fall outside the PSOLA range `1/16-8.0` before clamping. Counts since `prepareToPlay()`; Panic and host `reset()` keep it.
 
 Character diagnostics:
 
 - `characterAmountRaw`: APVTS Character Amount value.
 - `characterAmountSmoothed`: processor-smoothed Character Amount value.
-- `characterDeltaRms`: per-block RMS difference between clean shifted harmony and Character-processed harmony.
-- `characterDeltaPeak`: per-block peak difference between clean shifted harmony and Character-processed harmony.
-- `characterDeltaRatioDb`: dB ratio between Character delta RMS and Character input RMS.
 
 ## Pitch Detector
 
 - Algorithm: YIN-style difference function with CMNDF.
 - Analysis rate: at host rates of 88.2 kHz and above the detector decimates its input copy by the smallest power of two that brings the rate below 80 kHz. The factor is 1 at 44.1/48/64 kHz, 2 at 88.2/96, 4 at 176.4/192 and 8 at 352.8/384. Before decimation an anti-alias low-pass is applied: 4th-order Butterworth at 0.25 x the analysis rate (12 kHz at 96 kHz), double-precision state. The frame, hop, lag range and every detector constant count analysis-rate samples, so they behave as at 44.1/48 kHz; at 96 kHz the frame lasts 42.7 ms and analyses come every 10.7 ms. The 100 ms hold counts host samples. At 44.1/48 kHz nothing is decimated.
-- Detector input: the mono input passes through a detector-only high-pass before the YIN ring buffer: 4th-order Butterworth at `120 Hz` (two biquads, Q `0.5411961` and `1.3065630`, double-precision state). The PSOLA, Classic, dry, Lead Tune and output paths never see this filter. It thins a bass fundamental (E2-G#2 lies at -6 to -14 dB), which otherwise makes the mixture periodic at twice the voice period.
+- Detector input: the mono input passes through a detector-only high-pass before the YIN ring buffer: 4th-order Butterworth at `120 Hz` (two biquads, Q `0.5411961` and `1.3065630`, double-precision state). The PSOLA, dry, Lead Tune and output paths never see this filter. It thins a bass fundamental (E2-G#2 lies at -6 to -14 dB), which otherwise makes the mixture periodic at twice the voice period.
 - RMS gate: `-45 dBFS`, computed on an unfiltered copy of the same 2048 samples, so the high-pass does not gate low voices.
 - Decision rule (CMNDF `d'`, search lags `floor(fa/900) .. ceil(fa/80)` at the analysis rate `fa`):
   - Voiced/confidence: `confidence = 1 - min d'` over the search range; voiced needs `confidence >= 0.75` (deepest dip below `0.25`).
   - Period (the continuity rule, since 0.7.1), in two steps:
-    1. First-dip step: the first dip below `candidateThreshold = 0.30`, descended to its local minimum. Without one, the fallback is the global minimum, preferring the shorter lag within `0.02`, and step 2 does not run.
+    1. First-dip step: the first dip below `candidateThreshold = 0.30`, descended to its local minimum. Without one, the fallback is the global minimum, preferring the shorter lag within `0.02`. Step 2 runs on fallback frames too, as in K0 and K1: with no dip below 0.30 the leave check cannot fire, and k is kept only through the `continuityStayThreshold` branch. This keeps a weak frame inside a note on the voice instead of on the deepest dip, which is often 2T.
     2. Continuity step: the detector keeps L, the lag it took on the last valid frame. L is cleared when the tracker returns to idle (`clearTracking`, `reset`), not on every invalid frame.
        - It finds k, the deepest local minimum of d' within +-80 cents of L (`repeatedRawCents`).
        - It takes k if d'(k) < 0.30, or if d'(k) < `continuityStayThreshold = 0.45` and d'(k) <= 20 x (deepest + 0.003).
@@ -513,7 +530,7 @@ Character diagnostics:
       - 2 single frames over 8 live-band backgrounds.
     - Errors at a note's start remain: if the first valid frames are wrong, L holds the wrong lag.
   - The two thresholds are separate since 0.6.5. `0.30` is the largest value that kept synthetic low male vowels (E2-E3) free of too-high errors.
-- Difference function `d(tau) = sum_{j=0}^{2047-tau} (x[j] - x[j+tau])^2` for `tau = 1 .. maxLag + 1` (553 at 44.1 kHz) is computed by a kernel (`Source/YinDifference.cpp`). All three compute the same formula and differ only in rounding:
+- Difference function `d(tau) = sum_{j=0}^{2047-tau} (x[j] - x[j+tau])^2` for `tau = 1 .. maxLag + 1` (553 at 44.1 kHz) is computed by a kernel (`Source/DSP/Detector/YinDifference.cpp`). All three compute the same formula and differ only in rounding:
   - `simd`: SSE2, four lanes and four accumulators in a fixed order, so results are deterministic. About 7x faster than `reference`.
   - `reference`: the scalar loop of 0.6.2 and earlier, kept bit-identical; it is the test oracle and the fallback without SSE2.
   - `fft` (default since 0.6.4, chosen by blind listening against `simd`): autocorrelation by a zero-padded 4096-point real FFT, combined with double-precision prefix sums of the squared samples; negative results from cancellation are clamped to 0. It allocates in `prepare()` only.
@@ -539,18 +556,18 @@ Character diagnostics:
   - Axis B, tracker (drives the pitch): states idle, tracking and holding. A valid observation from idle or holding sets the confirmed pitch directly to the candidate; while tracking it is log-smoothed `0.7`. A frame that is not a valid observation moves tracking to holding: the confirmed pitch is kept and the continuity history (harmonic-correction reference and counters) is cleared. 100 ms (host samples) after the last valid observation the tracker returns to idle and clears the confirmed pitch, the display pitch and all history.
   - `voiced` = periodic and not idle. Frames between `0.55` and `0.75` under `hysteresis` keep the gate open on the held pitch; they never update it.
   - Harmonic correction (default on): candidates raw, raw/2, raw/3, raw*2, raw*3 inside the range; the one nearest to the reference in cents is used if it is not raw, lies within 120 cents of the reference, and the same choice repeats on 2 frames. Not applied when raw is more than 350 cents from the reference at confidence >= 0.9 (a new note), or after 3 frames of raw within 80 cents at confidence >= 0.9. The reference is the raw pitch of the latest frame that agreed within 80 cents with the previous frame, both with no correction proposed, in the current unbroken run of valid frames. Frames with a correction proposed (confirmed or waiting) never update it, so a correction never supports itself and a single wrong frame at the start of a run cannot become the reference; the first two frames of a run are never corrected.
-  - Gate rule and harmonic correction are process-wide settings for comparisons (`setDetectorGateMode`, `setDetectorHarmonicCorrection`; `VoxChordReplay --gate`, `--harmonic-correction`). They are not user parameters.
-  - Test-only process-wide settings, set only by `VoxChordReplay` (never by the plugin; they do not change any choice the detector makes):
-    - `setDetectorFrameLogging` (`--log-frames`), read in `prepare()`: each analysis frame records its RMS, gate, both lags and values (selected, deepest), whether the fallback was used, and the first 24 local minima of d' below 0.6 (parabolic lag and value) with their total count. Read on the processing thread through `getDetectorFrameDiagnostics()` (no atomics). The harness writes `<run>_frames.csv`.
-    - `setDipProbeTrack` (`--probe-track`, `--probe-hz`, `--probe-from-clean`): a reference pitch per host block; logged frames also record the lowest d' near 1/3, 1/2, 2/3, 1, 3/2, 2 and 3 times its period.
-    - `setPitchOverrideTrack` (`--pitch-track`): one pitch (and optionally a voiced flag) per host block replaces the detected pitch after `processBlock()`, to test the rest of the chain with a known pitch. The detector still runs.
-    - `setDetectorWhitening` (`--whitening off|flat|cut`), read in `prepare()`. When it is not `off`, every analysis frame also computes a whitened d' (d'w) in `WhitenedPeriodicity`; the frame log records the lowest d'w within +-3% of each logged dip and of the 7 probe positions (31 extra `frames.csv` columns, written only when whitening is on). No detector decision reads d'w.
+  - Gate rule and harmonic correction are test settings for comparisons (`DetectorSettings::gateMode`, `DetectorSettings::harmonicCorrection`; `VoxChordReplay --gate`, `--harmonic-correction`). They are not user parameters.
+  - Test-only settings in `EngineTestSettings`, set only by `VoxChordReplay` (never by the plugin; they do not change any choice the detector makes):
+    - `DetectorSettings::frameLogging` (`--log-frames`), read in `prepare()`: each analysis frame records its RMS, gate, both lags and values (selected, deepest), whether the fallback was used, and the first 24 local minima of d' below 0.6 (parabolic lag and value) with their total count. Read on the processing thread through `getDetectorFrameDiagnostics()` (no atomics). The harness writes `<run>_frames.csv`.
+    - `dipProbeHz` (`--probe-track`, `--probe-hz`, `--probe-from-clean`): a reference pitch per host block; logged frames also record the lowest d' near 1/3, 1/2, 2/3, 1, 3/2, 2 and 3 times its period.
+    - `pitchOverrideHz` (`--pitch-track`): one pitch (and optionally a voiced flag) per host block replaces the detected pitch after `processBlock()`, to test the rest of the chain with a known pitch. The detector still runs.
+    - `DetectorSettings::whitening` (`--whitening off|flat|cut`), read in `prepare()`. When it is not `off`, every analysis frame also computes a whitened d' (d'w) in `WhitenedPeriodicity`; the frame log records the lowest d'w within +-3% of each logged dip and of the 7 probe positions (31 extra `frames.csv` columns, written only when whitening is on). No detector decision reads d'w.
       - Computation: Hann window, 4096-point FFT (2x zero padding), Klapuri 2006's 30 triangular bands (c_b = 229 (10^((b+1)/21.4) - 1) Hz), a gain per band on the power spectrum (interpolated between band centres), IFFT, division by the window's autocorrelation, then the detector's CMNDF formula.
       - `cut`: a band holding more than 10% of the total band power is attenuated so that its excess over 10% shrinks to the power 0.33 in dB; no band is raised. `flat`: every gain is 1 (a scale check).
-  - `setDetectorPeriodRule` (`VoxChordReplay --period-rule first|ratio|continuity`), read in `prepare()`, is the one test setting that changes the detector's choice. The plugin never sets it and always uses the default, `continuity` (see Period above).
+  - `DetectorSettings::periodRule` (`VoxChordReplay --period-rule first|ratio|continuity`), read in `prepare()`, is the one test setting that changes the detector's choice. The plugin never sets it and always uses the default, `continuity` (see Period above).
     - `first` is step 1 alone, the plugin's rule up to 0.7.0. The harness also accepts its old name `current`.
     - `ratio` takes the first d' dip below 0.30 that is also at most 20 x (deepest + 0.003).
-- Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (80-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
+- Debug self-test (`runPitchDetectorSelfTest`) runs two passes: the original 12-frequency pass (100-880 Hz) with harmonic correction OFF, and a low-frequency pass (`50/60/65/70/80/90/100/110/130 Hz`) with harmonic correction ON to observe correction activation near the detection floor.
 
 ## Harmony DSP
 
@@ -570,7 +587,7 @@ Wet rendering:
 - Active MIDI notes determine target notes.
 - `pitchRatio = targetMidiHz / correctionInputPitchHz`.
 - If no valid correction input pitch is available, pitch ratio falls back to `1.0`.
-- Pitch ratio is clamped once per engine: Classic `0.25-8.0`, High Quality `1/16-8.0` (since 0.6.11; see Engine Modes).
+- The harmony pitch ratio is clamped once, to the PSOLA range `1/16-8.0` (see Engine Modes). The tuned lead's window shifter clamps its ratio to `0.25-8.0`.
 
 Pitch shifter:
 
@@ -680,7 +697,7 @@ MIDI:
 
 - Active MIDI note names.
 - Display-only mini keyboard covering MIDI notes 36-84, labelled C1 to C5 in the UI (JUCE naming with middle C as C3). In Release builds the keyboard fills the remaining height of the MIDI card.
-- Debug builds only: MIDI delivery counters below the keyboard (VST3 routing diagnostics) and the D1 pitch readout above it. Release builds show neither.
+- Debug builds only: MIDI delivery counters below the keyboard (VST3 routing diagnostics) and the pitch readout above it. Release builds show neither.
 
 Level:
 
@@ -695,7 +712,7 @@ Debug display:
 - Release subtitle uses `Stolon v<version>`.
 - Pitch self-test summary and detailed pitch runtime fields are hidden by default.
 - Character and pitch diagnostic code remains available for future debugging.
-- D1 low-pitch diagnostics (`pitchDebugLabel`, Debug-only) are shown in the band above the mini keyboard in the MIDI area, at a legible font. The readout front-loads the key shifter indicators — pitch ratio raw/clamped, output-period-to-window ratio (Per/Win), and wet zero-crossing frequency/cents deviation — followed by representative voice note, grain window length, and ratio clamp hit count. In Release builds this band is empty (the readout is not shown and takes no MIDI counters space).
+- The pitch readout (`pitchDebugLabel`, Debug-only) is shown in the band above the mini keyboard in the MIDI area: the Lead Tune state. In Release builds this band is empty.
 
 ## Real-Time Safety Rules
 
@@ -711,7 +728,7 @@ Debug display:
 
 - Pitch detection quality remains experimental for real vocal material.
 - `Retune` (`tune` parameter) is functional (Lead Tune snap speed) and defaults to `1.00`; by design it has no on-screen knob and is reachable via host automation only.
-- Debug MIDI counters and the D1 pitch readout are Debug-only; Release builds show neither.
+- Debug MIDI counters and the pitch readout are Debug-only; Release builds show neither.
 - Pitch shifter is lightweight and low-latency oriented, not high-quality offline pitch shifting.
 - Standalone device settings persistence has not been implemented as a VoxChord-specific feature.
 - No internal reverb, delay, preset browser, scale/chord detection, or AI voice conversion is implemented.
@@ -730,7 +747,7 @@ When editing source code:
 
 `VoxChordProcessorTests` links the actual shared plugin processor. Run through CTest (`ctest --test-dir build -C Debug --output-on-failure`, and likewise Release).
 
-Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. Input routing is checked per format: with a signal on ch1 only, a VST3-type processor stays silent for Input 2 and Auto, a Standalone-type processor passes it for Input 2 and Auto, and `inputSource` is the only non-automatable parameter. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. The YIN kernels are checked against `reference` on six frames (noise, harmonic tones at 96/220/880 Hz, a quiet tone, silence) and three lag ranges: each kernel must match within 1e-4 of the mean difference and write nothing above `maxTau`. The default must be `fft`, and in MSVC Debug the `fft` kernel's audio callback must make no CRT heap operations.
+Coverage includes short/oversized/zero callbacks, in-block Note On/Off timing, Panic/controller/velocity-zero handling, voice limits, reset/reprepare, out-of-range sample rates (0, NaN, 4 kHz, 1 MHz stay silent and recover on a valid prepare), NaN/Inf audio rejection, APVTS state round trips, and mono/stereo at 44.1/48/96/192 kHz with both engines and extreme MIDI notes. Input routing is checked per format: with a signal on ch1 only, a VST3-type processor stays silent for Input 2 and Auto, a Standalone-type processor passes it for Input 2 and Auto, and `inputSource` is the only non-automatable parameter. MSVC Debug additionally watches the current thread's CRT heap during an audio callback containing long SysEx and timed MIDI. The YIN kernels are checked against `reference` on six frames (noise, harmonic tones at 96/220/880 Hz, a quiet tone, silence) and three lag ranges: each kernel must match within 1e-4 of the mean difference and write nothing above `maxTau`. The default must be `fft`, and in MSVC Debug the `fft` kernel's audio callback must make no CRT heap operations.
 
 PSOLA analysis marks are checked on synthetic voices, at 44.1 and 48 kHz:
 
@@ -741,6 +758,7 @@ PSOLA analysis marks are checked on synthetic voices, at 44.1 and 48 kHz:
 - Pass conditions:
   - With the default (correlation) rule, every signal keeps marks more than 0.1 period off the prediction at 2% or less.
   - With the strongest-peak rule, at least 10 signals exceed 2%, so the test sees the fault.
+- After 60 s of silence, and after `reset()` and 5 s of silence, the first voiced block (512 samples of 220 Hz at 48 kHz) finalizes at most 4 marks.
 
 These checks do not replace DAW integration tests or listening with a real microphone.
 ## 0.6.0 input-loss recovery

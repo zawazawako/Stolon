@@ -6,27 +6,14 @@
 
 namespace electronica
 {
-// Caption plus dropdown. The box is exposed so a product can drive it by hand
-// where an APVTS attachment is not appropriate (for example a continuous
-// parameter presented as a few named settings).
+// 上に名前の付いたドロップダウン。選択肢が環境で変わるものだけに使い、ほかは ChoiceCells で全部並べる
 class ParameterComboBox final : public juce::Component
 {
 public:
-    enum class CaptionPlacement { above, left };
-
-    explicit ParameterComboBox (const juce::String& caption,
-                                CaptionPlacement placement = CaptionPlacement::above)
-        : captionPlacement (placement)
+    explicit ParameterComboBox (const juce::String& caption)
+        : captionText (caption), captionFont (type::regular (12.0f))
     {
-        const auto& c = palette();
-
-        captionLabel.setText (caption, juce::dontSendNotification);
-        captionLabel.setJustificationType (placement == CaptionPlacement::above
-                                               ? juce::Justification::centred
-                                               : juce::Justification::centredLeft);
-        captionLabel.setFont (type::caption());
-        captionLabel.setColour (juce::Label::textColourId, c.textSecondary);
-        addAndMakeVisible (captionLabel);
+        comboBox.setTitle (caption);
         addAndMakeVisible (comboBox);
     }
 
@@ -37,40 +24,26 @@ public:
 
     juce::ComboBox& box() noexcept { return comboBox; }
 
-    void setBoxWidth (int width) { boxWidth = width; resized(); }
-    void setCaptionWidth (int width) { captionWidth = width; resized(); }
-
-    void resized() override
+    // 左端 x、名前の行の上端 y、幅で配置する。y の意味は ParameterSlider と同じ
+    void placeAt (int x, int y, int width)
     {
-        auto area = getLocalBounds();
+        setBounds (x, y + 7 - captionBaseline, width, captionBaseline + 4 + Metrics::fieldHeight);
+        comboBox.setBounds (getLocalBounds().removeFromBottom (Metrics::fieldHeight));
+    }
 
-        if (captionPlacement == CaptionPlacement::above)
-        {
-            captionLabel.setBounds (area.removeFromTop (Metrics::captionHeight));
-            const auto width = boxWidth > 0 ? juce::jmin (boxWidth, area.getWidth()) : area.getWidth();
-            comboBox.setBounds (area.withSizeKeepingCentre (width, Metrics::controlHeight));
-        }
-        else
-        {
-            // Caption and box are one row, centred together: a left-aligned
-            // pair reads as off-centre inside a panel that is otherwise
-            // symmetrical.
-            const auto width = boxWidth > 0 ? juce::jmin (boxWidth, juce::jmax (0, area.getWidth() - captionWidth))
-                                            : area.getWidth() - captionWidth;
-            auto row = area.withSizeKeepingCentre (juce::jmin (area.getWidth(), captionWidth + width),
-                                                   area.getHeight());
-            captionLabel.setBounds (row.removeFromLeft (captionWidth));
-            comboBox.setBounds (row.withSizeKeepingCentre (row.getWidth(), Metrics::controlHeight));
-        }
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (palette().sub);
+        type::draw (g, captionFont, captionText, 0.0f, captionBaseline);
     }
 
 private:
-    juce::Label captionLabel;
+    static constexpr int captionBaseline = 15;
+
+    juce::String captionText;
+    juce::Font captionFont;
     juce::ComboBox comboBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> attachment;
-    CaptionPlacement captionPlacement;
-    int boxWidth = 0;
-    int captionWidth = 46;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParameterComboBox)
 };

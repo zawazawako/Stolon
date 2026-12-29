@@ -1,6 +1,6 @@
-#include "../Source/PluginProcessor.h"
-#include "../Source/PsolaShifter.h"
-#include "../Source/YinDifference.h"
+#include "PluginProcessor.h"
+#include "DSP/Shifter/PsolaShifter.h"
+#include "DSP/Detector/YinDifference.h"
 #include "SyntheticSignals.h"
 
 #include <array>
@@ -34,9 +34,11 @@ void setParameter (VoxChordAudioProcessor& processor, const char* id, float valu
 }
 
 std::unique_ptr<VoxChordAudioProcessor> makeProcessor (int blockSize, bool highQuality = true,
-                                                      double sampleRate = 44100.0)
+                                                      double sampleRate = 44100.0,
+                                                      const voxchord::EngineTestSettings& testSettings = {})
 {
     auto processor = std::make_unique<VoxChordAudioProcessor>();
+    processor->setEngineTestSettings (testSettings);
     setParameter (*processor, "dryWet", 1.0f);
     setParameter (*processor, "psolaEnabled", highQuality ? 1.0f : 0.0f);
     processor->prepareToPlay (sampleRate, blockSize);
@@ -447,14 +449,13 @@ void yinKernels()
         check (boundsOk, label.c_str());
     }
 
-    check (getYinKernel() == YinKernel::fft, "yin kernel: default is fft");
+    check (DetectorSettings{}.yinKernel == YinKernel::fft, "yin kernel: default is fft");
 
 #if defined (_MSC_VER) && defined (_DEBUG)
     // The fft kernel allocates in prepare() only; the audio callback must not.
-    const auto previousKernel = getYinKernel();
-    setYinKernel (YinKernel::fft);
-    auto processor = makeProcessor (64);
-    setYinKernel (previousKernel);
+    EngineTestSettings fftSettings;
+    fftSettings.detector.yinKernel = YinKernel::fft;
+    auto processor = makeProcessor (64, true, 44100.0, fftSettings);
     juce::AudioBuffer<float> audio (2, 257);
     juce::MidiBuffer midi;
     midi.addEvent (juce::MidiMessage::noteOn (1, 64, 0.8f), 0);
@@ -487,10 +488,11 @@ std::vector<float> makeSine (double f0, int length, double sampleRate, double rm
     return normalisedRms (std::move (signal), rms);
 }
 
-voxchord::PitchState runDetector (const std::vector<float>& signal, double sampleRate)
+voxchord::PitchState runDetector (const std::vector<float>& signal, double sampleRate,
+                                 const voxchord::EngineTestSettings& testSettings = {})
 {
     constexpr int blockSize = 128;
-    auto processor = makeProcessor (blockSize, true, sampleRate);
+    auto processor = makeProcessor (blockSize, true, sampleRate, testSettings);
     juce::AudioBuffer<float> audio (2, blockSize);
     juce::MidiBuffer midi;
     for (size_t offset = 0; offset + blockSize <= signal.size(); offset += blockSize)
@@ -549,7 +551,7 @@ void detectorChecksAtRate (double rate)
     {
         const auto state = runDetector (makeVowel (f0, *vowel, length, rate, 0.1), rate);
         const auto label = std::string ("detector: low male vowel ") + name + " detected, voiced" + rateTag;
-        check (state.voiced && pitchWithin (state.rawPitchHz, f0, 50.0), label.c_str());
+        check (state.voiced && pitchWithin (state.diagnostics.rawPitchHz, f0, 50.0), label.c_str());
     }
 
     // A bass one octave below at the voice's RMS makes the mixture truly periodic at 2T.
@@ -563,7 +565,7 @@ void detectorChecksAtRate (double rate)
             mix[i] += bass[i];
         const auto state = runDetector (mix, rate);
         const auto label = "detector: voice " + std::to_string (static_cast<int> (voiceHz)) + " Hz over a bass an octave below is the voice" + rateTag;
-        check (pitchWithin (state.rawPitchHz, voiceHz, 50.0), label.c_str());
+        check (pitchWithin (state.diagnostics.rawPitchHz, voiceHz, 50.0), label.c_str());
     }
 
     // A fundamental that fades after a clean start keeps its pitch (the continuity rule, since
@@ -572,16 +574,15 @@ void detectorChecksAtRate (double rate)
     for (const auto f0 : { 196.0, 262.0 })
     {
         const auto signal = makeWeakFundamentalAfterOnset (f0, length, rate, 0.1);
-        const auto pluginRule = voxchord::getDetectorPeriodRule();
-        voxchord::setDetectorPeriodRule (voxchord::DetectorPeriodRule::firstBelowThreshold);
-        const auto first = runDetector (signal, rate);
-        voxchord::setDetectorPeriodRule (pluginRule);
+        voxchord::EngineTestSettings firstDip;
+        firstDip.detector.periodRule = voxchord::DetectorPeriodRule::firstBelowThreshold;
+        const auto first = runDetector (signal, rate, firstDip);
         const auto state = runDetector (signal, rate);
         const auto name = std::to_string (static_cast<int> (f0)) + " Hz";
         const auto premise = "detector: premise, the first-dip rule reads a faded fundamental " + name + " 3x up" + rateTag;
-        check (pitchWithin (first.rawPitchHz, 3.0 * f0, 50.0), premise.c_str());
+        check (pitchWithin (first.diagnostics.rawPitchHz, 3.0 * f0, 50.0), premise.c_str());
         const auto label = "detector: a fundamental " + name + " that fades after a clean start keeps its pitch" + rateTag;
-        check (state.voiced && pitchWithin (state.rawPitchHz, f0, 50.0), label.c_str());
+        check (state.voiced && pitchWithin (state.diagnostics.rawPitchHz, f0, 50.0), label.c_str());
     }
 
     // The RMS gate reads the unfiltered input: an 85 Hz tone at -40 dBFS RMS (about -52 dB after
@@ -589,7 +590,7 @@ void detectorChecksAtRate (double rate)
     {
         const auto state = runDetector (makeSine (85.0, length, rate, 0.01), rate);
         const auto label = "detector: RMS gate uses the unfiltered input (85 Hz at -40 dBFS stays voiced)" + rateTag;
-        check (state.voiced && pitchWithin (state.rawPitchHz, 85.0, 50.0), label.c_str());
+        check (state.voiced && pitchWithin (state.diagnostics.rawPitchHz, 85.0, 50.0), label.c_str());
     }
 
     // The 0.1.11 self-test frequencies.
@@ -597,19 +598,28 @@ void detectorChecksAtRate (double rate)
     for (const auto f0 : { 100.0, 150.0, 220.0, 261.63, 329.63, 440.0, 523.25, 600.0, 659.25, 700.0, 800.0, 880.0 })
     {
         const auto state = runDetector (makeSine (f0, length, rate, 0.14), rate);
-        if (! pitchWithin (state.rawPitchHz, f0, 20.0))
+        if (! pitchWithin (state.diagnostics.rawPitchHz, f0, 20.0))
         {
-            std::printf ("  sine %.2f Hz -> raw %.2f Hz\n", f0, static_cast<double> (state.rawPitchHz));
+            std::printf ("  sine %.2f Hz -> raw %.2f Hz\n", f0, static_cast<double> (state.diagnostics.rawPitchHz));
             sinesOk = false;
         }
     }
     const auto label = "detector: sines 100-880 Hz within 20 cents" + rateTag;
     check (sinesOk, label.c_str());
+
+    // Just under the 900 Hz ceiling. At a 44.1 kHz analysis rate the period (49.27 samples) puts
+    // the integer dip on minLag (49); the parabolic step must use the real d' at minLag - 1.
+    // With the old clamp it read d'(minLag) twice, moved the lag to 48.5 and gave 909 Hz.
+    {
+        const auto state = runDetector (makeSine (895.0, length, rate, 0.14), rate);
+        const auto edgeLabel = "detector: 895 Hz sine at the lag floor stays voiced within 20 cents" + rateTag;
+        check (state.voiced && pitchWithin (state.diagnostics.rawPitchHz, 895.0, 20.0), edgeLabel.c_str());
+    }
 }
 
 void detectorRobustness()
 {
-    check (voxchord::getDetectorPeriodRule() == voxchord::DetectorPeriodRule::continuity,
+    check (voxchord::DetectorSettings{}.periodRule == voxchord::DetectorPeriodRule::continuity,
            "detector: default period rule is continuity (since 0.7.1)");
     for (const auto rate : { 44100.0, 88200.0, 96000.0, 192000.0 })
         detectorChecksAtRate (rate);
@@ -668,10 +678,11 @@ std::vector<float> makeVowelSequence (const std::vector<std::pair<double, double
 }
 
 // The detector state after every 128-sample block.
-std::vector<voxchord::PitchState> runDetectorTrace (const std::vector<float>& signal, double sampleRate)
+std::vector<voxchord::PitchState> runDetectorTrace (const std::vector<float>& signal, double sampleRate,
+                                                   const voxchord::EngineTestSettings& testSettings = {})
 {
     constexpr int blockSize = 128;
-    auto processor = makeProcessor (blockSize, true, sampleRate);
+    auto processor = makeProcessor (blockSize, true, sampleRate, testSettings);
     juce::AudioBuffer<float> audio (2, blockSize);
     juce::MidiBuffer midi;
     std::vector<voxchord::PitchState> trace;
@@ -750,7 +761,7 @@ void trackerChecks()
             const auto t = static_cast<double> (b + 1) * blockSeconds;
             if (t <= 0.6 || t > 0.95)
                 continue;
-            if (trace[b].confidence >= 0.75f && ! trace[b].voiced)
+            if (trace[b].diagnostics.confidence >= 0.75f && ! trace[b].voiced)
                 ++drops;
             if (reachedAt < 0.0 && pitchWithin (trace[b].correctionInputPitchHz, to, 50.0))
                 reachedAt = t - 0.6;
@@ -771,9 +782,9 @@ void trackerChecks()
         for (size_t b = 0; b < trace.size(); ++b)
         {
             const auto t = static_cast<double> (b + 1) * blockSeconds;
-            if (t > 0.5 && t < 0.75 && trace[b].trackState == 0 && trace[b].correctionInputPitchHz <= 0.0f)
+            if (t > 0.5 && t < 0.75 && trace[b].trackState == voxchord::TrackState::idle && trace[b].correctionInputPitchHz <= 0.0f)
                 wentIdle = true;
-            if (t >= 0.75 && trace[b].trackState == 1)
+            if (t >= 0.75 && trace[b].trackState == voxchord::TrackState::tracking)
             {
                 firstTracked = trace[b].correctionInputPitchHz;
                 break;
@@ -794,10 +805,9 @@ void trackerChecks()
     // which must drop the gate in the bursts; otherwise the signal no longer tests anything.
     {
         const auto signal = makeVowelWithNoiseBursts (rate);
-        const auto pluginGate = voxchord::getDetectorGateMode();
-        voxchord::setDetectorGateMode (voxchord::DetectorGateMode::single);
-        const auto singleTrace = runDetectorTrace (signal, rate);
-        voxchord::setDetectorGateMode (pluginGate);
+        voxchord::EngineTestSettings singleGate;
+        singleGate.detector.gateMode = voxchord::DetectorGateMode::single;
+        const auto singleTrace = runDetectorTrace (signal, rate, singleGate);
         const auto trace = runDetectorTrace (signal, rate);
 
         auto singleDrops = 0, drops = 0, wrong = 0, zoneBlocks = 0, belowZone = 0;
@@ -811,9 +821,9 @@ void trackerChecks()
                 drops += trace[b].voiced ? 0 : 1;
                 if (trace[b].voiced && ! pitchWithin (trace[b].correctionInputPitchHz, 220.0, 50.0))
                     ++wrong;
-                if (trace[b].confidence >= 0.55f && trace[b].confidence < 0.75f)
+                if (trace[b].diagnostics.confidence >= 0.55f && trace[b].diagnostics.confidence < 0.75f)
                     ++zoneBlocks;
-                if (trace[b].confidence < 0.55f)
+                if (trace[b].diagnostics.confidence < 0.55f)
                     ++belowZone;
             }
             if (closedAt < 0.0 && t > noiseOnlyStart && ! trace[b].voiced)
@@ -829,7 +839,7 @@ void trackerChecks()
                "tracker: noise alone after the vowel closes the hysteresis gate within 60 ms");
     }
 
-    check (voxchord::getDetectorGateMode() == voxchord::DetectorGateMode::hysteresis && voxchord::getDetectorHarmonicCorrection(),
+    check (voxchord::DetectorSettings{}.gateMode == voxchord::DetectorGateMode::hysteresis && voxchord::DetectorSettings{}.harmonicCorrection,
            "tracker: defaults are hysteresis gate (since 0.7.2) and harmonic correction on");
 }
 
@@ -871,10 +881,12 @@ std::vector<float> makeHarmonicTone (double f0, const std::vector<double>& level
 // --- Lead Tune note hysteresis (0.7.3; TESTLOG 2026-12-06, blind A/B)
 
 // The processor state after every 128-sample block, with Lead Tune on.
-std::vector<voxchord::PitchState> runLeadTrace (const std::vector<float>& signal, double sampleRate)
+std::vector<voxchord::PitchState> runLeadTrace (const std::vector<float>& signal, double sampleRate,
+                                               const voxchord::EngineTestSettings& testSettings = {})
 {
     constexpr int blockSize = 128;
     auto processor = std::make_unique<VoxChordAudioProcessor>();
+    processor->setEngineTestSettings (testSettings);
     setParameter (*processor, "leadTuneEnabled", 1.0f);
     processor->prepareToPlay (sampleRate, blockSize);
     juce::AudioBuffer<float> audio (2, blockSize);
@@ -903,8 +915,8 @@ std::vector<std::pair<double, int>> leadNotes (const std::vector<voxchord::Pitch
     for (size_t b = 0; b < trace.size(); ++b)
     {
         const auto t = static_cast<double> (b + 1) * 128.0 / 48000.0;
-        if (t >= fromSeconds && trace[b].leadTargetHz > 0.0f)
-            notes.emplace_back (t, midiNoteOf (trace[b].leadTargetHz));
+        if (t >= fromSeconds && trace[b].diagnostics.leadTargetHz > 0.0f)
+            notes.emplace_back (t, midiNoteOf (trace[b].diagnostics.leadTargetHz));
     }
     return notes;
 }
@@ -912,15 +924,14 @@ std::vector<std::pair<double, int>> leadNotes (const std::vector<voxchord::Pitch
 void leadTuneChecks()
 {
     const auto rate = 48000.0;
-    const auto pluginHysteresis = voxchord::getLeadNoteHysteresisCents();
+    const auto pluginHysteresis = voxchord::EngineTestSettings{}.leadNoteHysteresisCents;
     check (pluginHysteresis == 20.0f, "lead tune: the default note hysteresis is 20 cents (since 0.7.3)");
 
     const auto runWithHysteresis = [&] (const std::vector<float>& signal, float cents)
     {
-        voxchord::setLeadNoteHysteresisCents (cents);
-        auto trace = runLeadTrace (signal, rate);
-        voxchord::setLeadNoteHysteresisCents (pluginHysteresis);
-        return trace;
+        voxchord::EngineTestSettings settings;
+        settings.leadNoteHysteresisCents = cents;
+        return runLeadTrace (signal, rate, settings);
     };
     const auto changes = [] (const std::vector<std::pair<double, int>>& notes)
     {
@@ -991,7 +1002,7 @@ void harmonicEvidenceChecks()
             for (size_t b = 0; b < trace.size(); ++b)
             {
                 const auto t = static_cast<double> (b + 1) * blockSeconds;
-                if (t < 0.2 || t > 1.3 || trace[b].confidence < 0.75f)
+                if (t < 0.2 || t > 1.3 || trace[b].diagnostics.confidence < 0.75f)
                     continue;
                 ++frames;
                 if (pitchWithin (trace[b].correctionInputPitchHz, f0, 50.0))
@@ -1089,7 +1100,7 @@ HarmonyResult harmonyPitchFor (bool highQuality, double rate, double inputHz, in
     HarmonyResult result;
     result.pitchHz = outputPitchHz (std::vector<float> (output.begin() + static_cast<std::ptrdiff_t> (from),
                                                         output.begin() + static_cast<std::ptrdiff_t> (to)), rate);
-    result.ratioUsed = processor->getPitchState().representativePitchRatioClamped;
+    result.ratioUsed = processor->getPitchState().diagnostics.representativePitchRatioClamped;
     return result;
 }
 
@@ -1195,12 +1206,12 @@ std::vector<float> makeSyntheticVowel (double f0, const SyntheticVowel& v, doubl
 
 // Runs one shifter (the plugin's PSOLA settings) with the true pitch per block and
 // returns the share of marks after 0.3 s that lie more than 0.1 period from the prediction.
-double markSlipPercent (const std::vector<float>& input, double f0, double rate)
+double markSlipPercent (const std::vector<float>& input, double f0, double rate, voxchord::PsolaMarkRule rule)
 {
     voxchord::PsolaShifter shifter;
-    shifter.prepare (rate, 90.0f, 1.0f / 16.0f, 1.0f, 0.5f); // SimpleChoirEngine psolaMinF0Hz, psolaMinPitchRatio, psolaGrainCapPeriods, psolaRightHalfFactor
-    shifter.setTargetPitchRatio (1.5f);
-    shifter.setVoicedAmount (1.0f);
+    shifter.prepare (rate, rule);
+    shifter.setPitchRatio (1.5f);
+    shifter.setVoiced (true);
 
     constexpr int block = 128;
     std::vector<float> output (block);
@@ -1223,10 +1234,46 @@ double markSlipPercent (const std::vector<float>& input, double f0, double rate)
     return stats.marks > 0 ? 100.0 * static_cast<double> (stats.slips) / static_cast<double> (stats.marks) : 100.0;
 }
 
+// After reset the shifter has no period, so it places no marks while silent, but
+// writePos keeps advancing. The first voiced block must start marking near writePos,
+// not catch up on every mark since reset inside one sample (0.7.4 dropout).
+void psolaLongSilenceOnset()
+{
+    constexpr double rate = 48000.0;
+    constexpr int block = 512;
+    voxchord::PsolaShifter shifter;
+    shifter.prepare (rate);
+    shifter.setPitchRatio (1.5f);
+    shifter.setVoiced (true);
+
+    std::vector<float> silence (block, 0.0f), tone (block), output (block);
+    for (int i = 0; i < block; ++i)
+        tone[static_cast<size_t> (i)] = 0.3f * static_cast<float> (std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * i / rate));
+
+    for (const auto silentSeconds : { 60.0, 5.0 }) // the second pass follows reset(), as PANIC does
+    {
+        shifter.reset();
+        shifter.resetMarkStats();
+
+        for (int b = 0; b < static_cast<int> (silentSeconds * rate) / block; ++b)
+            shifter.processBlock (silence.data(), output.data(), block);
+
+        shifter.setInputPitchHz (220.0f);
+        shifter.processBlock (tone.data(), output.data(), block);
+
+        // one block holds 512 / 218 = 2.3 periods
+        const auto label = "psola: first voiced block after " + std::to_string (static_cast<int> (silentSeconds))
+                         + " s of silence places only its own marks (" + std::to_string (shifter.getMarkStats().marks) + ")";
+        check (shifter.getMarkStats().marks <= 4, label.c_str());
+    }
+}
+
 void psolaMarkChecks()
 {
     using voxchord::PsolaMarkRule;
-    check (voxchord::getPsolaMarkRule() == PsolaMarkRule::correlation, "psola marks: default is correlation");
+    check (voxchord::EngineTestSettings{}.psolaMarkRule == PsolaMarkRule::correlation, "psola marks: default is correlation");
+    check (voxchord::EngineTestSettings{}.psolaRightHalfWidthFactor == voxchord::PsolaShifter::defaultRightHalfWidthFactor,
+           "psola right half: default is the plugin's");
 
     std::vector<std::pair<std::string, SyntheticVowel>> standard {
         { "a", { { { { 730, 90 }, { 1090, 110 }, { 2440, 170 } } } } },
@@ -1256,14 +1303,9 @@ void psolaMarkChecks()
         {
             const auto f0 = 440.0 * std::pow (2.0, (midiNote - 69) / 12.0);
             const auto input = makeSyntheticVowel (f0, vowel, 1.0, rate, static_cast<uint32_t> (midiNote * 31 + label.size()));
-            voxchord::setPsolaMarkRule (PsolaMarkRule::correlation);
-            const auto slipNew = markSlipPercent (input, f0, rate);
+            const auto slipNew = markSlipPercent (input, f0, rate, PsolaMarkRule::correlation);
             if (alsoOldRule)
-            {
-                voxchord::setPsolaMarkRule (PsolaMarkRule::highestPeak);
-                oldOver += markSlipPercent (input, f0, rate) > 2.0 ? 1 : 0;
-                voxchord::setPsolaMarkRule (PsolaMarkRule::correlation);
-            }
+                oldOver += markSlipPercent (input, f0, rate, PsolaMarkRule::highestPeak) > 2.0 ? 1 : 0;
             ++signals;
             newOver += slipNew > 2.0 ? 1 : 0;
             if (slipNew > worst)
@@ -1367,6 +1409,44 @@ void inputRouting()
 }
 }
 
+// A rate outside 8 kHz to 768 kHz (or NaN) leaves the processor released and silent.
+// A later prepare with a valid rate brings the sound back.
+void invalidSampleRate()
+{
+    const double badRates[] = { 0.0, std::numeric_limits<double>::quiet_NaN(), 4000.0, 1.0e6 };
+    for (const auto rate : badRates)
+    {
+        auto processor = makeProcessor (64);
+        processor->prepareToPlay (rate, 64);
+        juce::AudioBuffer<float> audio (2, 64);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        float peak = 0.0f;
+        for (int block = 0; block < 40; ++block)
+        {
+            fillSine (audio, block * 64);
+            processor->processBlock (audio, midi);
+            midi.clear();
+            peak = std::max (peak, audio.getMagnitude (0, 64));
+        }
+        const auto label = "sample rate " + juce::String (rate) + " leaves the processor silent";
+        check (peak == 0.0f, label.toRawUTF8());
+
+        processor->prepareToPlay (44100.0, 64);
+        midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        peak = 0.0f;
+        for (int block = 0; block < 40; ++block)
+        {
+            fillSine (audio, block * 64);
+            processor->processBlock (audio, midi);
+            midi.clear();
+            peak = std::max (peak, audio.getMagnitude (0, 64));
+        }
+        const auto recoverLabel = "a valid prepare after sample rate " + juce::String (rate) + " makes sound again";
+        check (peak > 0.0f, recoverLabel.toRawUTF8());
+    }
+}
+
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI initialiseJuce;
@@ -1394,6 +1474,7 @@ int main (int argc, char* argv[])
     midiLifecycle();
     resetClearsAudioHistory();
     invalidAudioAndState();
+    invalidSampleRate();
     formatMatrix();
     inputRouting();
     midiAllocation();
@@ -1403,6 +1484,7 @@ int main (int argc, char* argv[])
     leadTuneChecks();
     harmonicEvidenceChecks();
     psolaMarkChecks();
+    psolaLongSilenceOnset();
     pitchRatioRange();
     std::printf ("Failures: %d\n", failures);
     return failures == 0 ? 0 : 1;

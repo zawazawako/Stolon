@@ -8,35 +8,34 @@ namespace electronica
 {
 namespace
 {
+    // 形式ごとの数値の文字列。percent は 1.0 を 100% で表す
     juce::String formatDecibels (float value)
     {
+        if (std::abs (value) < 0.05f)
+            return "0.0 dB";
+
         return juce::String (value > 0.0f ? "+" : "") + juce::String (value, 1) + " dB";
     }
 
     juce::String formatPercent (float value)
     {
-        return juce::String (juce::roundToInt (juce::jlimit (0.0f, 1.0f, value) * 100.0f)) + "%";
+        return juce::String (juce::roundToInt (juce::jlimit (-1.0f, 1.0f, value) * 100.0f)) + "%";
     }
+}
 
-    juce::String formatInteger (float value)
-    {
-        return juce::String (juce::roundToInt (value));
-    }
+void resetToDefaultOnDoubleClick (juce::Slider& slider,
+                                  juce::AudioProcessorValueTreeState& state,
+                                  const juce::String& parameterId)
+{
+    if (auto* parameter = state.getParameter (parameterId))
+        slider.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
 }
 
 ParameterValueLabel::ParameterValueLabel()
 {
-    const auto& c = palette();
-
+    // クリックで入力できる。フォーカスが外れたら確定する
     setEditable (true, true, false);
-    setJustificationType (juce::Justification::centred);
-    setFont (type::value());
-    setColour (juce::Label::textColourId, c.textPrimary);
-    setColour (juce::Label::backgroundColourId, c.valueBox);
-    setColour (juce::Label::outlineColourId, c.border);
-    setColour (juce::Label::textWhenEditingColourId, c.textPrimary);
-    setColour (juce::Label::backgroundWhenEditingColourId, c.valueBox);
-
+    setMouseCursor (juce::MouseCursor::IBeamCursor);
     onTextChange = [this] { commit(); };
 }
 
@@ -44,67 +43,107 @@ void ParameterValueLabel::attachTo (juce::AudioProcessorValueTreeState& state,
                                     const juce::String& parameterId,
                                     ValueFormat format)
 {
-    apvts = &state;
-    parameter = parameterId;
+    parameter = state.getParameter (parameterId);
+    rawValue = state.getRawParameterValue (parameterId);
+    jassert (parameter != nullptr && rawValue != nullptr);
     valueFormat = format;
     refresh();
 }
 
-void ParameterValueLabel::refresh()
+void ParameterValueLabel::setCustomFormat (std::function<juce::String (float)> format,
+                                           std::function<bool (const juce::String&, float&)> parseText)
 {
-    if (apvts == nullptr || isBeingEdited())
-        return;
-
-    const juce::ScopedValueSetter<bool> guard (updating, true);
-    setText (formatted(), juce::dontSendNotification);
-}
-
-void ParameterValueLabel::commit()
-{
-    // Ignore the text change we caused ourselves in refresh().
-    if (updating || apvts == nullptr)
-        return;
-
-    float value = 0.0f;
-
-    if (! parse (getText(), value))
-    {
-        refresh();
-        return;
-    }
-
-    if (auto* target = apvts->getParameter (parameter))
-    {
-        const auto& range = target->getNormalisableRange();
-        value = juce::jlimit (range.start, range.end, value);
-        target->beginChangeGesture();
-        target->setValueNotifyingHost (target->convertTo0to1 (value));
-        target->endChangeGesture();
-    }
-
+    customFormat = std::move (format);
+    customParse = std::move (parseText);
+    shownValue = std::numeric_limits<float>::quiet_NaN();
     refresh();
 }
 
-juce::String ParameterValueLabel::formatted() const
+void ParameterValueLabel::attachToManual (std::function<juce::String()> read, std::function<void (float)> write)
 {
-    auto value = 0.0f;
+    manualRead = std::move (read);
+    manualWrite = std::move (write);
+    refresh();
+}
 
-    if (apvts != nullptr)
-        if (auto* raw = apvts->getRawParameterValue (parameter))
-            value = raw->load (std::memory_order_relaxed);
+void ParameterValueLabel::setTextStyle (const juce::Font& newFont, int baselineY, juce::Justification newJustification)
+{
+    setFont (newFont);
+    setJustificationType (newJustification);
+    baseline = baselineY;
+}
+
+// 今の値を表示する
+void ParameterValueLabel::refresh()
+{
+    if (isBeingEdited())
+        return;
+
+    if (manualRead)
+    {
+        setText (manualRead(), juce::dontSendNotification);
+        return;
+    }
+
+    if (rawValue == nullptr)
+        return;
+
+    const auto value = rawValue->load (std::memory_order_relaxed);
+
+    if (juce::exactlyEqual (value, shownValue))
+        return;
+
+    shownValue = value;
+    setText (format (value), juce::dontSendNotification);
+}
+
+// 打ち込んだ値を書き込む。読めない文字列なら元の表示に戻す
+void ParameterValueLabel::commit()
+{
+    float value = 0.0f;
+
+    if (parse (getText(), value))
+    {
+        if (manualWrite)
+        {
+            manualWrite (value);
+        }
+        else if (parameter != nullptr)
+        {
+            // 範囲に収めて書き込み、ホストに 1 回の操作として伝える
+            const auto& range = parameter->getNormalisableRange();
+            value = juce::jlimit (range.start, range.end, value);
+            parameter->beginChangeGesture();
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+            parameter->endChangeGesture();
+        }
+    }
+
+    shownValue = std::numeric_limits<float>::quiet_NaN();
+    refresh();
+}
+
+juce::String ParameterValueLabel::format (float value) const
+{
+    if (customFormat)
+        return customFormat (value);
 
     switch (valueFormat)
     {
         case ValueFormat::decibels: return formatDecibels (value);
         case ValueFormat::percent:  return formatPercent (value);
-        case ValueFormat::integer:  return formatInteger (value);
+        case ValueFormat::integer:  return juce::String (juce::roundToInt (value));
     }
 
     return {};
 }
 
+// 打ち込んだ文字列を数値にする。単位 (dB, %) と空白は無視し、数値として読めなければ false
 bool ParameterValueLabel::parse (const juce::String& text, float& value) const
 {
+    if (customParse)
+        return customParse (text, value);
+
     auto cleaned = text.trim().toLowerCase();
     cleaned = cleaned.replace ("db", "");
     cleaned = cleaned.replace ("%", "");
@@ -121,6 +160,7 @@ bool ParameterValueLabel::parse (const juce::String& text, float& value) const
     if (end == raw.c_str() || *end != '\0' || errno == ERANGE || ! std::isfinite (parsed))
         return false;
 
+    // パラメータの単位に直す
     switch (valueFormat)
     {
         case ValueFormat::decibels: value = parsed; break;
@@ -129,6 +169,30 @@ bool ParameterValueLabel::parse (const juce::String& text, float& value) const
     }
 
     return true;
+}
+
+// 入力欄の文字を、普段の表示と同じ揃え方にする
+void ParameterValueLabel::editorShown (juce::TextEditor* textEditor)
+{
+    textEditor->setIndents (textEditor->getLeftIndent(), 0);
+    textEditor->setJustification (getJustificationType().getOnlyHorizontalFlags() | juce::Justification::verticallyCentred);
+    textEditor->setBorder (juce::BorderSize<int> (1, 2, 1, 2));
+}
+
+void ParameterValueLabel::paint (juce::Graphics& g)
+{
+    if (isBeingEdited())
+        return;
+
+    const auto& c = palette();
+    const auto width = static_cast<float> (getWidth());
+    const auto align = getJustificationType();
+    const auto x = align.testFlags (juce::Justification::right) ? width
+                 : align.testFlags (juce::Justification::horizontallyCentred) ? width * 0.5f
+                                                                             : 0.0f;
+
+    g.setColour (isEnabled() ? c.ink : c.muted);
+    type::draw (g, getFont(), getText(), x, baseline, align);
 }
 
 } // namespace electronica

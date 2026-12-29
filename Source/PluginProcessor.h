@@ -6,15 +6,18 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "LevelMeterState.h"
-#include "MidiVoiceState.h"
-#include "SimpleChoirEngine.h"
+#include "DSP/MidiVoiceState.h"
+#include "DSP/ChoirEngine.h"
 #include "VoxChordParameters.h"
 
+// プラグイン本体。ホストとのやり取りと入出力の混合を受け持ち、ハーモニーはエンジンが作る
 class VoxChordAudioProcessor final : public juce::AudioProcessor
 {
 public:
     using APVTS = juce::AudioProcessorValueTreeState;
 
+#if JUCE_DEBUG
+    // Debug の UI に出す MIDI の診断
     enum class MidiActivity
     {
         none = 0,
@@ -24,20 +27,17 @@ public:
         panic
     };
 
-    struct MidiActivitySnapshot
+    struct MidiDiagnostics
     {
-        MidiActivity activity = MidiActivity::none;
-        uint32_t counter = 0;
-    };
-
-    struct MidiInputDebugSnapshot
-    {
-        uint32_t processBlockCounter = 0;
-        uint32_t nonEmptyBlockCounter = 0;
-        uint32_t totalEventCounter = 0;
+        MidiActivity lastActivity = MidiActivity::none;
+        uint32_t processBlockCount = 0;
+        uint32_t nonEmptyBlockCount = 0;
+        uint32_t totalEventCount = 0;
         int lastBlockEventCount = 0;
     };
+#endif
 
+    // Standalone の Input Source の選択肢
     enum class InputSource
     {
         autoDetect = 0,
@@ -49,6 +49,7 @@ public:
     VoxChordAudioProcessor();
     ~VoxChordAudioProcessor() override = default;
 
+    // ホストが呼ぶ関数
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
     void reset() override;
@@ -77,36 +78,35 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    // UI が呼ぶ関数
     APVTS& getValueTreeState() noexcept { return apvts; }
     const APVTS& getValueTreeState() const noexcept { return apvts; }
 
-    uint64_t getStateRevision() const noexcept { return stateRevision.load(); }
-    void panic() noexcept;
+    uint64_t getStateRevision() const noexcept { return stateRevision.load(); } // 保存状態を読み込むたびに増える
+    void panic() noexcept; // 次のブロックの頭で全体をリセットさせる
     void clearClipFlags() noexcept;
 
     voxchord::MidiVoiceState::NoteSnapshot getActiveMidiNotes() const noexcept;
-    MidiActivitySnapshot getMidiActivitySnapshot() const noexcept;
-    MidiInputDebugSnapshot getMidiInputDebugSnapshot() const noexcept;
-    int getCurrentVoiceLimit() const noexcept;
-    float getDetectedInputPitchHz() const noexcept;
+#if JUCE_DEBUG
+    // 診断。Debug の UI だけが読む
+    MidiDiagnostics getMidiDiagnostics() const noexcept;
+#endif
+    // 診断。Debug の UI とテスト用の道具だけが読む
     voxchord::PitchState getPitchState() const noexcept;
-    // Test tools only: call from the thread that runs processBlock (no atomics; the
-    // plugin's UI never calls it). directions/2026-12-03-detector-dip-logging.md
+    // テスト用の道具だけが使う。processBlock と同じスレッドから呼ぶ
     voxchord::DetectorFrameDiagnostics getDetectorFrameDiagnostics() const noexcept { return choirEngine.getDetectorFrameDiagnostics(); }
-    voxchord::PitchShifterSelfTestSummary getPitchShifterSelfTestSummary() const noexcept;
-    const voxchord::LevelMeterState& getLevelMeterState() const noexcept { return meters; }
-    bool isMonoOutputEnabledForUi() const noexcept;
-    bool isPsolaEnabledForUi() const noexcept;
+    // テスト用の道具だけが使う。prepareToPlay の前に呼ぶ。プラグインは既定値のまま使う
+    void setEngineTestSettings (const voxchord::EngineTestSettings& settings) { engineTestSettings = settings; }
 
-    // Only Standalone chooses the vocal input with Input Source. In a host format
-    // such as VST3, physical input routing is the host's job and ch0/L is always
-    // used. The DSP and the editor both ask this, so they cannot disagree.
+    const voxchord::LevelMeterState& getLevelMeterState() const noexcept { return meters; }
+    bool getMonoOutputEnabled() const noexcept;
+
+    // 入力を Input Source で選ぶのは Standalone だけ。VST3 では常に ch0 を使い、入力の割り当てはホストが決める
+    // DSP とエディタはこの関数で判断をそろえる
     bool usesInputSourceSelection() const noexcept;
 
 private:
-    static float calculatePeak (const juce::AudioBuffer<float>& buffer, int channels, int samples) noexcept;
-    static float calculateChannelPeak (const juce::AudioBuffer<float>& buffer, int channel, int samples) noexcept;
-
+    // パラメータの読み出し
     int getVoiceLimit() const noexcept;
     float getDryWet() const noexcept;
     float getInputGain() const noexcept;
@@ -115,88 +115,27 @@ private:
     float getTune() const noexcept;
     float getGlide() const noexcept;
     float getCharacter() const noexcept;
-    int getCharacterModeRaw() const noexcept;
     int getCharacterMode() const noexcept;
     bool getLeadTuneEnabled() const noexcept;
-    bool getPsolaEnabled() const noexcept;
-    bool getMonoOutputEnabled() const noexcept;
     InputSource getInputSource() const noexcept;
 
     float processAudioRange (juce::AudioBuffer<float>& buffer, int startSample, int numSamples) noexcept;
+#if JUCE_DEBUG
+    void recordMidiInput (int eventCount) noexcept;
     void publishMidiActivity (MidiActivity activity) noexcept;
+#endif
     void publishMidiSnapshot() noexcept;
     void publishPitchSnapshot() noexcept;
-    void copyInputToDryBuffer (const juce::AudioBuffer<float>& buffer) noexcept;
-    void mixDryWetToOutput (juce::AudioBuffer<float>& buffer) noexcept;
+    void copyInputToDryBuffer (const juce::AudioBuffer<float>& chunk, juce::AudioBuffer<float>& dry) noexcept;
+    void mixDryWetToOutput (const juce::AudioBuffer<float>& wet,
+                            const juce::AudioBuffer<float>& lead,
+                            juce::AudioBuffer<float>& chunk) noexcept;
 
-    std::atomic<uint64_t> stateRevision { 0 };
+    // パラメータと保存状態
     APVTS apvts;
-    voxchord::MidiVoiceState midiVoices;
-    voxchord::SimpleChoirEngine choirEngine;
-    voxchord::LevelMeterState meters;
-    juce::AudioBuffer<float> dryBuffer;
-    juce::AudioBuffer<float> wetBuffer;
-    juce::AudioBuffer<float> tunedLeadBuffer;
-    juce::SmoothedValue<float> dryWetSmoothed { 0.0f };
-    juce::SmoothedValue<float> leadTuneDryMixSmoothed { 0.0f };
-    juce::SmoothedValue<float> characterAmountSmoothed { 0.0f };
-    juce::SmoothedValue<float> inputGainSmoothed { 1.0f };
-    juce::SmoothedValue<float> outputGainSmoothed { 1.0f };
-    juce::SmoothedValue<float> monoOutputSmoothed { 0.0f };
+    std::atomic<uint64_t> stateRevision { 0 };
 
-    std::array<std::atomic<int>, voxchord::MidiVoiceState::maxVoices> activeMidiNotes;
-    std::atomic<int> lastMidiActivity { static_cast<int> (MidiActivity::none) };
-    std::atomic<uint32_t> midiActivityCounter { 0 };
-    std::atomic<uint32_t> midiProcessBlockCounter { 0 };
-    std::atomic<uint32_t> midiNonEmptyBlockCounter { 0 };
-    std::atomic<uint32_t> midiTotalEventCounter { 0 };
-    std::atomic<int> midiLastBlockEventCount { 0 };
-    std::atomic<bool> panicRequested { false };
-    std::atomic<float> detectedInputPitchHz { 0.0f };
-    std::atomic<float> inputRmsDb { -100.0f };
-    std::atomic<float> rawPitchHz { 0.0f };
-    std::atomic<float> correctedPitchHz { 0.0f };
-    std::atomic<float> displayStablePitchHz { 0.0f };
-    std::atomic<float> correctionInputPitchHz { 0.0f };
-    std::atomic<float> stablePitchHz { 0.0f };
-    std::atomic<float> harmonyPitchHz { 0.0f };
-    std::atomic<float> tunePitchHz { 0.0f };
-    std::atomic<float> ratioSmoothingCoefficient { 0.0f };
-    std::atomic<float> characterAmountRaw { 0.0f };
-    std::atomic<float> characterAmountSmoothedValue { 0.0f };
-    std::atomic<float> characterDeltaRms { 0.0f };
-    std::atomic<float> characterDeltaPeak { 0.0f };
-    std::atomic<float> characterDeltaRatioDb { -100.0f };
-    std::atomic<float> pitchConfidence { 0.0f };
-    std::atomic<bool> pitchVoiced { false };
-    std::atomic<int> harmonicCorrectionMode { 0 };
-    std::atomic<bool> pitchPeriodic { false };
-    std::atomic<int> trackState { 0 };
-    std::atomic<float> selectedDipValue { -1.0f };
-    std::atomic<float> dPrimeAtHalf { -1.0f };
-    std::atomic<float> dPrimeAtDouble { -1.0f };
-    std::atomic<float> dPrimeAtTriple { -1.0f };
-    std::atomic<float> dPrimeAtPrevious { -1.0f };
-    std::atomic<int> characterModeRaw { 0 };
-    std::atomic<int> characterModeSanitized { 0 };
-
-    // D1 low-pitch diagnostics (observation only, see directions/0703_1.md)
-    std::atomic<float> windowPitchHz { 0.0f };
-    std::atomic<int> representativeVoiceMidiNote { -1 };
-    std::atomic<int> representativeGrainWindowSamples { 0 };
-    std::atomic<float> representativePitchRatioRaw { 0.0f };
-    std::atomic<float> representativePitchRatioClamped { 0.0f };
-    std::atomic<float> outputPeriodToWindowRatio { 0.0f };
-    std::atomic<uint32_t> ratioClampHitCount { 0 };
-    std::atomic<uint32_t> psolaMarkCount { 0 };
-    std::atomic<uint32_t> psolaMarkFallbackCount { 0 };
-    std::atomic<uint32_t> psolaMarkSlipCount { 0 };
-    std::atomic<float> wetZeroCrossingHz { 0.0f };
-    std::atomic<float> wetZeroCrossingCentsDeviation { 0.0f };
-    std::atomic<float> leadPitchHz { 0.0f };
-    std::atomic<bool> leadPitchFast { false };
-    std::atomic<float> leadTargetHz { 0.0f };
-
+    // パラメータの値への参照。コンストラクタで APVTS から取得する
     std::atomic<float>* dryWetParameter = nullptr;
     std::atomic<float>* voiceCountParameter = nullptr;
     std::atomic<float>* tuneParameter = nullptr;
@@ -209,6 +148,44 @@ private:
     std::atomic<float>* inputSourceParameter = nullptr;
     std::atomic<float>* leadTuneEnabledParameter = nullptr;
     std::atomic<float>* monoOutputEnabledParameter = nullptr;
+
+    // 押鍵とハーモニーのエンジン
+    voxchord::MidiVoiceState midiVoices;
+    voxchord::ChoirEngine choirEngine;
+    voxchord::EngineTestSettings engineTestSettings;
+
+    // 作業バッファ。prepareToPlay で確保する。dry と tunedLead は 1 チャンネル、wet は 2 チャンネル
+    juce::AudioBuffer<float> dryBuffer;
+    juce::AudioBuffer<float> wetBuffer;
+    juce::AudioBuffer<float> tunedLeadBuffer;
+
+    // スムーザー
+    juce::SmoothedValue<float> dryWetSmoothed { 0.0f };
+    juce::SmoothedValue<float> characterAmountSmoothed { 0.0f };
+    juce::SmoothedValue<float> inputGainSmoothed { 1.0f };
+    juce::SmoothedValue<float> outputGainSmoothed { 1.0f };
+    juce::SmoothedValue<float> monoOutputSmoothed { 0.0f };
+
+    // UI とのやり取り。オーディオスレッドが書くか読む
+    voxchord::LevelMeterState meters;
+    std::array<std::atomic<int>, voxchord::MidiVoiceState::maxVoices> activeMidiNotes; // UI に出す押鍵
+    std::atomic<bool> panicRequested { false };
+
+#if JUCE_DEBUG
+    // 診断の値。オーディオスレッドが書き、Debug の UI が読む
+    struct MidiDiagnosticCounters
+    {
+        std::atomic<int> lastActivity { static_cast<int> (MidiActivity::none) };
+        std::atomic<uint32_t> processBlockCount { 0 };
+        std::atomic<uint32_t> nonEmptyBlockCount { 0 };
+        std::atomic<uint32_t> totalEventCount { 0 };
+        std::atomic<int> lastBlockEventCount { 0 };
+    };
+
+    MidiDiagnosticCounters midiDiagnostics;
+#endif
+    voxchord::PitchState publishedPitchState;
+    mutable juce::SpinLock publishedPitchStateLock;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VoxChordAudioProcessor)
 };

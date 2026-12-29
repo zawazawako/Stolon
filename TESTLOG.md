@@ -1,5 +1,209 @@
 # VoxChord Test Log
 
+## Unreleased (after 0.7.8) New user interface shared with Spora: sound unchanged
+
+Date: 2026-12-27
+
+Branch `ui/redesign`, cut from `94b2a58`. No change to the DSP, the processor, parameter IDs, plugin codes or saved states. The version stays 0.7.8 until the user has checked the window.
+
+- One background image with the lines and titles that do not move; the bordered panels and the background curves are gone. Embedded IBM Plex Sans JP (Light, Regular, Medium).
+- Voices, Glide and Character are cells instead of menus. A Glide value set by automation between the three choices lights the nearest cell and is not written back.
+- Meters with a dB scale; one output meter while Mono Out is on.
+- `Tab` order follows the window; a row of cells is one stop and the arrow keys move within it.
+- The Standalone installs the plug-in's LookAndFeel as the default, so the MIDI Mapping window, audio settings, alerts and title bar match.
+- The files under `Source/UI/{Theme,LookAndFeel,Components,Assets}` are the same in Spora; `scripts/check-shared-ui.ps1` compares them.
+- Found while checking: JUCE's `Button::setToggleState` does nothing while the button is disabled, so a value changed meanwhile was not shown. `ChoiceCells` draws from its own selection instead.
+
+Checks (agent):
+
+- Release builds of every target and a Debug Standalone: 0 warnings. `ctest` (Release): 2/2 passed.
+- Editor driven in process in the Debug preview: cells, toggles, typed values, bad text, dragging, double-click reset and Panic behave as intended. Window captures match the design: main window with and without Source, keyboard focus, value editing, Clip, MIDI Mapping, title bar, audio settings, alert.
+- CPU with the editor open minus closed, Release VST3 in a small test host, audio and notes running, pinned to performance cores, two runs, percent of one core: 0.7.7 build 9.1 and 8.7, this build 7.3 and 4.9.
+
+Colours, same day, after the user found the first version hard to read: lighter background (L* 84-96 to 90-98.5), accent `#1c5b66` to `#0c798c`, darker names, slightly stronger lines and value arcs. Release builds of every target: 0 warnings; `ctest` 2/2; the in-process checks passed again.
+
+Code review fixes, same day. The shared UI changes are the same in Spora:
+
+- `Dial`: "value arc not built yet" is marked with NaN instead of -1. With JUCE's default rotary angles (1.2 pi to 2.8 pi) no value gave -1, so nothing visible changes.
+- `LevelMeters`: with Mono Out on, the output readout no longer takes the right bar's old peak for about 1.5 s after switching, and it is repainted at the position where it is drawn.
+- `Backdrop` renders again when its size changes, not only its scale. `ChoiceCells` ignores a row count or a choice it cannot show in release builds too.
+- `melatonin_blur` is no longer built or linked; nothing used it. `melatonin_inspector` stays for Debug builds (`F12`).
+- Tidying with no change in behaviour: the MIDI Mapping panel is split into `MidiMappingPanel.h` and `.cpp` with one statement per line, and stops its timer in the destructor; fixed-size fonts are kept as members; the Debug diagnostic text is repainted only when it changes; the vertical divider has its exact height.
+- Checks: Debug and Release builds of every target, 0 warnings. The VST3 and the Standalone link without `melatonin_blur`, and no generated project refers to it. `ctest` (Release): 2/2 passed; `midi-mapping` also passed in Debug. In-process editor checks in the Debug preview: 16 passed, among them the dial, mono readout, backdrop size and row count on the components alone. The Source menu did not open in that run because the preview was not the foreground process, so the menu was not checked in Stolon this time; its drawing is shared code, shown in Spora's capture of the preset menu. An earlier run also failed the typed-value checks while another capture had taken the foreground; they passed when the check ran alone. The 30 window captures are identical to the previous ones outside the meters and the Debug diagnostic text, which change with the audio. `scripts/check-shared-ui.ps1`: 27 files identical.
+
+User verification: pending. To check in a DAW and the Standalone: knob and slider feel, the menus, text size on the display used live.
+
+## 0.7.8 Refactor checkpoint: PSOLA reading and early returns, other-session cleanups, H_r experiment closed, heard by the user
+
+Date: 2026-12-15
+
+Branch: `refactor/readability`. Commits bff1b19 to 6eedb17, after 0.7.7. Mechanical refactors and diagnostics delegated to the agent, plus the cleanups of another session (8b40aa6 to bbe6fed) and the right-half-width experiment of `directions/2026-12-14-hr-experiment-handoff.md`. The version is raised once here, after the user listened.
+
+Changes with no intended effect on output:
+
+- PsolaShifter refactor and its partial revert (bff1b19 to 87f6a32): an unused latency getter removed, the gain and source fraction computed once per grain, the search half-width's dead clamp dropped. A first split into helper types (Ring, MarkHistory, level-matching structs, a named per-sample step) was judged too nested after the user's audit and returned to plain members and inline code with comments; the four rings use a `ringIndex()` helper.
+- Other session (8b40aa6 to bbe6fed): PSOLA rounding helpers, early return when no grain is due, `updateAgc`, `setVoiced(bool)`, `setPitchRatio` with the ratio bounds in `PsolaShifter`; `PitchDiagnostics` split out of `PitchState`, the unused display smoothing removed; LeadTuner skips idle work; one performance-MIDI filter for plugin and Standalone (the Standalone now also rejects malformed data bytes); HarmonyVoice and ChoirEngine duplication removed; a stale ring assert corrected. Each risky diff was read for equivalence (mix gain, LeadTuner stop, MIDI filter, confidence path, glide coefficient).
+- `tests/FieldDiagnosticsMain.cpp`: its sample-rate constant renamed so it no longer shadows JUCE's (C4459) (908d5da).
+- Test setting `EngineTestSettings::psolaRightHalfWidthFactor` and `VoxChordReplay --psola-right` (3589c4a). New test tool `VoxChordPsolaLab`: PsolaShifter alone on synthetic vowels with the exact f0, metrics per right-half factor, and listening WAVs with an exact octave-down reference (6dea945, b4b4704, 6eedb17).
+
+Right-half-width experiment (axis A), closed without adoption:
+
+- Lab means: right half 0.5 / 0.75 / 1.0 give latency 23.7 / 26.5 / 29.2 ms; near-silent 1 ms frames at -12 semitones 49 / 42 / 31 %; deviation from the input's harmonic envelope at -12 semitones 2.7 / 3.2 / 3.5 dB; HNR, level modulation and low-frequency noise about equal; CPU of the shifter +15-20 % (worst case 8 voices at +12 semitones: 7.3 % to 9.0 % of one core).
+- Blind A/B (9 pairs, 3 scenes): no audible gain from a wider window. The user heard the same crushing in all three; 0.5 stays and axis B (zero-latency sequential grains) is not needed.
+- Cause of the crushing found: an octave-down vowel's harmonic magnitudes match a vowel synthesized directly at the lower f0 within about 1 dB on average, but its time envelope does not. Near-silent 1 ms frames: real male voice at 110 Hz 0 %, PSOLA 42 % (right half 0.5) and 21 % (1.0). The energy sits in short bursts once per output period, which is the limit of plain TD-PSOLA at large downshifts. A widening of the window cannot close it without letting the input pitch through.
+- Tried offline only: phase dispersion (60 first-order allpasses) fills the gaps on synthetic vowels; on the user's voice it was not convincing, and it delays the low end by up to 12 ms.
+- Deferred: LP-PSOLA (LPC inverse filter, PSOLA on the residual, synthesis filter; formant lowering possible). Estimated 300-450 lines of plugin code and one to two weeks with the risk of LPC bias on high voices. Order decided by the user: UI work first, then LP-PSOLA research and a broad experiment on a singing-voice corpus once the other portfolio work settles.
+- Side finding for later: at right half 0.5 the window sum dips to about 0.44 within each period even at ratio 1, below the 0.5 floor in `processBlock`, which gives a dip of about 1 dB.
+
+Build status:
+
+- Each commit: `build-dev` (Release, no LTO) built by the agent; both test programs Failures: 0; replay outputs (109 files) byte-identical to 87f6a32.
+- At bbe6fed: `ctest` 2/2 passed; Debug and Release Stolon.exe and Stolon.vst3 built by the agent; plugin targets 0 warnings at /W4 (the only warning, C4459 in a test tool, fixed in 908d5da). The later commits change test tools and a test setting whose default keeps the output byte-identical.
+
+User verification (2026-12-15, Release Standalone built from bbe6fed, still labelled 0.7.7): the usual song (harmony unchanged), Lead Tune on/off (fade), and Panic (sound and key display recover) were all fine.
+
+## 0.7.7 Refactor checkpoint: detector reading, guard-code cleanup, Lead Tune fade, heard by the user
+
+Date: 2026-12-09
+
+Branch: `refactor/readability`. Commits f32cbee to 5426d9b, after 0.7.6. Mechanical refactors delegated to the agent, plus four changes the user decided (S2, S12 range, S10 continuity wording, H13). The version is raised once here, after the user listened.
+
+Changes with an effect on output:
+
+- H13 (1067327): the per-voice Character gain offsets (at most +-2.5%) are gone. Replay: 15 files with Character differ, 41-54 dB below the signal.
+- S2 (ee42c4e): the processor's 12 ms Lead Tune smoother is gone; the mix always reads the Lead Tune buffer, which is the dry input while Lead Tune is off. Only the on/off fade changes: it is now the Lead Tune envelope alone (6 ms attack, 10 ms release). Replay byte-identical (no replay toggles Lead Tune).
+- S12 (5bac528): `prepareToPlay` accepts 8 kHz to 768 kHz; outside the range, or NaN, it asserts and leaves the processor released and silent. New regression checks: 0, NaN, 4 kHz and 1 MHz stay silent and recover on a valid prepare.
+- Parabolic interpolation at the lag floor reads the real neighbours (3d3f030). New check: an 895 Hz sine stays voiced within 20 cents. Replay byte-identical.
+
+Changes with no intended effect on output:
+
+- Detector reading: first-dip condition split into two bools (f32cbee), `clearDipResult` (e69f0bb), `chooseContinuityTau` as find / leave / stay (6eee4a3), `TrackState` enum (8da9af7), one harmonic correction flag (6598b77), renamed `dipRatioFactor` / `dipRatioEpsilon` (c700250), lag range computed once in `prepare` (f3883b9).
+- Dry and the tuned lead are one-channel buffers (b881cd6); startup self-tests compile in Debug only (0fa35e3).
+- Guard code sorted into four classes (internal contract, broken host value, normal bad input, spec range). Clamps that cannot trigger were removed or replaced by asserts (b407c6b, e285834, 5fb5780, cefb4db, e41fb70); `PsolaShifter` uses the standard `assert` because it does not use JUCE.
+- SPEC matched to the code: Digital's 2.4 kHz presence peak, grain gaps below a ratio of about 0.67 (50b1ce2), the continuity step also runs on fallback frames (7b40d28, user decision: the behaviour heard in K1 and 0.7.1 is the spec).
+- Processor members grouped by role (5426d9b).
+
+Build status:
+
+- Each commit: `build-dev` (Release, no LTO) built by the agent; both test programs Failures: 0; replay outputs (109 files) byte-identical to the previous commit, except H13 above. Debug `VoxChord` library built after the guard-code commits.
+- Clean rebuild of `build-dev` (93 files, /W4 from `juce_recommended_warning_flags`): 0 warnings.
+
+User verification (2026-12-09): the user listened to a build of this branch and heard no problem.
+
+## 0.7.6 Refactor checkpoint: engine split into files and folders, heard by the user
+
+Date: 2026-12-08
+
+Branch: `refactor/readability`. Commits 7b84df1 to 14958fc, after 0.7.5. Mechanical refactors delegated to the agent; the version is raised once here, when the user ran the result.
+
+Changes (no intended change in behaviour):
+
+- `render()`: the voice limit is read once, `lastMidiNote` dropped (7b84df1); diagnostics and test hooks moved into three functions (07bf7f4).
+- Removed: the D1 representative-voice diagnostics and their offline tool (e20f483), the Lead Tune fast pitch test setting (5821076), the unreachable Classic harmony path and the per-voice Character delay, which had no effect under PSOLA (c625817). The `psolaEnabled` parameter ID stays and is ignored.
+- Split: `PitchDetector` (58b0f8e), shared `Biquad` and `Envelope` in `DspBasics` (ec4a00c), `WindowShifter` and `LeadTuner` (d30a819), `HarmonyVoice` (590cb0f). The process-wide test settings became `EngineTestSettings` (d9b9255). `SimpleChoirEngine` was renamed `ChoirEngine` (f1b40ef).
+- Source/ grouped into `DSP/`, `DSP/Detector/`, `DSP/Shifter/` and `Standalone/`; includes are written relative to Source/ (b9216e4, 14958fc).
+- `STOLON_LTO` option (default ON) so a separate `build-dev` folder can check refactors without link-time optimisation (0ac8cd7).
+- Unchanged: parameter IDs, plugin codes, saved-state identifiers, latency.
+
+Build status:
+
+- Each commit: `build-dev` (Release, no LTO) built by the agent; `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0; replay outputs (109 files) byte-identical to the previous commit.
+- After b9216e4: full Debug build of Stolon.exe and Stolon.vst3 by the agent. 14958fc changes whitespace only.
+
+User verification (2026-12-08, Debug Standalone built from b9216e4):
+
+- ASIO device and MIDI keyboard connect.
+- Knobs move; no clicks when moved while singing.
+- Panic stops the harmony and singing again works.
+- MIDI mappings are kept after closing and reopening.
+- Not checked: the Debug VST3 in a host (`VoxChord_dbg` name), because no Debug VST3 was installed.
+- Found, probably not from the refactor: with an APC Key 25 mk2, MIDI Learn works only when the device's second port "MIDIIN2 (APC Key 25 mk2)" is selected, not "APC Key 25 mk2". Learn accepts CC only, so the knobs' CCs probably arrive on the second port. Not investigated yet.
+
+## 0.7.5 PSOLA: the first mark after reset is searched near the newest sample
+
+Date: 2026-12-07
+
+Branch: `refactor/readability`.
+
+The fault (user experiment, 2026-12-07): after start-up or Panic, the first sung note dropped out, and the longer the silence before it, the longer the dropout.
+
+Cause:
+
+- `reset()` sets the period to 0, and `onSampleWritten()` returns early until the first voiced pitch arrives. `writePos` keeps advancing through the silence.
+- On the first voiced pitch, `nextMarkGuess` was set to `maxGrainHalfWidth + searchHalfMax + 2` (670 at 48 kHz), counted from reset, not from `writePos`.
+- `finalizeAnalysisMarksUpTo()` then caught up with every mark from there to `writePos` inside one sample, in all 8 voices. Each mark runs the correlation search and shifts `storedMarks`, so that block missed its deadline.
+- Silence has no guide peaks, so the marks sit at the left edge of the search window, about 0.75 period apart: 17,559 marks after 60 s of silence at 220 Hz, 48 kHz.
+- Silence in the middle of a phrase does not trigger it: `setInputPitchHz()` keeps the previous period on 0 Hz, so marks keep advancing. Only `reset()` (start-up, Panic) clears the period.
+
+Change:
+
+- `PsolaShifter::onSampleWritten()`: the first guess is `max (maxGrainHalfWidth + searchHalfMax + 2, writePos - (searchHalfMax + 2))`. The finalize loop then runs once on that sample (its condition `writePos > guess + searchHalf + 1` holds because `searchHalf <= searchHalfMax`), and the whole search window is already written. Right after start-up the old position still applies.
+- New regression check `psolaLongSilenceOnset` (ProcessorRegressionMain): 60 s of silence, then 512 samples of a 220 Hz sine, and the same after `reset()` and 5 s of silence. Before the fix it failed with 17,559 and 1,459 marks in the first voiced block; after it, 3 and 3.
+
+Replay (101 files) against the previous baseline:
+
+- Detector metrics: identical in every file.
+- PSOLA mark counts: the burst in the first voiced block is gone (36-78 marks in the replays, whose leading silence is only 0.1-0.5 s; now 1-2). Totals drop by about the size of that burst; marks per voiced block are otherwise the same.
+- Output waveforms differ to the end of every file with leading silence. The first mark lands a few samples elsewhere, and each later mark is searched from the previous one, so the whole mark train keeps a different phase within the period. Output RMS is within 0.3 dB; out_peak moves by up to about 2 dB (vib/clean 0.191 -> 0.234). The same dependence on the first mark already existed: it changes with when the singer starts.
+- The post-fix outputs are the new baseline.
+
+Earlier commits on this branch (5382df1 to 7fa6583, version unchanged): `RenderSettings` for `render()`, the copy and mix steps take buffer views, unused code and impossible guards removed, duplicated helpers merged.
+
+- Release built by the agent; tests Failures: 0; replay outputs identical to the baseline except the sign of zero in 18 samples of `matrix/bleed_m20db_15ms` and `bleed_m30db_15ms` (+0.0 became -0.0, equal under ==). 5382df1 mixes the lead as `dry * (1 - a) + lead * a` instead of `dry + (lead - dry) * a`; with dry and lead both -0 the new form gives -0. Only the bleed runs feed -0 back into the input. The baseline took the new files.
+
+Build status:
+
+- Release and Debug built by the agent with the fix (Debug: two projects at a time). `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0 in both. Warnings: Debug only JUCE's C4459 in `juce_SmoothedValue.h`; Release none in the files the incremental build recompiled.
+
+User verification:
+
+- Release Standalone, voice after about 300 s of silence from start-up: no dropout (user, 2026-12-07).
+- Not separately checked: the same after Panic (the same `reset()` path, covered by the regression check).
+
+## 0.7.4 (version unchanged) Mechanical refactor and Japanese comments across Source/
+
+Date: 2026-12-07 (overnight, delegated by the user)
+
+Branch: `refactor/readability`. The user decided that mechanical refactors (comments, blank lines, unused and forwarding functions, nested ternaries, explicit `int`, guards for states that cannot occur, getters, template `#if`s, header order) and the diagnostics cleanup are left to the agent, with one commit per change and no version bump per commit. Structural changes are proposed only.
+
+Implementation status:
+
+- fbf48e0, 8517b42, bdf9128, aecd45e: `processAudioRange()` split into headed blocks; integer-literal `auto` written as `int` (97 places); unused processor accessors removed; parameter getters on one line (range `jlimit` kept); guards for states that cannot occur removed from the processor; peaks read with `getMagnitude`.
+- 125a509 diagnostics: one `MidiDiagnostics` struct; the engine's `PitchState` is handed to the UI whole under a `SpinLock` (try-lock on the audio thread) instead of 41 atomics; the ratio clamp count and the PSOLA mark counts are cleared only in `prepare()`, so Panic keeps them. User decisions: diagnostics are for development only (not shown in the Release UI), and Panic does not clear them. SPEC updated.
+- 601c427 to 7d7022a: Japanese comments in every file under Source/ (function heads, block headings, reasons not visible in the code). References to the design notes in directions/ and development codes were removed. Old comments that did not match the code were corrected (detector floor 80 Hz, PSOLA mark counts since `prepare()`, PSOLA voiced state, the keyboard's lowest note). SPEC: the first detector self-test pass covers 100-880 Hz.
+- Comment-only commits were checked by comparing each file with its previous version once comments and whitespace are removed (identical tokens and preprocessor lines).
+- Unchanged: parameter IDs, plugin codes, DSP results, MIDI handling, latency, saved-state format.
+
+Build status:
+
+- fbf48e0 to aecd45e: Release built by the agent; `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0; replay outputs (101 files) byte-identical to 522c31f.
+- 125a509: Release built by the agent, tests Failures: 0, replay outputs byte-identical. The Debug build ran out of memory and the system stopped it; the Debug tests were not run.
+- ba5bf5e (2026-12-07 morning, at the user's request): Debug built by the agent with at most two projects at a time. Two zero-byte objects left by the stopped build were deleted first. `VoxChordProcessorTests` and `VoxChordMidiMappingTests` Failures: 0.
+- 90c4403 (same morning): Release built by the agent. Tests Failures: 0; replay outputs (101 files) byte-identical to 522c31f. Warnings: the known C4189/C4100 in SimpleChoirDiagnostics.cpp only.
+
+## 0.7.4 Panic resets the whole processor; readability pass on PluginProcessor.cpp
+
+Date: 2026-12-07
+
+Branch: `refactor/readability` (from main at bc75849).
+
+Implementation status:
+
+- Panic: the pending request in `processBlock()` now calls `reset()` instead of `midiVoices.reset()` and `choirEngine.resetRatioClampHitCount()`. Held notes, engine history (detector, tracker, shifters, Lead Tune state, clamp count), the three scratch buffers, meters and GUI snapshots are cleared. Buffers are not freed. User decision: Panic is pressed when input or output has gone wrong, so it should restore the whole state.
+- `prepareToPlay()`: statements regrouped into blocks with headings (allocation, smoothers, state reset, notifications). `midiVoices.reset()` and `meters.reset()` moved after allocation. No other order change.
+- `processBlock()`: nested ternary for the MIDI activity rewritten as if / else. Each `processAudioRange()` call moved out of `jmax` onto its own line. The combined byte filter split into three `if` checks with the same conditions. `type` is an explicit `int`.
+- `isBusesLayoutSupported()`: three returns folded into one expression with the same result.
+- Japanese comments: function heads, block headings, and reasons that are not visible in the code. Some English comments were replaced by them.
+- CMake: `/utf-8` for MSVC, so BOM-less UTF-8 sources with Japanese comments compile without C4819. This triggers one full rebuild.
+- Unchanged: parameter IDs, plugin codes, DSP, MIDI handling, latency, saved-state format.
+
+Build status:
+
+- Release build by user. Agent ran the Release test executables: `VoxChordProcessorTests` (Failures: 0) and `VoxChordMidiMappingTests` (Failures: 0).
+- The version bump to 0.7.4 was made after that build; rebuild to embed it.
+
+User check (2026-12-07): Release Standalone, PANIC while playing: no problem heard.
+
 ## 0.7.3 Lead Tune note hysteresis 20 cents by default
 
 Date: 2026-12-06

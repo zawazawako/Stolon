@@ -1,34 +1,40 @@
 #pragma once
 
+#include "Dial.h"
 #include "ParameterValueLabel.h"
 
 namespace electronica
 {
-// Caption, rotary dial and editable readout as one unit, bound to an APVTS
-// parameter. Size hierarchy is expressed by the bounds the parent gives it plus
-// an optional inset, so a supporting control can read as smaller without any
-// change to its drawing code (design spec section 8.1).
+// 部品の名前、ノブ、数値をまとめた部品。配置は placeAt で、ノブの中心と直径を指定する
 class ParameterKnob final : public juce::Component
 {
 public:
+    // 1 つのパラメータにつなぐノブ
     ParameterKnob (juce::AudioProcessorValueTreeState& state,
                    const juce::String& parameterId,
                    const juce::String& caption,
                    ValueFormat format);
 
-    void setKnobInset (int inset);
+    // どのパラメータにもつながない 0..1 のノブ。getSlider() と getValueLabel() で動きを決める
+    explicit ParameterKnob (const juce::String& caption);
+
+    void placeAt (juce::Point<int> dialCentre, int dialDiameter);
     void refresh() { value.refresh(); }
 
-    juce::Slider& getSlider() noexcept { return dial; }
+    Dial& getSlider() noexcept { return dial; }
+    ParameterValueLabel& getValueLabel() noexcept { return value; }
 
-    void resized() override;
+    void paint (juce::Graphics&) override;
+    void enablementChanged() override { repaint(); }
 
 private:
-    juce::Label captionLabel;
-    juce::Slider dial;
+    juce::String captionText;
+    juce::Font captionFont;
+    int captionBaseline = 0;
+
+    Dial dial;
     ParameterValueLabel value;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
-    int knobInset = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ParameterKnob)
 };
