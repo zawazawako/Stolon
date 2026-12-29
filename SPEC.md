@@ -74,8 +74,8 @@ Documentation split:
 - Active note snapshot uses fixed-size storage and `-1` for inactive slots.
 - Note On updates an existing matching note, otherwise uses an empty slot, otherwise steals a voice.
 - Voice stealing favors the active voice whose current MIDI note is nearest to the incoming note; oldest age is used as a tie breaker.
-- Note Off releases matching voices.
-- All Notes Off, All Sound Off, Reset All Controllers, and Panic reset active voices.
+- Note Off releases matching voices; when `voiceLimit == 1` and slot 0 becomes inactive, the most recently held MIDI note (if any, tracked in a fixed-size 32-note history) is restored to slot 0 (last-note priority).
+- All Notes Off, All Sound Off, Reset All Controllers, and Panic reset active voices and clear the held-note history.
 - `enforceVoiceLimit()` releases slots above the current Voice Count parameter.
 
 `Source/PluginProcessor.h`, `Source/PluginProcessor.cpp`
@@ -121,7 +121,7 @@ Documentation split:
 - Implements the live-oriented single-window GUI. It only decides where controls sit and how they are fed from the processor; how they look belongs to the shared UI layer.
 - Main areas: Header, Harmony, MIDI and the meters, separated by 1 px lines on one background.
 - Header contains logo/version, Input, Source (Standalone only), Output, Auto Tune, Mono Out and Panic.
-- Harmony contains Voices, Glide and Character as cells, and Character Amount, Spread and Dry/Wet as knobs.
+- Harmony contains Mode (`Single` / `Poly`), Glide and Character as cells, and Character Amount, Spread and Dry/Wet as knobs. `Mode` maps to `voiceCount` (`Single` = `1`, `Poly` = `8`; values `2-8` from saved projects display as `Poly` without writing back).
 - MIDI area shows active notes, a display-only mini keyboard, and current MIDI delivery counters in Debug builds.
 - The meters show input and stereo output; with Mono Out on, one output meter.
 - GUI refresh timer runs at `30 Hz`.
@@ -227,8 +227,8 @@ Smoothing:
 
 - Type: integer
 - Range: `1-8`
-- Default: `4`
-- Controls active MIDI voice slot limit.
+- Default: `8` (`MidiVoiceState::maxVoices`)
+- Controls active MIDI voice slot limit. Shown on screen as `Mode` (`Single` = `1`, `Poly` = `8`; saved values `2-8` display as `Poly` without overwriting).
 
 `tune`
 
@@ -479,8 +479,8 @@ Actual USB/driver/Spora/DAW coexistence remains a hardware verification item.
 - Maximum voices: `8`.
 - Voice Count can restrict the number of active slots below the maximum.
 - Repeated Note On for the same MIDI note updates the existing voice.
-- Note Off releases matching active voices.
-- All Notes Off, All Sound Off, Reset All Controllers, and Panic reset MIDI voices.
+- Note Off releases matching active voices; in Single mode (`voiceLimit == 1`), releasing the sounding note restores the latest still-held MIDI note (last-note priority).
+- All Notes Off, All Sound Off, Reset All Controllers, and Panic reset MIDI voices and held-note history.
 - MIDI handling is independent of audio input level and voiced/unvoiced detection.
 - Standalone and VST3 use the same MIDI processing path.
 

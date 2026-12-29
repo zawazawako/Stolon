@@ -4,7 +4,10 @@ Changed:
 
 - New user interface, shared with Spora: a light, quiet window with larger text
   and thinner lines. The sound, the parameters and saved projects are unchanged.
-- Voices, Glide and Character are chosen with one click instead of from a menu.
+- Mode (Single / Poly), Glide and Character are chosen with one click instead
+  of from a menu. Single mode limits harmony to one voice with last-note
+  priority; Poly mode allows up to 8 voices (default). The `voiceCount`
+  parameter ID and range (1-8) stay compatible with saved projects.
 - The meters have a dB scale.
 - `Tab` moves between the controls, and the arrow keys move within a row of
   cells.

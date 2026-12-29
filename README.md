@@ -33,7 +33,7 @@ Demo video: https://youtu.be/ppXFUsPrM2E
 
 | Control | What it does |
 |---|---|
-| Voices | Maximum number of harmony voices (1-8) |
+| Mode | Single (1 voice, last-note priority) or Poly (up to 8 harmony voices) |
 | Glide | How smoothly the harmony moves between notes: None, Weak or Strong |
 | Character / Character Amount | Colour of the harmony voices (Warm, Bright, Vowel, Digital) and how strongly it is applied |
 | Spread | Stereo width of the harmony voices |
