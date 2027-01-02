@@ -6,8 +6,10 @@ build*/
 directions/
 
 # Agent-facing docs: kept locally, never published
+.agents
 AGENTS.md
 CLAUDE.md
+STOLON_INVENTORY.md
 
 # Local release staging (binaries + zips)
 release/
