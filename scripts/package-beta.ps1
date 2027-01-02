@@ -1,4 +1,4 @@
-﻿param([string]$Version = '0.7.0')
+﻿param([string]$Version = '0.8.0')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $artifacts = Join-Path $root 'build/VoxChord_artefacts/Release'

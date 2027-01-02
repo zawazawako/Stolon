@@ -1,10 +1,10 @@
 # VoxChord Source Specification
 
-Last updated: 2026-12-07
-Project version: 0.7.4
-Status: 0.7.4 (after the 0.7.0 first public beta), Electronica UI system
+Last updated: 2027-01-02
+Project version: 0.8.0
+Status: 0.8.0 beta (second public beta), Electronica UI system
 
-This document describes the current VoxChord 0.7.4 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
+This document describes the current VoxChord 0.8.0 implementation. Public branding is Stolon; internal target, settings directory and plugin/parameter IDs retain VoxChord compatibility.
 
 Documentation split:
 
@@ -15,7 +15,7 @@ Documentation split:
 
 ## Current Baseline
 
-- VoxChord 0.2.0 was the first beta baseline; 0.7.0 is the first public beta.
+- VoxChord 0.2.0 was the first beta baseline; 0.7.0 is the first public beta and 0.8.0 the second.
 - Target formats are VST3 and Standalone on Windows 11 via JUCE and CMake.
 - The plugin is a low-latency, MIDI-controlled digital choir effect for monophonic vocal input.
 - VST3 and Standalone share the same `AudioProcessor` implementation.
@@ -25,7 +25,7 @@ Documentation split:
 
 ## Build Configuration
 
-- CMake project version: `0.7.4`
+- CMake project version: `0.8.0`
 - Main target: `VoxChord`
 - Replay tooling target (no plugin/DSP impact, not registered with CTest): `VoxChordReplay` (console app; sources `tests/ReplayHarnessMain.cpp` + `tests/ReplayPlatformWin.cpp`, links `VoxChord` + `juce::juce_audio_utils`, and `avrt`/`winmm`/`powrprof` on Windows).
   - Feeds a WAV or synthetic voice, plus optional noise, tones, a synthetic band, a background WAV or closed-loop bleed of its own output, through `processBlock` on the VST3 code path (ch0, mono input on L and R).

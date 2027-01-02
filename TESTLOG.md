@@ -1,5 +1,31 @@
 # VoxChord Test Log
 
+## 0.8.0 Second public beta: version, release notes and documents
+
+Date: 2027-01-02
+
+Branch `main`. No change to the code, parameter IDs, plugin codes or saved states. The user confirmed that they already use the new UI and Mode, and asked for 0.8.0 (still a beta).
+
+- Version 0.8.0 (`CMakeLists.txt`); `scripts/package-beta.ps1` defaults to 0.8.0.
+- `RELEASE_NOTES.md`: the Unreleased section became "Stolon 0.8.0 beta", written for players and reviewed with the user:
+  - Highlights: the new UI; Mode (Single / Poly); pitch detection with a weak fundamental (0.7.1 continuity rule); fewer mid-note dropouts with background noise (0.7.2 hysteresis gate).
+  - Other changes: Auto Tune note hysteresis (0.7.3), Panic resets the whole plug-in (0.7.4), the first note after start-up or Panic (0.7.5).
+  - Compatibility: saved Voices `2-7` open as Poly but keep their voice limit until Poly is clicked (user decision: documented, not changed).
+  - Known issues: range, loud background, fast slides (SPEC glide limitation), a lower line locked to the melody (SPEC continuity weakness), unsigned binaries.
+  - Left out on purpose: the refactor, diagnostics and test tooling.
+- Note names stay A1-A4 (110-880 Hz): the UI names notes with middle C as C3 (`getMidiNoteName (..., 3)`), so A3 is 440 Hz.
+- `README.md`: version 0.8.0. The demo video link still points to the 0.7.0 video; it changes when the new video is published, before packaging.
+- `SPEC.md`: version lines (they still said 0.7.4) and date.
+
+Checks (agent):
+
+- Release builds of every target: 0 warnings. Binaries report FileVersion 0.8.0.
+- `ctest -C Release --output-on-failure`: 2/2 passed (`processor-regression` 34.76 s, `midi-mapping` 3.20 s).
+- pluginval 0.8.0 build of the VST3, strictness 5: SUCCESS.
+- Release Standalone starts, responds, and exits with code 0 when closed.
+
+Pending: the demo video, packaging, the GitHub Release and the download page (halican-dsp).
+
 ## Unreleased (after 0.7.8) Mode (Single / Poly) and last-note priority
 
 Date: 2026-12-30

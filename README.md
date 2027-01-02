@@ -6,7 +6,7 @@ Demo video: https://youtu.be/ppXFUsPrM2E
 
 ## Status and requirements
 
-- Public beta, version `0.7.0`.
+- Public beta, version `0.8.0`.
 - Windows 10 or 11, 64-bit.
 - An audio interface is recommended for input and output.
 
