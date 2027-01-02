@@ -2,8 +2,6 @@
 
 Stolon is a digital choir generator built for live performance. It turns a mono vocal input into electronic harmonies that follow the notes you play over MIDI. It runs on Windows as a Standalone app or a VST3 plugin.
 
-Demo video: https://youtu.be/ppXFUsPrM2E
-
 ## Status and requirements
 
 - Public beta, version `0.8.0`.
