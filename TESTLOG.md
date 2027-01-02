@@ -1,5 +1,19 @@
 # VoxChord Test Log
 
+## 0.8.0 Published as a beta
+
+Date: 2027-01-02
+
+- `README.md`: the demo video link was removed. The old video predates 0.7.0; a new one is being planned and will be linked when it is published (user decision).
+- Tag `v0.8.0` on `31074b9`. ZIPs made with `scripts/package-beta.ps1 -Version 0.8.0` from the Release build checked in the previous entry (FileVersion 0.8.0).
+- GitHub pre-release "Stolon 0.8.0 beta": https://github.com/zawazawako/Stolon/releases/tag/v0.8.0. Body: the 0.8.0 section of `RELEASE_NOTES.md` with its line wrapping joined.
+- SHA-256:
+  - `Stolon-v0.8.0-beta-Windows-Standalone.zip`: `78b74d8790f6ae76037fbb26c16198014f0751ce09e8ff54643639e15f99a7cc`
+  - `Stolon-v0.8.0-beta-Windows-VST3.zip`: `7aecf324ad54b2d2ee1511b2ebbee8f4c47081debf0c593e80d2b776c6ee2cf7`
+- Both download URLs in the download page's pattern (`releases/download/v{version}/Stolon-v{version}-beta-Windows-{VST3,Standalone}.zip`) return 200.
+
+Pending: the download page (handed to the site session), the demo video.
+
 ## 0.8.0 Second public beta: version, release notes and documents
 
 Date: 2027-01-02
